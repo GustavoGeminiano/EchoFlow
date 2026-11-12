@@ -1,67 +1,51 @@
-# 🌊 EchoFlow
+# EchoFlow
 
-> **Agente de Automação Híbrido e 100% Local para Desktop**  
-> *Projeto desenvolvido para o Hackathon Hack Brasil 2026*
+Servidor MCP local para o projeto EchoFlow. Estrutura inicial da sprint 1: TypeScript, stdio e ferramenta `diagnostics`. Controle de mouse, teclado e screenshots será implementado nas próximas entregas.
 
----
+## Instalar e testar (Ubuntu e Windows)
 
-## 📌 Sobre o Projeto
+Instale Node.js 20 ou superior e npm. Na raiz do projeto:
 
-O **EchoFlow** é um assistente inteligente para PC que aprende tarefas repetitivas observando as ações do usuário sob demanda e aceita comandos em linguagem natural (texto ou voz) para executar automações de forma adaptativa.
-
-Em vez de apenas gravar cliques estáticos por coordenadas fixas (que quebram se uma janela se mover), a IA local do EchoFlow interpreta o contexto e a **intenção** do usuário, transformando sequências de ações em scripts limpos e reutilizáveis em Python.
-
----
-
-## 🔒 Privacidade em Primeiro Lugar
-
-Ao contrário de ferramentas de gravação contínua de tela, o EchoFlow garante segurança e privacidade total:
-
-- **Captura Sob Demanda:** A gravação só é ativada quando o usuário aciona explicitamente o botão "Rec".
-- **Inferência 100% Offline:** Modelos de linguagem e visão (como Google Gemma via Ollama) rodam localmente na própria máquina.
-- **Zero Envio para a Nuvem:** Nenhum print de tela ou dado do usuário sai do seu computador.
-
----
-
-## 🚀 Como Funciona (Os 3 Pilares)
-
-1. **Captura Leve e Sob Demanda:** O aplicativo registra o fluxo de trabalho (cliques de mouse e janela ativa) e realiza capturas de tela pontuais apenas no momento da ação.
-2. **De Cliques para Intenção (IA Local):** O modelo local analisa o fluxo de ações e converte a interação em um script Python inteligente e ajustável.
-3. **Comando Híbrido Adaptativo:** O usuário aciona o agente por voz ou texto (ex: *"Faz aquele fechamento de mês, mas hoje envia para o e-mail do João"*). O assistente recupera a automação salva e adapta apenas os parâmetros necessários.
-
----
-
-## 🛠️ Stack Tecnológica
-
-| Camada | Tecnologias | Descrição / Função |
-| :--- | :--- | :--- |
-| **Captura & Contexto** | `pynput`, `mss`, `pywinauto` / `AT-SPI`, `EasyOCR` | Detecção de interação do usuário, capturas de tela velozes, estrutura de acessibilidade do SO e leitura de texto. |
-| **IA Local & Voz** | `Ollama` (`Gemma 2`, `PaliGemma`), `faster-whisper` | Inferência offline para tradução de intenção, análise visual e comandos de voz. |
-| **Motor de Automação** | `Playwright`, `PyAutoGUI`, `Pandas`, `OpenPyXL` | Execução de tarefas em navegadores, aplicativos desktop e manipulação direta de planilhas. |
-| **Memória & Busca** | `SQLite`, `ChromaDB` / `FAISS` | Banco relacional para histórico e banco vetorial para busca semântica de automações salvas. |
-| **Interface Desktop** | `Tauri` / `CustomTkinter` / `PyQt` | Barra flutuante de acionamento rápido e painel de controle intuitivo. |
-
----
-
-## 💻 Como Executar
-
-```bash
-# 1. Clonar o repositório
-git clone <URL-DO-SEU-REPOSITORIO>
-
-# 2. Acessar a pasta do projeto
-cd EchoFlow
-
-# 3. Criar e ativar o ambiente virtual
-python -m venv venv
-source venv/bin/activate  # No Windows: venv\Scripts\activate
-
-# 4. Instalar as dependências
-pip install -r requirements.txt
+```sh
+npm ci
+npm test
+npm start
 ```
 
----
+`npm start` aguarda mensagens MCP em stdin; não é um chat de terminal. Para integrar a um cliente MCP, execute diretamente `node` com o caminho absoluto de `dist/index.js`, após `npm run build`. Use caminhos absolutos para funcionar independentemente da pasta do cliente.
 
-## 📄 Licença
+Exemplo de parâmetros de processo (adaptar o formato à configuração do harness):
 
-Este projeto é disponibilizado sob a licença **MIT**. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+```json
+{
+  "command": "node",
+  "args": ["/caminho/absoluto/EchoFlow/dist/index.js"]
+}
+```
+
+No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no PATH do harness, informe o caminho absoluto do executável. Não exige chave de API nesta etapa.
+
+## Estrutura
+
+- `src/server.ts`: construção do servidor e registro de ferramentas.
+- `src/index.ts`: inicialização do transporte stdio; logs somente em stderr.
+- `test/stdio.test.mjs`: cliente MCP inicia processo real, descobre ferramentas e verifica resposta.
+- `.github/workflows/ci.yml`: build e teste em Ubuntu/Windows.
+
+O SDK oficial v1 foi fixado como base de compatibilidade do protocolo 2025-11-25; migração para v2 deve ser avaliada antes de exigir capacidades novas. Referência: https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x
+
+## Limites e próximas entregas
+
+O diagnóstico reporta o runtime real, sem presumir acesso à sessão gráfica. A compatibilidade com Codex, Antigravity e Claude Code ainda exige validação em cada harness. Teste de protocolo não comprova controle desktop. Acesso dos quatro integrantes ao GitHub e revisão por outra pessoa permanecem pendentes.
+
+## Fluxo de contribuição
+
+Trabalhar em branches, registrar autoria e evidências na tarefa do Notion. Ao concluir uma sprint, revisar o diff, executar os testes, comitar todas as alterações pertinentes e fazer push; registrar commit/PR e resultados no Notion antes de concluir a sprint. Não incluir credenciais ou arquivos locais gerados.
+
+Repositório: https://github.com/giuliagranado/EchoFlow
+
+## Contexto anterior
+
+A [visão original](docs/visao-original.md) foi preservada como referência histórica. As propostas de IA 100% local e stack Python ainda precisam ser conciliadas com a decisão MVP-04 no Notion. TypeScript foi escolhido para esta camada MCP; isso não define a linguagem dos futuros backends desktop nem o modelo de inferência.
+
+Licença MIT: [LICENSE](LICENSE).
