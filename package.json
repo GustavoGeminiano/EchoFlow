@@ -10,7 +10,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "npm run build && node --test test/*.test.mjs",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "diagnose": "npm run build && node scripts/check-mcp.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

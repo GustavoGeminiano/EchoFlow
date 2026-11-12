@@ -49,3 +49,7 @@ Repositório: https://github.com/giuliagranado/EchoFlow
 A [visão original](docs/visao-original.md) foi preservada como referência histórica. As propostas de IA 100% local e stack Python ainda precisam ser conciliadas com a decisão MVP-04 no Notion. TypeScript foi escolhido para esta camada MCP; isso não define a linguagem dos futuros backends desktop nem o modelo de inferência.
 
 Licença MIT: [LICENSE](LICENSE).
+
+## Diagnóstico e validação
+
+Execute `npm run diagnose` para testar o protocolo com o cliente SDK. Consulte [as evidências da sprint 1](docs/validacao-sprint-1.md) para distinguir conexões reais, health checks e verificações ainda pendentes.
