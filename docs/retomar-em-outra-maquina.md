@@ -36,7 +36,7 @@ Usar inicialmente o harness como planejador e intérprete visual; o servidor MCP
 
 ## Proposta de cenário — MVP-05
 
-Depois de revisar MVP-04, usar um navegador com perfil de teste para abrir uma página estática de fixture fornecida pelo próprio projeto, preencher um campo e confirmar um marcador verificável. Fixar texto, URL e estado inicial; redefinir formulário entre tentativas. Não depende de conta YouTube nem altera inscrição real. Esta é uma proposta inicial, ainda sem fixture implementada ou aprovação da equipe. O cenário de download original poderá ser mantido como teste adicional após definir um artefato estável comum aos dois sistemas.
+Depois de revisar MVP-04, usar um navegador com perfil de teste para abrir uma página estática de fixture fornecida pelo próprio projeto, preencher um campo e confirmar um marcador verificável. Fixar texto, URL e estado inicial; redefinir formulário entre tentativas. Não depende de conta YouTube nem altera inscrição real. A fixture local já foi implementada; consultar docs/cenario-aceitacao.md. A adoção como cenário principal ainda depende de revisão da equipe. O cenário de download original poderá ser mantido como teste adicional após definir um artefato estável comum aos dois sistemas.
 
 ## Critério para concluir a sprint
 
