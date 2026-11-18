@@ -16,7 +16,7 @@ await mkdir(dirname(dir), {recursive:true});
 await mkdir(dir); // Refuse reused evidence.
 const workDir = resolve(dir,'workspace'); await mkdir(workDir);
 const auditDir = resolve(dir,'desktop'); await mkdir(auditDir);
-const observations = [], events = [], downloads = [];
+const observations = [], events = [], downloads = [], downloadErrors = [];
 const report = {timestamp:new Date().toISOString(), platform:process.platform, node:process.version,
  harness:'codex-exec', autonomousModel:true, desktopInput:true, success:false};
 const fixture = createAcceptanceServer();
@@ -47,7 +47,7 @@ try {
    const path=resolve(dir,'echoflow-sample.csv');await download.saveAs(path);
    const bytes=await readFile(path);
    observations.push({kind:'download',timestamp:new Date().toISOString(),sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
-  })());
+  })().catch(error=>{downloadErrors.push(String(error));}));
  });
  // Fullscreen keeps personal windows behind the fixture before the portal screenshot.
  await page.evaluate(()=>document.documentElement.requestFullscreen()).catch(()=>{});
@@ -87,6 +87,7 @@ try {
  // Flush outer observations and downloads after the model's last action.
  await page.evaluate(()=>new Promise(r=>setTimeout(r,50))).catch(()=>{});
  await Promise.all(downloads);
+ if(downloadErrors.length)throw new Error(downloadErrors.join("; "));
  report.usage=events.find(e=>e.type==='turn.completed')?.usage??null;
 } catch(error) {report.error=String(error);}
 finally {

@@ -47,3 +47,13 @@ Uma rodada de `codex-cli 0.167.0-alpha.3.2` passou em Ubuntu/Wayland, monitor ú
 Os 10 critérios passaram. Seis ações com captura após a abertura tiveram latência média de 246 ms (213–297 ms); essa medida do backend exclui inferência, diálogo e `stop`. Uso retornado: 288032 tokens de entrada, dos quais 232064 em cache, e 529 de saída. Não há custo monetário ou nome exato de modelo no trace publicado.
 
 [Relatório](evidence/codex-desktop-autonomous-ubuntu/report.json), [observações externas](evidence/codex-desktop-autonomous-ubuntu/observations.json), [auditoria desktop](evidence/codex-desktop-autonomous-ubuntu/desktop.jsonl), [resumo das chamadas](evidence/codex-desktop-autonomous-ubuntu/trace-summary.jsonl) e prompt estão versionados. Screenshots e trace completo ficam locais; o relatório registra dimensões e hashes dos 7 PNGs. O resumo não contém resultados MCP/imagens e não basta para reexecutar o avaliador; os originais permanecem em `artifacts/codex-desktop-autonomous-1795005117162`. Os relatórios foram reavaliados com o avaliador final usando esses originais, sem repetir inferência.
+
+## Bateria de repetibilidade
+
+```sh
+npm run acceptance:desktop:repeat
+```
+
+Planeja 10 rodadas independentes com consentimento humano por rodada e controles livres durante a execução do modelo. Exige disponibilidade do operador para as autorizações e consome uso da conta Codex. A rodada inicial acima fica separada dessa amostra. Cada tentativa aparece no relatório, inclusive falhas; a meta só passa com 10 tentativas registradas e pelo menos 9 sucessos. Se duas falharem, a meta fica impossível e a bateria encerra sem aprovação. Ctrl+C cancela e preserva o resultado parcial.
+
+Veja [a revisão técnica](revisao-desktop.md), incluindo correções de concorrência/persistência e pendências específicas do Windows. Esta revisão não substitui revisão independente da equipe.

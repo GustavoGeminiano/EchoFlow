@@ -126,3 +126,35 @@ test('windows desktop worker script exists and passes PowerShell parser on Windo
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], { stdio: 'pipe' });
  }
 });
+
+test('serializes input through screenshot persistence and rejects stale results after stop', async()=>{
+ const {writeFile} = await import('node:fs/promises');
+ const dir=await mkdtemp(join(tmpdir(),'echo-slow-audit-'));
+ let enter,release;
+ const entered=new Promise(r=>{enter=r;});
+ const gate=new Promise(r=>{release=r;});
+ const slowWrite=async(...args)=>{enter();await gate;return writeFile(...args);};
+ const s=new DesktopSession(process.execPath,['-e',imgWorker],{steps:100,sessionMs:5000,requestMs:1000},dir,'test',slowWrite);
+ try {
+  const opening=s.execute({action:'open'});
+  const interrupted=assert.rejects(opening,/Stopped/);
+  await entered; // Worker replied, but the screenshot is still being persisted.
+  await assert.rejects(s.execute({action:'click',x:1,y:1}),/busy/);
+  await s.execute({action:'stop'});
+  await assert.rejects(s.execute({action:'open'}),/busy/);
+  release();await interrupted;
+  await assert.rejects(s.execute({action:'screenshot'}),/open first/);
+  assert.equal((await s.execute({action:'open'})).ok,true);
+ } finally{release();s.stop();await rm(dir,{recursive:true,force:true});}
+});
+
+test('storage failure revokes input session instead of leaving an unreported action active',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'echo-failed-audit-'));
+ const s=new DesktopSession(process.execPath,['-e',imgWorker],{steps:100,sessionMs:5000,requestMs:1000},dir,'test',async()=>{throw Error('disk full');});
+ try {
+  await assert.rejects(s.execute({action:'open'}),/disk full/);
+  await assert.rejects(s.execute({action:'click',x:1,y:1}),/open first/);
+  const records=(await readFile(join(dir,'desktop.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(records[0].ok,false);assert.equal(records[0].stopReason,'disk full');
+ } finally{s.stop();await rm(dir,{recursive:true,force:true});}
+});

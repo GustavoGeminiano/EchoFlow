@@ -48,6 +48,8 @@ export class DesktopSession {
   private child?: ChildProcessWithoutNullStreams;
   private pending?: { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
   private deadline?: NodeJS.Timeout;
+  private operation?: symbol;
+  private generation = 0;
   private steps = 0;
   private stopped = true;
   private stopReason = 'Not started';
@@ -59,9 +61,11 @@ export class DesktopSession {
     private limits = { steps: 100, sessionMs: 300000, requestMs: 55000 },
     private auditDir = process.env.ECHOFLOW_AUDIT_DIR,
     private harness = process.env.ECHOFLOW_HARNESS ?? 'mcp-stdio',
+    private writeScreenshot: typeof writeFile = writeFile,
   ) {}
 
   stop(reason = 'Stopped by caller') {
+    this.generation++;
     this.stopped = true;
     this.stopReason = reason;
     clearTimeout(this.deadline);
@@ -108,6 +112,11 @@ export class DesktopSession {
     const action = desktopSchema.parse(input);
     const started = Date.now();
     const before = this.lastScreenshot;
+    let operation: symbol | undefined;
+    let generation = this.generation;
+    const ensureActive = () => {
+      if (this.stopped || generation !== this.generation) throw new Error(this.stopReason || 'Desktop session interrupted');
+    };
     try {
       if (action.action === 'stop' || action.action === 'close') {
         this.stop('Stopped by caller');
@@ -121,9 +130,12 @@ export class DesktopSession {
         if (this.auditDir) await this.audit(action, before, this.lastScreenshot, started, true, { result: reply });
         return reply;
       }
-      if (this.pending) throw new Error('Desktop is busy; stop remains available');
+      if (this.operation) throw new Error('Desktop is busy; stop remains available');
+      operation = Symbol('desktop action');
+      this.operation = operation;
       if (action.action === 'open') {
         this.stop('Reopening session');
+        generation = this.generation;
         this.stopped = false;
         this.steps = 0;
         this.lastScreenshot = null;
@@ -167,13 +179,15 @@ export class DesktopSession {
         this.pending = { resolve: resolvePromise, reject: rejectPromise, timer };
         this.child!.stdin.write(JSON.stringify(action) + '\n');
       });
+      ensureActive();
       const durationMs = Date.now() - started;
       let after = this.lastScreenshot;
       if (this.auditDir && typeof rawReply.image === 'string') {
         const dir = resolve(this.auditDir);
         await mkdir(dir, { recursive: true });
         const file = `${String(++this.auditSeq).padStart(3, '0')}-${action.action}.png`;
-        await writeFile(resolve(dir, file), Buffer.from(rawReply.image, 'base64'));
+        await this.writeScreenshot(resolve(dir, file), Buffer.from(rawReply.image, 'base64'));
+        ensureActive();
         after = file;
         this.lastScreenshot = file;
       }
@@ -182,10 +196,14 @@ export class DesktopSession {
         const { image: _image, ...result } = reply;
         await this.audit(action, before, after, started, true, { result });
       }
+      ensureActive();
       return reply;
     } catch (error) {
+      if (operation && generation === this.generation && !this.stopped) this.stop((error as Error).message);
       if (this.auditDir) await this.audit(action, before, this.lastScreenshot, started, false, { error: (error as Error).message });
       throw error;
+    } finally {
+      if (operation && this.operation === operation) this.operation = undefined;
     }
   }
 }
