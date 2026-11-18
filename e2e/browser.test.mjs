@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createAcceptanceServer } from '../scripts/acceptance-server.mjs';
+import { acceptanceFlow } from '../scripts/acceptance-flow.mjs';
+
+test('browser MCP completes fixture, verifies download and reset, rejects invalid sequence', { timeout: 60000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-'));
+  const fixture = createAcceptanceServer(); fixture.listen(0, '127.0.0.1'); await once(fixture, 'listening');
+  const client = new Client({ name: 'browser-test', version: '0.1.0' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
+      env: { ...process.env, ECHOFLOW_BROWSER: '1', ECHOFLOW_FIXTURE_URL: `http://127.0.0.1:${fixture.address().port}`, ECHOFLOW_ARTIFACT_DIR: dir }, stderr: 'pipe' }));
+    const call = args => client.callTool({ name: 'browser', arguments: args });
+    assert.equal((await call({ action: 'observe' })).isError, true);
+    const steps = [];
+    assert.deepEqual(await acceptanceFlow(call, dir, steps), { confirmed: true, downloaded: true, reset: true });
+    assert.equal(steps.length, 7);
+    assert.equal((await call({ action: 'fill' })).isError, true);
+    await call({ action: 'close' });
+    assert.equal((await call({ action: 'observe' })).isError, true);
+  } finally {
+    await client.callTool({ name: 'browser', arguments: { action: 'close' } }).catch(() => {});
+    await client.close(); await new Promise(resolve => fixture.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
