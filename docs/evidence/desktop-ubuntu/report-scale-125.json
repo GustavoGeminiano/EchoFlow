@@ -1,0 +1,86 @@
+{
+  "timestamp": "2026-11-18T04:01:33.174Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "success": true,
+  "scaleChange": {
+    "previousScale": 1,
+    "appliedScale": 1.25,
+    "connector": "HDMI-1",
+    "modeId": "1440x900@59.887",
+    "monitorCount": 1
+  },
+  "display": {
+    "width": 1440,
+    "height": 900,
+    "logicalWidth": 1152,
+    "logicalHeight": 720,
+    "portalScaleX": 1.25,
+    "portalScaleY": 1.25,
+    "pxPerCssX": 1.5621662852784135,
+    "pxPerCssY": 1.5625238422217136,
+    "devicePixelRatio": 1.25
+  },
+  "openState": {
+    "grantedDevices": 3,
+    "inputGranted": true,
+    "backend": "xdg-desktop-portal",
+    "coordinateSpace": "screenshot-pixels"
+  },
+  "domState": {
+    "confirmedValue": "EchoFlow OK",
+    "confirmedSuccess": "true",
+    "resetValue": "",
+    "resetSuccess": "false",
+    "hits": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "events": {
+      "dblclick": true,
+      "contextmenu": true,
+      "drag": true,
+      "scroll": true
+    }
+  },
+  "postStopError": true,
+  "criteria": {
+    "inputGranted": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "allBasicActions": true,
+    "twentyTargetsHit": true,
+    "freshCaptures": true,
+    "stopVerified": true
+  },
+  "latency": {
+    "count": 40,
+    "openDurationMs": 4637,
+    "minMs": 161,
+    "avgMs": 261,
+    "p95Ms": 290,
+    "maxMs": 558,
+    "underOneSecondCount": 40
+  },
+  "targetsHit": 20,
+  "totalSteps": 42
+}

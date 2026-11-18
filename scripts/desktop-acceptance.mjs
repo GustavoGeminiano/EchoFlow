@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -62,6 +63,31 @@ export function gradeDesktopAcceptance({ openState, domState, downloadBytes, aud
   };
 }
 
+function setGnomeScale(scale) {
+  const py = process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3';
+  const script = `
+import json, sys
+from gi.repository import Gio, GLib
+target = float(sys.argv[1])
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+serial, monitors, logical, _ = bus.call_sync(
+    'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig',
+    'org.gnome.Mutter.DisplayConfig', 'GetCurrentState',
+    None, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
+connector = monitors[0][0][0]
+mode_id = next(m[0] for m in monitors[0][1] if m[6].get('is-current'))
+prev = logical[0][2]
+if abs(target - prev) > 1e-4:
+    bus.call_sync(
+        'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig',
+        'org.gnome.Mutter.DisplayConfig', 'ApplyMonitorsConfig',
+        GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', (serial, 1, [(0, 0, target, 0, True, [(connector, mode_id, {})])], {})),
+        None, Gio.DBusCallFlags.NONE, 5000, None)
+print(json.dumps({'previousScale': prev, 'appliedScale': target, 'connector': connector, 'modeId': mode_id, 'monitorCount': len(monitors)}))
+`;
+  return JSON.parse(execFileSync(py, ['-c', script, String(scale)], { encoding: 'utf8' }));
+}
+
 async function run() {
   const dir = resolve(process.argv[2] ?? `artifacts/desktop-acceptance-${Date.now()}`);
   await mkdir(dirname(dir), { recursive: true });
@@ -94,6 +120,7 @@ async function run() {
   let downloadBytes = null;
   let stopped = false;
   let postStopError = false;
+  let scaleInfo = null;
   const report = {
     timestamp: new Date().toISOString(),
     platform: process.platform,
@@ -102,6 +129,13 @@ async function run() {
   };
 
   try {
+    if (process.env.ECHOFLOW_DESKTOP_SCALE) {
+      const requested = Number(process.env.ECHOFLOW_DESKTOP_SCALE);
+      if (!Number.isFinite(requested) || requested <= 0) throw new Error('Invalid ECHOFLOW_DESKTOP_SCALE');
+      scaleInfo = setGnomeScale(requested);
+      report.scaleChange = scaleInfo;
+      await new Promise(r => setTimeout(r, 1000));
+    }
     await client.connect(transport);
     console.log("Aceite o diálogo do Ubuntu (selecione o monitor, ative 'Permitir controle remoto' e clique em Compartilhar)...");
     openState = await mustDesktop({ action: 'open' });
@@ -209,6 +243,9 @@ async function run() {
     await browser?.close().catch(() => {});
     await client.close().catch(() => {});
     await new Promise(r => fixture.close(r));
+    if (scaleInfo) {
+      try { setGnomeScale(scaleInfo.previousScale); } catch (e) { report.scaleRestoreError = String(e); }
+    }
     const audit = await readFile(resolve(dir, 'desktop.jsonl'), 'utf8').catch(() => '');
     const auditRecords = audit.trim().split('\n').filter(Boolean).map(JSON.parse);
     const grade = gradeDesktopAcceptance({ openState, domState, downloadBytes, auditRecords, postStopError });
