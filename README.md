@@ -66,6 +66,6 @@ Consulte [CP2: execução e evidências](docs/codex-acceptance.md). `npm run acc
 
 Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a execução autônoma e suas evidências](docs/codex-autonomous.md); requer autenticação do Codex e não faz parte do CI.
 
-## Controle nativo no Ubuntu (experimental)
+## Controle nativo do desktop (opt-in `ECHOFLOW_DESKTOP=1`)
 
-Consulte [o guia do portal Ubuntu Wayland](docs/ubuntu-desktop.md). No Linux com sessão gráfica Wayland e `ECHOFLOW_DESKTOP=1`, a ferramenta `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema, captura PipeWire e log de trajetória (`ECHOFLOW_AUDIT_DIR`). Para validação interativa local: `npm run desktop:session`; para a suíte guiada completa com 20 alvos e relatório: `npm run acceptance:desktop`. Backend Windows ainda não implementado.
+Consulte [o guia do controle desktop](docs/ubuntu-desktop.md) e [a tabela de métricas](docs/metricas.md) (`npm run metrics`). No Linux Wayland, `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema e captura PipeWire; validação interativa: `npm run desktop:session`, suíte guiada com 20 alvos e relatório: `npm run acceptance:desktop`. No Windows, o worker [windows.ps1](scripts/desktop/windows.ps1) foi adicionado com validação sintática no CI e aguarda teste interativo em máquina Windows.

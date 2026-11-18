@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DesktopSession, desktopSchema } from '../dist/desktop.js';
 import { gradeDesktopAcceptance } from '../scripts/desktop-acceptance.mjs';
+import { collectEvidenceMetrics } from '../scripts/metrics.mjs';
 const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
 const imgWorker = `const r=require('readline').createInterface({input:process.stdin});const png=Buffer.from('fake-png').toString('base64');r.on('line',l=>{const a=JSON.parse(l);console.log(JSON.stringify({ok:true,action:a.action,image:png}));});`;
 const make = (limits={steps:100,sessionMs:5000,requestMs:1000}, auditDir=undefined, harness='test-harness', script=worker) => new DesktopSession(process.execPath,['-e',script],limits,auditDir,harness);
@@ -105,4 +107,21 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
  assert.equal(gradeDesktopAcceptance({ ...base, openState: { inputGranted: false, grantedDevices: 0 } }).success, false);
  assert.equal(gradeDesktopAcceptance({ ...base, domState: { ...base.domState, hits: Array.from({ length: 19 }, (_, i) => i) } }).success, false);
  assert.equal(gradeDesktopAcceptance({ ...base, postStopError: false }).success, false);
+});
+test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
+ const { rows, markdown } = await collectEvidenceMetrics();
+ assert.equal(rows.length, 5);
+ assert.equal(rows.filter(r => r.success).length, 4);
+ const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
+ assert.equal(scale125.steps, 42);
+ assert.equal(scale125.avgActionMs, 261);
+ assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);
+ assert.match(markdown, /\| desktop-ubuntu-100 \|/);
+});
+test('windows desktop worker script exists and passes PowerShell parser on Windows', async () => {
+ await access('scripts/desktop/windows.ps1');
+ if (process.platform === 'win32') {
+  const psCmd = "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('scripts/desktop/windows.ps1',[ref]$null,[ref]$e); if($e.Count){throw ($e -join '; ')}";
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], { stdio: 'pipe' });
+ }
 });

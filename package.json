@@ -19,7 +19,8 @@
     "test:browser": "npm run build && node --test e2e/*.test.mjs",
     "acceptance:autonomous": "npm run build && node scripts/codex-autonomous.mjs",
     "desktop:session": "npm run build && node scripts/desktop-session.mjs",
-    "acceptance:desktop": "npm run build && node scripts/desktop-acceptance.mjs"
+    "acceptance:desktop": "npm run build && node scripts/desktop-acceptance.mjs",
+    "metrics": "node scripts/metrics.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -24,6 +24,26 @@ export const desktopSchema = z.object({
 });
 type Reply = { ok: boolean; image?: string; error?: string; [key: string]: unknown };
 
+function defaultDesktopWorker() {
+  if (process.platform === 'win32') {
+    return {
+      command: process.env.ECHOFLOW_POWERSHELL ?? 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        fileURLToPath(new URL('../scripts/desktop/windows.ps1', import.meta.url)),
+      ],
+    };
+  }
+  return {
+    command: process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
+    args: [fileURLToPath(new URL('../scripts/desktop/portal.py', import.meta.url))],
+  };
+}
+
 export class DesktopSession {
   private child?: ChildProcessWithoutNullStreams;
   private pending?: { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -34,8 +54,8 @@ export class DesktopSession {
   private auditSeq = 0;
   private lastScreenshot: string | null = null;
   constructor(
-    private command = process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
-    private args = [fileURLToPath(new URL('../scripts/desktop/portal.py', import.meta.url))],
+    private command = defaultDesktopWorker().command,
+    private args = defaultDesktopWorker().args,
     private limits = { steps: 100, sessionMs: 300000, requestMs: 55000 },
     private auditDir = process.env.ECHOFLOW_AUDIT_DIR,
     private harness = process.env.ECHOFLOW_HARNESS ?? 'mcp-stdio',
@@ -173,7 +193,7 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Control the REAL Ubuntu desktop using a consented portal session. open requests OS permission. Coordinates are pixels of the most recent screenshot of ONE selected monitor. Each action returns a fresh screenshot. stop immediately disconnects. Session limit 5 minutes / 100 calls. Windows unsupported.',
+    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Coordinates are pixels of the most recent screenshot of ONE selected monitor. Each action returns a fresh screenshot. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {
