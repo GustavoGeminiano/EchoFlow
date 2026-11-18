@@ -31,9 +31,9 @@ A ferramenta aceita também `move`, `double_click`, `right_click`, `close`. `key
 
 ## Coordenadas e observação
 
-Use pixels da última imagem PNG retornada. A captura não é redimensionada. O backend converte pixels para o tamanho lógico informado pelo portal, relativo ao monitor selecionado. Apenas um monitor por sessão; não há seleção automática de outro monitor. Mudanças de resolução/escala requerem nova captura antes da ação. Os testes de 20 alvos, escala fracionária e múltiplos monitores continuam necessários.
+Use pixels da última imagem PNG retornada. A captura não é redimensionada. O backend converte pixels para o tamanho lógico informado pelo portal, relativo ao monitor selecionado. Apenas um monitor por sessão; não há seleção automática de outro monitor. Mudanças de resolução/escala requerem nova captura antes da ação. Os 20 alvos em escala 1:1 (1440x900) foram validados no Ubuntu; testes em escala fracionária e múltiplos monitores continuam pendentes.
 
-Cada ação aguarda 150 ms e solicita um frame novo; timeout de 5 segundos é erro, nunca sucesso com imagem anterior. A aplicação pode demorar mais para reagir: use `wait`/`screenshot` para observar. A captura confirma o estado visual, não prova sozinha que o aplicativo cumpriu o objetivo.
+Cada ação aguarda 150 ms e solicita um frame novo (`keepalive-time=100` no PipeWire evita falso timeout quando a tela não sofre alteração visual); timeout de 5 segundos é erro, nunca sucesso com imagem anterior. A aplicação pode demorar mais para reagir: use `wait`/`screenshot` para observar. A captura confirma o estado visual, não prova sozinha que o aplicativo cumpriu o objetivo.
 
 ## Interrupção, métricas e auditoria
 
@@ -47,9 +47,9 @@ Cada resposta retorna `step` e `durationMs` para medição de latência local. Q
 
 Testes de contrato/lifecycle com worker simulado verificam validação, interrupção, concorrência, limites, timeout, revogação, métricas e log de trajetória (`desktop.jsonl`). Eles não comprovam movimento físico.
 
-Observação real em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1): duas tentativas iniciais retornaram `devices=0` quando a opção de controle remoto não foi habilitada no diálogo do sistema; em uma terceira sessão interativa (`artifacts/desktop-1794968587863`, local e ignorada pelo Git), o portal concedeu `devices=3` (`inputGranted=true`) com captura PipeWire em `1440x900`, movimento real do cursor, clique no campo `#message`, digitação de `"EchoFlow OK"` e `"aço Ubuntu"`, além de seleção/edição via teclado. A troca de janela no fim da sessão causou perda de foco e exigiu interação manual nos frames finais, portanto essa sessão não conta como execução E2E autônoma limpa. Os testes de 20 alvos conhecidos, escala fracionária, múltiplos monitores e execução E2E autônoma completa continuam pendentes.
+Execução guiada validada em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1, monitor único `1440x900`, escala `1:1`): após corrigir a coleta do PipeWire em tela parada (`keepalive-time=100`) e o fatiamento pré-`stop` no avaliador, a execução `npm run acceptance:desktop` aprovou com `grantedDevices=3` (`inputGranted=true`), todas as 12 ações básicas (`open`, `move`, `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `drag`, `wait`, `screenshot`, `stop`), confirmação `"EchoFlow OK"`, download exato de `echoflow-sample.csv`, reset do formulário, **20/20 alvos acertados**, bloqueio pós-`stop` (`postStopError=true`) e **40/40 ações pós-`open` abaixo de 1 s** (`min=178 ms`, `avg=253 ms`, `p95=276 ms`, `max=568 ms`; `open` com consentimento humano: `6044 ms`). Evidências sem capturas pessoais em [report.json](evidence/desktop-ubuntu/report.json) e [desktop.jsonl](evidence/desktop-ubuntu/desktop.jsonl) (reavaliadas com o grader corrigido). Permanecem pendentes: escala fracionária, múltiplos monitores, execução autônoma via modelo neste backend (`desktop`) e implementação no Windows.
 
-O comando interativo grava imagens e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Não publicar capturas da área de trabalho pessoal.
+O comando interativo e o runner gravam imagens pessoais e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Nunca publicar capturas da área de trabalho pessoal.
 
 ## Suite guiada de aceitação e calibração (20 alvos)
 

@@ -77,7 +77,7 @@ class Desktop:
         reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
             GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
         self.fd = fds.get(reply.unpack()[0])
-        self.pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={self.node} do-timestamp=true ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
+        self.pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={self.node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
         self.sink = self.pipeline.get_by_name('frame')
         self.pipeline.set_state(Gst.State.PLAYING)
         return self.capture()
@@ -134,6 +134,7 @@ class Desktop:
                 self.notify('NotifyPointerButton', 'iu', [button, 1])
                 try:
                     if action == 'drag':
+                        time.sleep(.03)
                         self.move(a['toX'], a['toY'])
                     time.sleep(.05)
                 finally:

@@ -13,11 +13,16 @@ const REQUIRED_ACTIONS = [
 ];
 
 export function gradeDesktopAcceptance({ openState, domState, downloadBytes, auditRecords, postStopError }) {
-  const seenActions = new Set(auditRecords.map(r => r.action));
+  const stopIdx = auditRecords.findIndex(r => r.action === 'stop' || r.action === 'close');
+  const preStop = stopIdx === -1 ? auditRecords : auditRecords.slice(0, stopIdx);
+  const stopRecord = stopIdx === -1 ? null : auditRecords[stopIdx];
+  const seenActions = new Set([
+    ...preStop.filter(r => r.ok).map(r => r.action),
+    ...(stopRecord?.ok ? [stopRecord.action] : []),
+  ]);
   const validHits = new Set((Array.isArray(domState?.hits) ? domState.hits : []).filter(n => Number.isInteger(n) && n >= 0 && n < 20));
-  const preStop = auditRecords.filter(r => r.action !== 'stop' && r.action !== 'close');
-  const durations = preStop.map(r => r.durationMs).filter(n => typeof n === 'number').sort((a, b) => a - b);
-  const last = auditRecords.at(-1);
+  const postOpen = preStop.filter(r => r.action !== 'open');
+  const durations = postOpen.map(r => r.durationMs).filter(n => typeof n === 'number').sort((a, b) => a - b);
 
   const criteria = {
     inputGranted: Boolean(openState?.inputGranted && openState?.grantedDevices === 3),
@@ -35,11 +40,12 @@ export function gradeDesktopAcceptance({ openState, domState, downloadBytes, aud
     freshCaptures: preStop.length > 0 && preStop.every(r =>
       r.ok === true && typeof r.after === 'string' && r.after.length > 0
       && typeof r.durationMs === 'number' && r.durationMs > 0),
-    stopVerified: Boolean(last?.action === 'stop' && last?.stopReason === 'Stopped by caller' && postStopError === true),
+    stopVerified: Boolean(stopRecord?.action === 'stop' && stopRecord?.stopReason === 'Stopped by caller' && postStopError === true),
   };
 
   const latency = {
     count: durations.length,
+    openDurationMs: preStop.find(r => r.action === 'open')?.durationMs ?? null,
     minMs: durations[0] ?? null,
     avgMs: durations.length ? Math.round(durations.reduce((sum, n) => sum + n, 0) / durations.length) : null,
     p95Ms: durations.length ? durations[Math.min(durations.length - 1, Math.floor((durations.length - 1) * 0.95))] : null,
@@ -52,7 +58,7 @@ export function gradeDesktopAcceptance({ openState, domState, downloadBytes, aud
     criteria,
     latency,
     targetsHit: validHits.size,
-    totalSteps: auditRecords.length,
+    totalSteps: preStop.length + (stopRecord ? 1 : 0),
   };
 }
 
@@ -84,8 +90,9 @@ async function run() {
 
   let browser;
   let openState = null;
-  let domState = null;
+  let domState = { confirmedValue: '', confirmedSuccess: 'false', resetValue: null, resetSuccess: null, hits: [], events: {} };
   let downloadBytes = null;
+  let stopped = false;
   let postStopError = false;
   const report = {
     timestamp: new Date().toISOString(),
@@ -158,6 +165,8 @@ async function run() {
       value: document.querySelector('#message').value,
       success: document.querySelector('#result').dataset.success,
     }));
+    domState.confirmedValue = confirmed.value;
+    domState.confirmedSuccess = confirmed.success;
 
     const link = await centerOf('#download-link');
     const downloadPromise = page.waitForEvent('download');
@@ -187,15 +196,16 @@ async function run() {
       hits: window.__echoflow.hits,
       events: window.__echoflow.events,
     }));
-    domState = { confirmedValue: confirmed.value, confirmedSuccess: confirmed.success, ...finalDom };
+    Object.assign(domState, finalDom);
 
     await mustDesktop({ action: 'stop' });
+    stopped = true;
     const postStop = await callDesktop({ action: 'screenshot' });
     postStopError = postStop.isError === true;
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error);
   } finally {
-    await callDesktop({ action: 'stop' }).catch(() => {});
+    if (!stopped) await callDesktop({ action: 'stop' }).catch(() => {});
     await browser?.close().catch(() => {});
     await client.close().catch(() => {});
     await new Promise(r => fixture.close(r));

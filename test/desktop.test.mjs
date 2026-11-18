@@ -78,8 +78,9 @@ test('records latency, trajectory jsonl, screenshots and stop/limit reasons', as
 test('gradeDesktopAcceptance requires permission, all actions, 20 targets, download, reset and stop', () => {
  const actions = ['open','move','click','double_click','right_click','type','key','scroll','drag','wait','screenshot'];
  const auditRecords = [
-  ...actions.map((action, i) => ({ action, ok: true, after: `${String(i + 1).padStart(3, '0')}-${action}.png`, durationMs: 180 })),
+  ...actions.map((action, i) => ({ action, ok: true, after: `${String(i + 1).padStart(3, '0')}-${action}.png`, durationMs: action === 'open' ? 2500 : 180 })),
   { action: 'stop', ok: true, durationMs: 1, stopReason: 'Stopped by caller' },
+  { action: 'screenshot', ok: false, durationMs: 0, stopReason: 'Stopped by caller', error: 'Desktop is stopped; call open first' },
  ];
  const base = {
   openState: { inputGranted: true, grantedDevices: 3 },
@@ -98,7 +99,9 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
  const ok = gradeDesktopAcceptance(base);
  assert.equal(ok.success, true);
  assert.equal(ok.targetsHit, 20);
- assert.equal(ok.latency.underOneSecondCount, actions.length);
+ assert.equal(ok.latency.openDurationMs, 2500);
+ assert.equal(ok.latency.count, actions.length - 1);
+ assert.equal(ok.latency.underOneSecondCount, actions.length - 1);
  assert.equal(gradeDesktopAcceptance({ ...base, openState: { inputGranted: false, grantedDevices: 0 } }).success, false);
  assert.equal(gradeDesktopAcceptance({ ...base, domState: { ...base.domState, hits: Array.from({ length: 19 }, (_, i) => i) } }).success, false);
  assert.equal(gradeDesktopAcceptance({ ...base, postStopError: false }).success, false);

@@ -75,6 +75,15 @@ ctxTarget.addEventListener('contextmenu', e => {
 let dragging = false;
 const dragStart = document.querySelector('#drag-start');
 const dragEnd = document.querySelector('#drag-end');
+const checkDragHit = e => {
+  if (!dragging) return;
+  const rect = dragEnd.getBoundingClientRect();
+  if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+    dragging = false;
+    state.events.drag = true;
+    dragEnd.dataset.ok = 'true';
+  }
+};
 dragStart.addEventListener('pointerdown', () => { dragging = true; });
 for (const ev of ['pointermove', 'pointerup']) {
   dragEnd.addEventListener(ev, () => {
@@ -83,6 +92,7 @@ for (const ev of ['pointermove', 'pointerup']) {
     state.events.drag = true;
     dragEnd.dataset.ok = 'true';
   });
+  window.addEventListener(ev, checkDragHit);
 }
 window.addEventListener('pointerup', () => { dragging = false; });
 
