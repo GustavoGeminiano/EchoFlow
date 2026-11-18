@@ -1,0 +1,306 @@
+{
+  "timestamp": "2026-11-18T12:46:18.365Z",
+  "platform": "linux",
+  "harness": "codex-exec",
+  "backend": "xdg-desktop-portal",
+  "autonomousModel": true,
+  "attempts": [
+    {
+      "index": 1,
+      "directory": "attempt-01",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 219983,
+        "cached_input_tokens": 202880,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 393,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 2,
+      "directory": "attempt-02",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 175689,
+        "cached_input_tokens": 160128,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 347,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 3,
+      "directory": "attempt-03",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 175818,
+        "cached_input_tokens": 145920,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 4,
+      "directory": "attempt-04",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 220254,
+        "cached_input_tokens": 196096,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 386,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 5,
+      "directory": "attempt-05",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 203095,
+        "cached_input_tokens": 186752,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 408,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 6,
+      "directory": "attempt-06",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 175728,
+        "cached_input_tokens": 158848,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 359,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 7,
+      "directory": "attempt-07",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 219820,
+        "cached_input_tokens": 200576,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 401,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 8,
+      "directory": "attempt-08",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 219743,
+        "cached_input_tokens": 199808,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 382,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 9,
+      "directory": "attempt-09",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 197939,
+        "cached_input_tokens": 187136,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 368,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "index": 10,
+      "directory": "attempt-10",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 219828,
+        "cached_input_tokens": 182144,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 400,
+        "reasoning_output_tokens": 0
+      }
+    }
+  ],
+  "cancelled": false,
+  "planned": 10,
+  "required": 9,
+  "attempted": 10,
+  "successes": 10,
+  "failures": 0,
+  "complete": true,
+  "meetsTarget": true,
+  "sourceCommit": "accdf9b",
+  "usage": {
+    "input_tokens": 2027897,
+    "cached_input_tokens": 1820288,
+    "output_tokens": 3794
+  },
+  "scope": "Codex CLI + MCP desktop / Ubuntu Wayland / one 1440x900 monitor / scale 1:1",
+  "originals": "artifacts/desktop-repeatability-1795005978365",
+  "regradedFromRaw": true
+}

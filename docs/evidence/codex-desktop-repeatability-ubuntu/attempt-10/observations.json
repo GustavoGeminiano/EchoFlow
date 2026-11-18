@@ -1,0 +1,29 @@
+[
+  {
+    "timestamp": "2026-11-18T12:53:29.272Z",
+    "kind": "confirmed",
+    "value": "EchoFlow OK",
+    "success": "true",
+    "result": "SUCESSO: EchoFlow OK"
+  },
+  {
+    "kind": "download",
+    "timestamp": "2026-11-18T12:53:31.636Z",
+    "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c",
+    "bytes": 19
+  },
+  {
+    "timestamp": "2026-11-18T12:53:35.550Z",
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação"
+  },
+  {
+    "timestamp": "2026-11-18T12:53:37.719Z",
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação"
+  }
+]

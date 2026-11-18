@@ -16,6 +16,16 @@ npm run metrics
 | desktop-ubuntu-100 | 2026-11-18 03:43:58 | desktop-acceptance | xdg-desktop-portal | linux (1x (1440x900)) | Sim | 42 | 16.17 | 253 | - | n/a |
 | desktop-ubuntu-125 | 2026-11-18 04:01:33 | desktop-acceptance | xdg-desktop-portal | linux (1.25x (1152x720)) | Sim | 42 | 15.08 | 261 | - | n/a |
 | codex-desktop-autonomous-ubuntu | 2026-11-18 12:31:57 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 68.35 | 246 | 288032 / 529 | n/a |
+| desktop-repeat-01 | 2026-11-18 12:46:18 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.72 | 234 | 219983 / 393 | n/a |
+| desktop-repeat-02 | 2026-11-18 12:46:56 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 5.72 | 249 | 175689 / 347 | n/a |
+| desktop-repeat-03 | 2026-11-18 12:47:31 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 4.25 | 247 | 175818 / 350 | n/a |
+| desktop-repeat-04 | 2026-11-18 12:48:08 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 6.86 | 261 | 220254 / 386 | n/a |
+| desktop-repeat-05 | 2026-11-18 12:49:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 27.34 | 253 | 203095 / 408 | n/a |
+| desktop-repeat-06 | 2026-11-18 12:50:13 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 31.22 | 255 | 175728 / 359 | n/a |
+| desktop-repeat-07 | 2026-11-18 12:51:12 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 5.48 | 251 | 219820 / 401 | n/a |
+| desktop-repeat-08 | 2026-11-18 12:51:50 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 8.18 | 266 | 219743 / 382 | n/a |
+| desktop-repeat-09 | 2026-11-18 12:52:36 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 8 | 5.44 | 259 | 197939 / 368 | n/a |
+| desktop-repeat-10 | 2026-11-18 12:53:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.10 | 244 | 219828 / 400 | n/a |
 
 Notas:
 - `Tempo (s)` nas execuções `desktop-acceptance` inclui o tempo de aprovação humana do diálogo `open` (`6.04 s` em `1x` e `4.64 s` em `1.25x`); `Latência média (ms)` mede exclusivamente as 40 ações pós-`open`.
@@ -27,3 +37,5 @@ Notas:
 - **`desktop.jsonl`** (`src/desktop.ts`): `timestamp`, `step`, `platform`, `harness` (`ECHOFLOW_HARNESS`), `action`, `params`, `before`, `after`, `durationMs`, `ok`, `result`/`error`, `stopReason`.
 
 A linha `codex-desktop-autonomous-ubuntu` mede a rodada nativa do modelo. Os 9 registros incluem a primeira abertura expirada e 8 chamadas bem-sucedidas; latência média de 246 ms considera as 6 ações com captura após a abertura. O tempo soma chamadas do backend (inclusive consentimento/timeout), sem o tempo entre elas gasto pelo modelo. Não comparar essa duração diretamente com tempo total de uma tarefa humana. Uma única rodada aprovada com recuperação não mede repetibilidade.
+
+As linhas `desktop-repeat-01` a `desktop-repeat-10` formam uma bateria predefinida e independente: **10/10 sucessos**, zero falhas/timeouts de abertura, meta >=9/10 atingida para Codex desktop Ubuntu/monitor único/escala 1:1. A rodada inicial e as suítes guiadas não entram no denominador. [Detalhes por tentativa](evidence/codex-desktop-repeatability-ubuntu/README.md). Uso agregado: 2027897 tokens de entrada (1820288 em cache), 3794 de saída; custo monetário indisponível.

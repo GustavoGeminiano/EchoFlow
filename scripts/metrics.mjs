@@ -109,6 +109,12 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     summarizeReport('codex-desktop-autonomous-ubuntu', nativeAutonomous, {auditRecords:nativeAutonomousLog}),
   ];
 
+  const repeat = await readJson('docs/evidence/codex-desktop-repeatability-ubuntu/report.json');
+  for (const attempt of repeat.attempts) {
+    const base = `docs/evidence/codex-desktop-repeatability-ubuntu/${attempt.directory}`;
+    rows.push(summarizeReport(`desktop-repeat-${String(attempt.index).padStart(2, '0')}`,
+      await readJson(`${base}/report.json`), { auditRecords: await readJsonl(`${base}/desktop.jsonl`) }));
+  }
   return { rows, markdown: buildMetricsMarkdown(rows) };
 }
 

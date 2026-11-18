@@ -1,0 +1,10 @@
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"open"},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"screenshot"},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"click","x":224,"y":204},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"type","text":"EchoFlow OK"},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"click","x":377,"y":202},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"click","x":743,"y":204},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"screenshot"},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"click","x":469,"y":201},"status":"completed","error":null}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"echoflow","tool":"desktop","arguments":{"action":"stop"},"status":"completed","error":null}}
+{"type":"turn.completed","usage":{"input_tokens":219983,"cached_input_tokens":202880,"cache_write_input_tokens":0,"output_tokens":393,"reasoning_output_tokens":0}}

@@ -1,0 +1,114 @@
+{
+  "timestamp": "2026-11-18T12:51:12.655Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "harness": "codex-exec",
+  "autonomousModel": true,
+  "desktopInput": true,
+  "success": true,
+  "codexVersion": "codex-cli 0.167.0-alpha.3.2",
+  "exitCode": 0,
+  "usage": {
+    "input_tokens": 219820,
+    "cached_input_tokens": 200576,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 401,
+    "reasoning_output_tokens": 0
+  },
+  "cancelled": false,
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "desktopMcpCalls": true,
+    "inputGranted": true,
+    "auditedModelActions": true,
+    "freshScreenshots": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "modelStoppedSession": true,
+    "onlyDesktopTools": true
+  },
+  "mcpCalls": 9,
+  "steps": 9,
+  "failedOpenAttempts": 0,
+  "latency": {
+    "count": 7,
+    "openDurationMs": 3718,
+    "minMs": 165,
+    "avgMs": 251,
+    "p95Ms": 296,
+    "maxMs": 337
+  },
+  "openState": {
+    "ok": true,
+    "width": 1440,
+    "height": 900,
+    "logicalWidth": 1440,
+    "logicalHeight": 900,
+    "coordinateSpace": "screenshot-pixels",
+    "backend": "xdg-desktop-portal",
+    "grantedDevices": 3,
+    "inputGranted": true,
+    "step": 1,
+    "durationMs": 3714,
+    "screenshot": "001-open.png"
+  },
+  "screenshots": [
+    {
+      "file": "001-open.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "eeca4a9649e1e8d08482f03224495e1d66061590b3e989ff78f1588dc1e2a994"
+    },
+    {
+      "file": "002-screenshot.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "19c7c8dd058a1a4b81925228cca6c1d63844b388e737d8374fa04a186b10a70b"
+    },
+    {
+      "file": "003-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "f20066cd90d8b827d702fb3b12b4aa5a2125bed5c0b9460100096ccc5d7b5768"
+    },
+    {
+      "file": "004-type.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "b87d90c3b4e592e166484462ed1641b295c3e0104856e369215d32033f53a661"
+    },
+    {
+      "file": "005-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "5985e45392348c5a407bc711d838c89f93712398749990d22e0b32e89cba9456"
+    },
+    {
+      "file": "006-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "38ce4ed7ed4efcfd6069b9555054b011d839fbd9d58a372c21cbd41ae758b080"
+    },
+    {
+      "file": "007-screenshot.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "2d47177081c09772df3c066230bcd4df9b6385726f3fd41dc78ce35d1b5ebb30"
+    },
+    {
+      "file": "008-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "828590b226cd46ce844805003819b0d807971f2fbe0e2eeba0a997ad6cfac664"
+    }
+  ]
+}

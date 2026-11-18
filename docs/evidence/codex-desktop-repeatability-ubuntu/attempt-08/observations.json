@@ -1,0 +1,22 @@
+[
+  {
+    "timestamp": "2026-11-18T12:52:18.065Z",
+    "kind": "confirmed",
+    "value": "EchoFlow OK",
+    "success": "true",
+    "result": "SUCESSO: EchoFlow OK"
+  },
+  {
+    "kind": "download",
+    "timestamp": "2026-11-18T12:52:21.455Z",
+    "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c",
+    "bytes": 19
+  },
+  {
+    "timestamp": "2026-11-18T12:52:28.163Z",
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação"
+  }
+]

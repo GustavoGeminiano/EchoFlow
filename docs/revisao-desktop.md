@@ -23,3 +23,9 @@ As regressões usam gravação bloqueada por uma barreira explícita, interrupç
 `npm run acceptance:desktop:repeat` planeja 10 processos independentes do runner autônomo. Cada rodada usa diretório novo, novo turno de modelo e nova permissão portal. Meta: pelo menos 9 sucessos em 10. Falhas não são descartadas nem substituídas. Duas falhas tornam a meta impossível e encerram a bateria com resultado não aprovado; interrupção mantém a amostra parcial sem afirmar repetibilidade.
 
 O relatório da bateria é atualizado a cada tentativa. Screenshots e traces completos permanecem em `artifacts/`, ignorados pelo Git. O relatório consolidado e os relatórios por tentativa sem imagens podem ser publicados após inspeção. Não repetir automaticamente o experimento para apagar um resultado ruim.
+
+Referências para a revisão Win32: [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) retorna a quantidade de eventos inseridos e não redefine o estado atual do teclado; [SetCursorPos](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setcursorpos) retorna zero em caso de falha. A constatação sobre interrupção resulta da inspeção do caminho `DesktopSession.stop` + worker, que encerra o processo sem liberar entradas no Windows; não foi apresentada como teste físico.
+
+## Resultado da bateria
+
+Dez rodadas Codex desktop Ubuntu no código `accdf9b` passaram (10/10), sem falhas ou timeouts de abertura. Relatórios e artefatos foram reavaliados antes da publicação, conforme [evidências por tentativa](evidence/codex-desktop-repeatability-ubuntu/README.md). Permanecem os pontos Windows/múltiplos monitores e a revisão de outra pessoa descritos acima.
