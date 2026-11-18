@@ -110,9 +110,10 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
 });
 test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
  const { rows, markdown } = await collectEvidenceMetrics();
- assert.equal(rows.length, 5);
- assert.equal(rows.filter(r => r.success).length, 4);
+ assert.equal(rows.length, 6);
+ assert.equal(rows.filter(r => r.success).length, 5);
  const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
+ assert.equal(rows.find(r=>r.id==='codex-desktop-autonomous-ubuntu').mode, 'xdg-desktop-portal (autônomo)');
  assert.equal(scale125.steps, 42);
  assert.equal(scale125.avgActionMs, 261);
  assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);

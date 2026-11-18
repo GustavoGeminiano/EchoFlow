@@ -13,7 +13,7 @@ export function summarizeReport(id, report, extra = {}) {
 
   let mode = 'playwright-browser (determinístico)';
   if (report.openState?.backend) {
-    mode = report.openState.backend;
+    mode = report.openState.backend + (report.autonomousModel ? ' (autônomo)' : '');
   } else if (report.autonomousModel) {
     mode = 'playwright-browser (autônomo)';
   }
@@ -95,6 +95,9 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
   const desktop100Log = await readJsonl('docs/evidence/desktop-ubuntu/desktop.jsonl');
   const desktop125 = await readJson('docs/evidence/desktop-ubuntu/report-scale-125.json');
 
+  const nativeAutonomous = await readJson('docs/evidence/codex-desktop-autonomous-ubuntu/report.json');
+  const nativeAutonomousLog = await readJsonl('docs/evidence/codex-desktop-autonomous-ubuntu/desktop.jsonl');
+
   const preStopDesktop100 = desktop100Log.filter(r => r.action !== 'stop' && r.action !== 'close' && r.ok);
 
   const rows = [
@@ -103,6 +106,7 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     summarizeReport('codex-autonomous-ubuntu', codexAutonomous, { auditRecords: codexBrowserLog }),
     summarizeReport('desktop-ubuntu-100', desktop100, { auditRecords: preStopDesktop100 }),
     summarizeReport('desktop-ubuntu-125', desktop125),
+    summarizeReport('codex-desktop-autonomous-ubuntu', nativeAutonomous, {auditRecords:nativeAutonomousLog}),
   ];
 
   return { rows, markdown: buildMetricsMarkdown(rows) };

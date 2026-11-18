@@ -1,6 +1,6 @@
 # Controle nativo do Ubuntu
 
-O backend experimental `desktop` usa RemoteDesktop + ScreenCast do XDG Desktop Portal para controlar a sessão Wayland real. É separado da ferramenta `browser`, que continua isolada no Playwright. O servidor só registra `desktop` no Linux com `ECHOFLOW_DESKTOP=1`.
+O backend experimental `desktop` usa RemoteDesktop + ScreenCast do XDG Desktop Portal para controlar a sessão Wayland real. É separado da ferramenta `browser`, que continua isolada no Playwright. O servidor registra `desktop` no Linux e no Windows com `ECHOFLOW_DESKTOP=1`; este guia detalha o caminho Ubuntu.
 
 ## Instalar e executar
 
@@ -51,7 +51,7 @@ Execução guiada validada em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1,
 - **Escala `1:1` (`1440x900` físico/lógico):** `npm run acceptance:desktop` aprovou com `grantedDevices=3` (`inputGranted=true`), 12/12 ações básicas, confirmação `"EchoFlow OK"`, download CSV exato, reset, **20/20 alvos acertados**, bloqueio pós-`stop` (`postStopError=true`) e **40/40 ações pós-`open` abaixo de 1 s** (`min=178 ms`, `avg=253 ms`, `p95=276 ms`, `max=568 ms`; `open`: `6044 ms`). Evidências em [report.json](evidence/desktop-ubuntu/report.json) e [desktop.jsonl](evidence/desktop-ubuntu/desktop.jsonl) (reavaliadas com o grader corrigido).
 - **Escala fracionária `1.25` / 125% (`1440x900` físico, `1152x720` lógico):** `ECHOFLOW_DESKTOP_SCALE=1.25 npm run acceptance:desktop` aprovou com `portalScaleX=1.25`, `portalScaleY=1.25`, `devicePixelRatio=1.25`, `pxPerCssX≈1.562`, todas as 12 ações, **20/20 alvos acertados** e **40/40 ações pós-`open` abaixo de 1 s** (`min=161 ms`, `avg=261 ms`, `p95=290 ms`, `max=558 ms`; `open`: `4637 ms`), restaurando a escala `1.0` ao encerrar. Evidência em [report-scale-125.json](evidence/desktop-ubuntu/report-scale-125.json).
 
-Permanecem pendentes: múltiplos monitores físicos (não disponível nesta máquina com `HDMI-1` único), execução autônoma via modelo no backend `desktop` e implementação no Windows.
+Permanecem pendentes: múltiplos monitores físicos (não disponível nesta máquina com `HDMI-1` único), repetibilidade da execução autônoma e execução física do backend Windows.
 
 O comando interativo e o runner gravam imagens pessoais e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Nunca publicar capturas da área de trabalho pessoal.
 
@@ -71,3 +71,7 @@ O script sobe a fixture `/desktop`, solicita o consentimento no diálogo do Ubun
 - **Backend Windows (`scripts/desktop/windows.ps1`):** implementado o worker PowerShell/Win32 (`SetProcessDPIAware`, `CopyFromScreen`, `SetCursorPos`, `mouse_event`, `keybd_event`, `SendInput`) selecionado automaticamente no `win32` quando `ECHOFLOW_DESKTOP=1`. No CI do Windows, o script tem a sintaxe validada pelo parser do PowerShell; a execução interativa real em uma máquina Windows continua pendente.
 
 Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html), [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
+
+## Modelo controlando o desktop
+
+O runner `npm run acceptance:desktop:autonomous` foi validado no Ubuntu: o modelo escolheu 8 chamadas desktop bem-sucedidas pelas screenshots e completou confirmação, download, reset e parada. A primeira abertura expirou e foi recuperada pelo modelo após consentimento. Consulte [execução e limites](codex-desktop-autonomous.md). Não houve novo teste físico Windows nem múltiplos monitores.

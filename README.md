@@ -69,3 +69,5 @@ Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a 
 ## Controle nativo do desktop (opt-in `ECHOFLOW_DESKTOP=1`)
 
 Consulte [o guia do controle desktop](docs/ubuntu-desktop.md) e [a tabela de métricas](docs/metricas.md) (`npm run metrics`). No Linux Wayland, `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema e captura PipeWire; validação interativa: `npm run desktop:session`, suíte guiada com 20 alvos e relatório: `npm run acceptance:desktop`. No Windows, o worker [windows.ps1](scripts/desktop/windows.ps1) foi adicionado com validação sintática no CI e aguarda teste interativo em máquina Windows.
+
+Para validar o modelo escolhendo coordenadas pelas capturas do desktop Ubuntu, execute `npm run acceptance:desktop:autonomous`. Consulte [o runner e a avaliação independente](docs/codex-desktop-autonomous.md). Requer consentimento do portal e login Codex; não roda em CI.
