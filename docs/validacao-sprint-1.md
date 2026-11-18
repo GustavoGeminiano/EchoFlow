@@ -8,7 +8,7 @@ Ubuntu 26.04 LTS, kernel Linux 7.0.0-43-generic x86_64, Node 20.18.0, npm 10.8.2
 | --- | --- | --- | --- |
 | Codex 0.167.0-alpha.3.2 | Entrada echoflow criada com codex mcp add | app-server: initialize, mcpServerStatus/list descobriu diagnostics; mcpServer/tool/call executou diagnostics com sucesso | Teste desktop e Windows |
 | Claude Code 2.1.197 | CLI executado via npx; configuração local do projeto | mcp list iniciou health check e informou Connected | Descoberta e chamada da ferramenta numa sessão do Claude; Windows |
-| Antigravity desktop (Snap) | Entrada echoflow em ~/.gemini/config/mcp_config.json; arquivo anterior vazio preservado em backup | Configuração gravada; ainda sem confirmação do runtime | Recarregar MCP Servers no app e confirmar diagnostics; Windows |
+| Antigravity desktop (Snap) | Entrada echoflow em ~/.gemini/config/mcp_config.json; arquivo anterior vazio preservado em backup | Runtime confirmou descoberta e execução de `diagnostics` no Ubuntu (`platform=linux`, `transport=stdio`, `graphicalSession=wayland`) | Fluxo completo (MVP-12) e Windows |
 
 O app-server do Codex foi usado sem iniciar turno de modelo. A sessão temporária foi efêmera. A chamada retornou platform=linux, transport=stdio, desktopControl.implemented=false. graphicalSession=unknown no processo lançado pelo Codex: o harness não repassou XDG_SESSION_TYPE. Isso não significa que a sessão do terminal deixou de ser Wayland.
 

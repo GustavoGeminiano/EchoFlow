@@ -65,3 +65,7 @@ Execute `npm run fixture` e abra http://127.0.0.1:4317. Consulte [o cenário e s
 Consulte [CP2: execução e evidências](docs/codex-acceptance.md). `npm run acceptance:codex` executa a fixture pelo Codex app-server com ferramentas MCP de navegador e salva relatório/screenshots. O backend é opt-in e não controla o desktop do sistema.
 
 Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a execução autônoma e suas evidências](docs/codex-autonomous.md); requer autenticação do Codex e não faz parte do CI.
+
+## Controle nativo no Ubuntu (experimental)
+
+Consulte [o guia do portal Ubuntu Wayland](docs/ubuntu-desktop.md). No Linux com sessão gráfica Wayland e `ECHOFLOW_DESKTOP=1`, a ferramenta `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema, captura PipeWire e log de trajetória (`ECHOFLOW_AUDIT_DIR`). Para validação interativa local: `npm run desktop:session`. Backend Windows ainda não implementado.

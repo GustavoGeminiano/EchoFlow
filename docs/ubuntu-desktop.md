@@ -1,0 +1,56 @@
+# Controle nativo do Ubuntu
+
+O backend experimental `desktop` usa RemoteDesktop + ScreenCast do XDG Desktop Portal para controlar a sessão Wayland real. É separado da ferramenta `browser`, que continua isolada no Playwright. O servidor só registra `desktop` no Linux com `ECHOFLOW_DESKTOP=1`.
+
+## Instalar e executar
+
+Requisitos Ubuntu: Python 3 do sistema, PyGObject (`python3-gi`), GStreamer (`gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`), sessão gráfica com portal RemoteDesktop/ScreenCast. O Ubuntu de desenvolvimento já possuía esses componentes; o projeto não instala pacotes de sistema automaticamente. O executável padrão é `/usr/bin/python3`; `ECHOFLOW_PYTHON` permite especificar outro ambiente com GI.
+
+```sh
+npm ci
+npm run desktop:session
+```
+
+Digite uma ação JSON por linha:
+
+```json
+{"action":"open"}
+{"action":"screenshot"}
+{"action":"click","x":200,"y":200}
+{"action":"type","text":"EchoFlow OK"}
+{"action":"key","keys":["Control","a"]}
+{"action":"scroll","dy":100}
+{"action":"drag","x":200,"y":200,"toX":300,"toY":300}
+{"action":"wait","ms":500}
+{"action":"stop"}
+```
+
+`open` exibe o diálogo do Ubuntu. Selecione um monitor e habilite controle remoto para usar entradas. O retorno informa `grantedDevices` e `inputGranted`: compartilhar tela sem permitir entradas pode produzir `devices=0`. Nesse caso captura funciona, mas entradas são recusadas. Cancelamento, ausência de frames, falha do worker e timeout encerram a sessão. Não há root, uinput, mudança de sessão gráfica ou alteração das permissões globais.
+
+A ferramenta aceita também `move`, `double_click`, `right_click`, `close`. `key` suporta letras/números, Enter, Tab, Escape, Backspace, Delete, setas, Home, End e modificadores Control/Shift/Alt. Digitação Unicode depende do compositor/layout e precisa de verificação real.
+
+## Coordenadas e observação
+
+Use pixels da última imagem PNG retornada. A captura não é redimensionada. O backend converte pixels para o tamanho lógico informado pelo portal, relativo ao monitor selecionado. Apenas um monitor por sessão; não há seleção automática de outro monitor. Mudanças de resolução/escala requerem nova captura antes da ação. Os testes de 20 alvos, escala fracionária e múltiplos monitores continuam necessários.
+
+Cada ação aguarda 150 ms e solicita um frame novo; timeout de 5 segundos é erro, nunca sucesso com imagem anterior. A aplicação pode demorar mais para reagir: use `wait`/`screenshot` para observar. A captura confirma o estado visual, não prova sozinha que o aplicativo cumpriu o objetivo.
+
+## Interrupção, métricas e auditoria
+
+`stop`/`close` desconectam imediatamente o worker e a sessão do portal, inclusive durante uma solicitação pendente, registrando o motivo (`reason`/`stopReason`). Ctrl+C no terminal de validação fecha o transporte. Também é possível interromper pelo indicador de compartilhamento do Ubuntu. Não há atalho global próprio nesta versão.
+
+Uma sessão dura no máximo 5 minutos e 100 chamadas, incluindo `open`; uma solicitação dura no máximo 55 segundos. `wait` aceita até 5 segundos, `type` até 1000 caracteres. Ações concorrentes são rejeitadas, sem fila; somente `stop` interrompe a ação atual. Depois de interrupção, erro ou limite é necessário novo `open`. Um erro posterior à injeção pode significar que a ação ocorreu mas a captura falhou; observe antes de repetir uma ação com efeitos externos.
+
+Cada resposta retorna `step` e `durationMs` para medição de latência local. Quando `ECHOFLOW_AUDIT_DIR` está definido (ativado por padrão em `npm run desktop:session`), o servidor grava as capturas numeradas (`001-open.png`, etc.) e o log de trajetória `desktop.jsonl` com `timestamp`, `step`, `platform`, `harness` (`ECHOFLOW_HARNESS`), `action`, `params`, `before`, `after`, `durationMs`, `ok`, `result`/`error` e `stopReason`.
+
+## Evidências e limites
+
+Testes de contrato/lifecycle com worker simulado verificam validação, interrupção, concorrência, limites, timeout, revogação, métricas e log de trajetória (`desktop.jsonl`). Eles não comprovam movimento físico.
+
+Observação real em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1): duas tentativas iniciais retornaram `devices=0` quando a opção de controle remoto não foi habilitada no diálogo do sistema; em uma terceira sessão interativa (`artifacts/desktop-1794968587863`, local e ignorada pelo Git), o portal concedeu `devices=3` (`inputGranted=true`) com captura PipeWire em `1440x900`, movimento real do cursor, clique no campo `#message`, digitação de `"EchoFlow OK"` e `"aço Ubuntu"`, além de seleção/edição via teclado. A troca de janela no fim da sessão causou perda de foco e exigiu interação manual nos frames finais, portanto essa sessão não conta como execução E2E autônoma limpa. Os testes de 20 alvos conhecidos, escala fracionária, múltiplos monitores e execução E2E autônoma completa continuam pendentes.
+
+O comando interativo grava imagens e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Não publicar capturas da área de trabalho pessoal.
+
+O backend Windows não está implementado. CI no Windows valida apenas contratos portáveis e o navegador isolado existente. Não confundir isso com controle nativo Windows. A configuração dos harnesses deve propagar o ambiente da sessão D-Bus e ativar explicitamente `ECHOFLOW_DESKTOP=1`; nenhuma configuração global foi modificada nesta implementação.
+
+Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html), [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).

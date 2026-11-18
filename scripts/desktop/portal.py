@@ -1,0 +1,192 @@
+"""Ubuntu Wayland worker. JSON lines on stdin/stdout; no shell commands."""
+import base64
+import json
+import os
+import sys
+import time
+import uuid
+import gi
+
+gi.require_version('Gst', '1.0')
+from gi.repository import Gio, GLib, Gst
+
+Gst.init(None)
+BUS = 'org.freedesktop.portal.Desktop'
+PATH = '/org/freedesktop/portal/desktop'
+RD = 'org.freedesktop.portal.RemoteDesktop'
+SC = 'org.freedesktop.portal.ScreenCast'
+
+class Desktop:
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.session = None
+        self.pipeline = None
+        self.fd = None
+        self.size = None
+
+    def call(self, interface, method, signature, args, path=PATH):
+        return self.bus.call_sync(BUS, path, interface, method, GLib.Variant(signature, args),
+                                  None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+    def request(self, interface, method, signature, args):
+        token = 'echoflow_' + uuid.uuid4().hex
+        args[-1]['handle_token'] = GLib.Variant('s', token)
+        sender = self.bus.get_unique_name()[1:].replace('.', '_')
+        path = PATH + '/request/' + sender + '/' + token
+        loop, response = GLib.MainLoop(), []
+        def received(*signal):
+            response.append(signal[-2].unpack())
+            loop.quit()
+        subscription = self.bus.signal_subscribe(BUS, 'org.freedesktop.portal.Request', 'Response',
+                                                path, None, Gio.DBusSignalFlags.NONE, received, None)
+        timer = GLib.timeout_add_seconds(45, lambda: (loop.quit(), False)[1])
+        try:
+            self.call(interface, method, signature, tuple(args))
+            if not response:
+                loop.run()
+            if not response:
+                try:
+                    self.call('org.freedesktop.portal.Request', 'Close', '()', (), path)
+                except GLib.Error:
+                    pass
+                raise RuntimeError('Portal consent timed out; open again and accept the Ubuntu dialog')
+            code, result = response[0]
+            if code != 0:
+                raise RuntimeError(f'Portal permission cancelled or denied (response {code})')
+            return result
+        finally:
+            self.bus.signal_unsubscribe(subscription)
+            if GLib.MainContext.default().find_source_by_id(timer):
+                GLib.source_remove(timer)
+
+    def open(self):
+        self.close()
+        self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
+            'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
+        self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, {'types': GLib.Variant('u', 3)}])
+        self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
+            'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', False),
+            'cursor_mode': GLib.Variant('u', 2)}])
+        result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
+        self.devices = result.get('devices', 0)
+        streams = result.get('streams', [])
+        if len(streams) != 1 or not streams[0][1].get('size'):
+            raise RuntimeError('Exactly one monitor with logical size is required')
+        self.node, props = streams[0]
+        self.size = props['size']
+        reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
+            GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+        self.fd = fds.get(reply.unpack()[0])
+        self.pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={self.node} do-timestamp=true ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
+        self.sink = self.pipeline.get_by_name('frame')
+        self.pipeline.set_state(Gst.State.PLAYING)
+        return self.capture()
+
+    def capture(self):
+        if not self.pipeline:
+            raise RuntimeError('Call open first')
+        # Drain any queued frame, then wait for one delivered after this request.
+        self.sink.emit('try-pull-sample', 0)
+        sample = self.sink.emit('try-pull-sample', 5 * Gst.SECOND)
+        if sample is None:
+            raise RuntimeError('No fresh PipeWire frame within 5 seconds')
+        buf = sample.get_buffer()
+        data = buf.extract_dup(0, buf.get_size())
+        # PNG IHDR dimensions are physical pixels, while portal input is logical.
+        import struct
+        width, height = struct.unpack('>II', data[16:24])
+        self.pixels = (width, height)
+        return {'image': base64.b64encode(data).decode(), 'width': width, 'height': height,
+                'logicalWidth': self.size[0], 'logicalHeight': self.size[1],
+                'coordinateSpace': 'screenshot-pixels', 'backend': 'xdg-desktop-portal',
+                'grantedDevices': self.devices, 'inputGranted': self.devices & 3 == 3}
+
+    def notify(self, method, suffix, values):
+        if not self.session:
+            raise RuntimeError('Call open first')
+        self.call(RD, method, '(oa{sv}' + suffix + ')', (self.session, {}, *values))
+
+    def move(self, x, y):
+        w, h = self.pixels
+        if not (0 <= x < w and 0 <= y < h):
+            raise ValueError('Coordinates outside the selected screenshot')
+        self.notify('NotifyPointerMotionAbsolute', 'udd', [self.node, x*self.size[0]/w, y*self.size[1]/h])
+
+    def key(self, sym, down):
+        self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
+
+    def action(self, a):
+        action = a['action']
+        if action == 'open':
+            return self.open()
+        if action == 'close':
+            self.close()
+            return {'closed': True}
+        if not self.pipeline:
+            raise RuntimeError('Call open first')
+        if action not in ('screenshot', 'wait') and self.devices & 3 != 3:
+            raise RuntimeError('Input permission not granted. Reopen and enable remote control in the Ubuntu dialog')
+        if action in ('click', 'double_click', 'right_click', 'move', 'drag'):
+            self.move(a['x'], a['y'])
+        if action in ('click', 'double_click', 'right_click', 'drag'):
+            button = 273 if action == 'right_click' else 272
+            for _ in range(2 if action == 'double_click' else 1):
+                self.notify('NotifyPointerButton', 'iu', [button, 1])
+                try:
+                    if action == 'drag':
+                        self.move(a['toX'], a['toY'])
+                    time.sleep(.05)
+                finally:
+                    self.notify('NotifyPointerButton', 'iu', [button, 0])
+        elif action == 'type':
+            for char in a['text']:
+                code = ord(char)
+                sym = 0xff0d if char == '\n' else (code if code <= 255 else 0x01000000 | code)
+                self.key(sym, True)
+                self.key(sym, False)
+        elif action == 'key':
+            keys = {'Enter': 0xff0d, 'Tab': 0xff09, 'Escape': 0xff1b, 'Backspace': 0xff08,
+                    'Delete': 0xffff, 'Left': 0xff51, 'Up': 0xff52, 'Right': 0xff53, 'Down': 0xff54,
+                    'Home': 0xff50, 'End': 0xff57, 'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9}
+            symbols = [keys[k] if k in keys else ord(k) for k in a['keys']]
+            pressed = []
+            try:
+                for sym in symbols:
+                    self.key(sym, True)
+                    pressed.append(sym)
+            finally:
+                for sym in reversed(pressed):
+                    self.key(sym, False)
+        elif action == 'scroll':
+            self.notify('NotifyPointerAxis', 'dd', [a.get('dx', 0), a.get('dy', 0)])
+        elif action == 'wait':
+            time.sleep(a.get('ms', 250)/1000)
+        time.sleep(.15)
+        return self.capture()
+
+    def close(self):
+        if self.pipeline:
+            self.pipeline.set_state(Gst.State.NULL)
+            self.pipeline = None
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+        if self.session:
+            try:
+                self.call('org.freedesktop.portal.Session', 'Close', '()', (), self.session)
+            except GLib.Error:
+                pass
+            self.session = None
+
+if __name__ == '__main__':
+    desktop = Desktop()
+    try:
+        for line in sys.stdin:
+            try:
+                result = desktop.action(json.loads(line))
+                print(json.dumps({'ok': True, **result}), flush=True)
+            except Exception as exc:
+                desktop.close()
+                print(json.dumps({'ok': False, 'error': str(exc)}), flush=True)
+    finally:
+        desktop.close()

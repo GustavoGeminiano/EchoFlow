@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DesktopSession, desktopSchema } from '../dist/desktop.js';
+const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
+const imgWorker = `const r=require('readline').createInterface({input:process.stdin});const png=Buffer.from('fake-png').toString('base64');r.on('line',l=>{const a=JSON.parse(l);console.log(JSON.stringify({ok:true,action:a.action,image:png}));});`;
+const make = (limits={steps:100,sessionMs:5000,requestMs:1000}, auditDir=undefined, harness='test-harness', script=worker) => new DesktopSession(process.execPath,['-e',script],limits,auditDir,harness);
+test('rejects invalid desktop commands before input injection', () => {
+ for(const a of [{action:'click'},{action:'drag',x:0,y:0},{action:'type'},{action:'key',keys:['shell']},{action:'wait',ms:5001},{action:'scroll'},{action:'click',x:-1,y:0}]) assert.equal(desktopSchema.safeParse(a).success,false);
+ assert.equal(desktopSchema.safeParse({action:'key',keys:['Control','a']}).success,true);
+});
+test('desktop lifecycle, busy rejection and interrupting an in-flight request', async()=>{
+ const s=make();
+ try {
+  await assert.rejects(s.execute({action:'screenshot'}),/open first/);
+  assert.equal((await s.execute({action:'open'})).ok,true);
+  const wait=s.execute({action:'wait'});
+  const rejected=assert.rejects(wait,/Stopped/);
+  await assert.rejects(s.execute({action:'click',x:1,y:1}),/busy/);
+  await s.execute({action:'stop'}); await rejected;
+  await assert.rejects(s.execute({action:'screenshot'}),/open first/);
+  assert.equal((await s.execute({action:'open'})).ok,true);
+ } finally{s.stop();}
+});
+test('step limit and worker failure revoke session',async()=>{
+ const s=make({steps:1,sessionMs:5000,requestMs:1000});
+ try{await s.execute({action:'open'}); await assert.rejects(s.execute({action:'screenshot'}),/action limit/);}finally{s.stop();}
+ const failing=make();
+ try{await failing.execute({action:'open'});await assert.rejects(failing.execute({action:'type',text:'x'}),/permission revoked/);await assert.rejects(failing.execute({action:'screenshot'}),/open first/);}finally{failing.stop();}
+});
+test('request timeout and session deadline stop further actions',async()=>{
+ const s=make({steps:100,sessionMs:5000,requestMs:250});
+ try{await s.execute({action:'open'});await assert.rejects(s.execute({action:'wait'}),/timed out/);await assert.rejects(s.execute({action:'screenshot'}),/open first/);}finally{s.stop();}
+ const t=make({steps:100,sessionMs:500,requestMs:2000});
+ try{await t.execute({action:'open'});await assert.rejects(t.execute({action:'wait'}),/time limit/);}finally{t.stop();}
+});
+test('records latency, trajectory jsonl, screenshots and stop/limit reasons', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-desktop-'));
+ const s = make({ steps: 2, sessionMs: 5000, requestMs: 1000 }, dir, 'antigravity-test', imgWorker);
+ try {
+  const openRes = await s.execute({ action: 'open' });
+  assert.equal(typeof openRes.durationMs, 'number');
+  assert.equal(openRes.step, 1);
+  assert.equal(openRes.screenshot, '001-open.png');
+  const clickRes = await s.execute({ action: 'click', x: 10, y: 20 });
+  assert.equal(clickRes.step, 2);
+  assert.equal(clickRes.screenshot, '002-click.png');
+  await assert.rejects(s.execute({ action: 'screenshot' }), /action limit/);
+  const reopenRes = await s.execute({ action: 'open' });
+  assert.equal(reopenRes.step, 1);
+  assert.equal(reopenRes.screenshot, '003-open.png');
+  const stopRes = await s.execute({ action: 'stop' });
+  assert.equal(stopRes.reason, 'Stopped by caller');
+  const lines = (await readFile(join(dir, 'desktop.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(lines.length, 5);
+  assert.equal(lines[0].before, null);
+  assert.equal(lines[0].after, '001-open.png');
+  assert.equal(lines[1].before, '001-open.png');
+  assert.equal(lines[1].after, '002-click.png');
+  assert.equal(lines[1].platform, process.platform);
+  assert.equal(lines[1].harness, 'antigravity-test');
+  assert.equal(typeof lines[1].durationMs, 'number');
+  assert.equal(lines[1].result.screenshot, '002-click.png');
+  assert.equal(lines[2].ok, false);
+  assert.equal(lines[2].stopReason, 'Desktop action limit reached');
+  assert.equal(lines[4].ok, true);
+  assert.equal(lines[4].stopReason, 'Stopped by caller');
+  const img = await readFile(join(dir, '001-open.png'), 'utf8');
+  assert.equal(img, 'fake-png');
+ } finally {
+  s.stop();
+  await rm(dir, { recursive: true, force: true });
+ }
+});
