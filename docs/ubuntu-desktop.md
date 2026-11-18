@@ -51,6 +51,16 @@ Observação real em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1): duas te
 
 O comando interativo grava imagens e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Não publicar capturas da área de trabalho pessoal.
 
+## Suite guiada de aceitação e calibração (20 alvos)
+
+Para exercitar de forma reproduzível todas as ações (`open`, `move`, `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `drag`, `wait`, `screenshot`, `stop`), confirmação/download/reset, captura pós-ação, latência (`durationMs`), log `desktop.jsonl` e os 20 alvos em uma única execução no Ubuntu Wayland:
+
+```sh
+npm run acceptance:desktop
+```
+
+O script sobe a fixture `/desktop`, solicita o consentimento no diálogo do Ubuntu (habilite **Permitir controle remoto** além de selecionar o monitor), abre o Chromium visível e maximizado, calibra automaticamente origem e escala (`pxPerCssX`, `pxPerCssY`, `devicePixelRatio`), executa toda a sequência via MCP `desktop` e salva `report.json`, `desktop.jsonl`, screenshots e `echoflow-sample.csv` em `artifacts/desktop-acceptance-<timestamp>`. Esse teste ainda exige que um operador aprove o diálogo do portal no início.
+
 O backend Windows não está implementado. CI no Windows valida apenas contratos portáveis e o navegador isolado existente. Não confundir isso com controle nativo Windows. A configuração dos harnesses deve propagar o ambiente da sessão D-Bus e ativar explicitamente `ECHOFLOW_DESKTOP=1`; nenhuma configuração global foi modificada nesta implementação.
 
 Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html), [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).

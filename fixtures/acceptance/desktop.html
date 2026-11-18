@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow — calibração e aceitação desktop</title>
+<style>
+  body { margin: 0; padding: 12px; font: 14px system-ui; user-select: none; max-width: 960px; }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  p { margin: 0 0 8px; }
+  form, .sensors { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  input, button { font: inherit; padding: 6px 10px; }
+  output { font-weight: 600; }
+  .box { padding: 6px 10px; border: 1px solid #888; border-radius: 4px; background: #f6f6f6; }
+  .box[data-ok="true"], button[data-ok="true"], button.target[data-hit="true"] { background: #d4edda; border-color: #2e7d32; }
+  #scroll-box { width: 170px; height: 56px; overflow-y: scroll; border: 1px solid #888; background: #fafafa; }
+  #target-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
+  button.target { height: 44px; cursor: pointer; }
+  #download-link { display: inline-block; padding: 6px 10px; border: 1px solid #1565c0; border-radius: 4px; }
+</style>
+<h1>EchoFlow — calibração e aceitação desktop</h1>
+<p>Digite <strong>EchoFlow OK</strong>, confirme, baixe o CSV, exercite os sensores e acerte os 20 alvos.</p>
+<form id="task">
+  <label for="message">Texto</label>
+  <input id="message" name="message" autocomplete="off" required>
+  <button id="submit-btn" type="submit">Confirmar</button>
+  <button id="reset-btn" type="reset">Reiniciar</button>
+  <output id="result" aria-live="polite" data-success="false">Aguardando confirmação</output>
+  <a id="download-link" href="/sample.csv" download="echoflow-sample.csv">Baixar CSV de teste</a>
+</form>
+<div class="sensors">
+  <button type="button" id="dblclick-target" data-ok="false">Duplo clique</button>
+  <button type="button" id="context-target" data-ok="false">Clique direito</button>
+  <div id="drag-start" class="box">Arrastar daqui</div>
+  <div id="drag-end" class="box" data-ok="false">Soltar aqui</div>
+  <div id="scroll-box" data-ok="false"><div style="height:300px;padding:6px">Role aqui</div></div>
+</div>
+<div id="target-grid"></div>
+<script type="module">
+const state = window.__echoflow = {
+  lastPointer: null,
+  hits: [],
+  events: { dblclick: false, contextmenu: false, drag: false, scroll: false },
+};
+for (const ev of ['pointerdown', 'pointermove']) {
+  window.addEventListener(ev, e => {
+    state.lastPointer = { clientX: e.clientX, clientY: e.clientY };
+  });
+}
+const form = document.querySelector('#task');
+const result = document.querySelector('#result');
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const success = form.elements.message.value === 'EchoFlow OK';
+  result.dataset.success = String(success);
+  result.textContent = success ? 'SUCESSO: EchoFlow OK' : 'Texto incorreto. Tente novamente.';
+});
+form.addEventListener('reset', () => {
+  result.dataset.success = 'false';
+  result.textContent = 'Aguardando confirmação';
+});
+
+const dblTarget = document.querySelector('#dblclick-target');
+dblTarget.addEventListener('dblclick', () => {
+  state.events.dblclick = true;
+  dblTarget.dataset.ok = 'true';
+});
+
+const ctxTarget = document.querySelector('#context-target');
+ctxTarget.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  state.events.contextmenu = true;
+  ctxTarget.dataset.ok = 'true';
+});
+
+let dragging = false;
+const dragStart = document.querySelector('#drag-start');
+const dragEnd = document.querySelector('#drag-end');
+dragStart.addEventListener('pointerdown', () => { dragging = true; });
+for (const ev of ['pointermove', 'pointerup']) {
+  dragEnd.addEventListener(ev, () => {
+    if (!dragging) return;
+    dragging = false;
+    state.events.drag = true;
+    dragEnd.dataset.ok = 'true';
+  });
+}
+window.addEventListener('pointerup', () => { dragging = false; });
+
+const scrollBox = document.querySelector('#scroll-box');
+for (const ev of ['scroll', 'wheel']) {
+  scrollBox.addEventListener(ev, () => {
+    state.events.scroll = true;
+    scrollBox.dataset.ok = 'true';
+  });
+}
+
+const grid = document.querySelector('#target-grid');
+for (let i = 0; i < 20; i++) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'target';
+  btn.id = `target-${i}`;
+  btn.dataset.hit = 'false';
+  btn.textContent = `T${i + 1}`;
+  btn.addEventListener('click', () => {
+    btn.dataset.hit = 'true';
+    if (!state.hits.includes(i)) state.hits.push(i);
+  });
+  grid.append(btn);
+}
+</script>
+</html>

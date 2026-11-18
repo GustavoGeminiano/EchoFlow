@@ -126,7 +126,7 @@ class Desktop:
             raise RuntimeError('Call open first')
         if action not in ('screenshot', 'wait') and self.devices & 3 != 3:
             raise RuntimeError('Input permission not granted. Reopen and enable remote control in the Ubuntu dialog')
-        if action in ('click', 'double_click', 'right_click', 'move', 'drag'):
+        if action in ('click', 'double_click', 'right_click', 'move', 'drag') or (action == 'scroll' and 'x' in a and 'y' in a):
             self.move(a['x'], a['y'])
         if action in ('click', 'double_click', 'right_click', 'drag'):
             button = 273 if action == 'right_click' else 272
@@ -158,7 +158,12 @@ class Desktop:
                 for sym in reversed(pressed):
                     self.key(sym, False)
         elif action == 'scroll':
-            self.notify('NotifyPointerAxis', 'dd', [a.get('dx', 0), a.get('dy', 0)])
+            dx, dy = float(a.get('dx', 0)), float(a.get('dy', 0))
+            self.call(RD, 'NotifyPointerAxis', '(oa{sv}dd)', (self.session, {'finish': GLib.Variant('b', True)}, dx, dy))
+            if dy:
+                self.notify('NotifyPointerAxisDiscrete', 'ui', [0, 1 if dy > 0 else -1])
+            if dx:
+                self.notify('NotifyPointerAxisDiscrete', 'ui', [1, 1 if dx > 0 else -1])
         elif action == 'wait':
             time.sleep(a.get('ms', 250)/1000)
         time.sleep(.15)

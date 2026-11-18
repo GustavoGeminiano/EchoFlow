@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DesktopSession, desktopSchema } from '../dist/desktop.js';
+import { gradeDesktopAcceptance } from '../scripts/desktop-acceptance.mjs';
 const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
 const imgWorker = `const r=require('readline').createInterface({input:process.stdin});const png=Buffer.from('fake-png').toString('base64');r.on('line',l=>{const a=JSON.parse(l);console.log(JSON.stringify({ok:true,action:a.action,image:png}));});`;
 const make = (limits={steps:100,sessionMs:5000,requestMs:1000}, auditDir=undefined, harness='test-harness', script=worker) => new DesktopSession(process.execPath,['-e',script],limits,auditDir,harness);
@@ -73,4 +74,32 @@ test('records latency, trajectory jsonl, screenshots and stop/limit reasons', as
   s.stop();
   await rm(dir, { recursive: true, force: true });
  }
+});
+test('gradeDesktopAcceptance requires permission, all actions, 20 targets, download, reset and stop', () => {
+ const actions = ['open','move','click','double_click','right_click','type','key','scroll','drag','wait','screenshot'];
+ const auditRecords = [
+  ...actions.map((action, i) => ({ action, ok: true, after: `${String(i + 1).padStart(3, '0')}-${action}.png`, durationMs: 180 })),
+  { action: 'stop', ok: true, durationMs: 1, stopReason: 'Stopped by caller' },
+ ];
+ const base = {
+  openState: { inputGranted: true, grantedDevices: 3 },
+  domState: {
+   confirmedValue: 'EchoFlow OK',
+   confirmedSuccess: 'true',
+   resetValue: '',
+   resetSuccess: 'false',
+   hits: Array.from({ length: 20 }, (_, i) => i),
+   events: { dblclick: true, contextmenu: true, drag: true, scroll: true },
+  },
+  downloadBytes: Buffer.from('id,name\n1,EchoFlow\n'),
+  auditRecords,
+  postStopError: true,
+ };
+ const ok = gradeDesktopAcceptance(base);
+ assert.equal(ok.success, true);
+ assert.equal(ok.targetsHit, 20);
+ assert.equal(ok.latency.underOneSecondCount, actions.length);
+ assert.equal(gradeDesktopAcceptance({ ...base, openState: { inputGranted: false, grantedDevices: 0 } }).success, false);
+ assert.equal(gradeDesktopAcceptance({ ...base, domState: { ...base.domState, hits: Array.from({ length: 19 }, (_, i) => i) } }).success, false);
+ assert.equal(gradeDesktopAcceptance({ ...base, postStopError: false }).success, false);
 });

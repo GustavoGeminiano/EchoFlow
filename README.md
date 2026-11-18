@@ -68,4 +68,4 @@ Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a 
 
 ## Controle nativo no Ubuntu (experimental)
 
-Consulte [o guia do portal Ubuntu Wayland](docs/ubuntu-desktop.md). No Linux com sessão gráfica Wayland e `ECHOFLOW_DESKTOP=1`, a ferramenta `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema, captura PipeWire e log de trajetória (`ECHOFLOW_AUDIT_DIR`). Para validação interativa local: `npm run desktop:session`. Backend Windows ainda não implementado.
+Consulte [o guia do portal Ubuntu Wayland](docs/ubuntu-desktop.md). No Linux com sessão gráfica Wayland e `ECHOFLOW_DESKTOP=1`, a ferramenta `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema, captura PipeWire e log de trajetória (`ECHOFLOW_AUDIT_DIR`). Para validação interativa local: `npm run desktop:session`; para a suíte guiada completa com 20 alvos e relatório: `npm run acceptance:desktop`. Backend Windows ainda não implementado.

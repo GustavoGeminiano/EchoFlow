@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 export function createAcceptanceServer() {
   const routes = new Map([
     ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
+    ['/desktop', { file: 'desktop.html', type: 'text/html; charset=utf-8' }],
     ['/sample.csv', { file: 'sample.csv', type: 'text/csv; charset=utf-8' }],
   ]);
   return createServer(async (req, res) => {
