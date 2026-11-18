@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow — teste de aceitação</title>
+<style>body{font:18px system-ui;max-width:700px;margin:50px auto;padding:20px}input,button,a{font:inherit;margin:10px 0;padding:10px}label,a{display:block}output{display:block;margin-top:20px}</style>
+<h1>Teste local EchoFlow</h1>
+<p>Digite <strong>EchoFlow OK</strong> e confirme. Depois baixe o arquivo de teste.</p>
+<form id="task">
+<label for="message">Texto de confirmação</label>
+<input id="message" name="message" autocomplete="off" required>
+<button type="submit">Confirmar</button>
+<button type="reset">Reiniciar</button>
+</form>
+<output id="result" aria-live="polite" data-success="false">Aguardando confirmação</output>
+<a href="/sample.csv" download="echoflow-sample.csv">Baixar CSV de teste</a>
+<script type="module">
+const form = document.querySelector('#task');
+const result = document.querySelector('#result');
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  const success = form.elements.message.value === 'EchoFlow OK';
+  result.dataset.success = String(success);
+  result.textContent = success ? 'SUCESSO: EchoFlow OK' : 'Texto incorreto. Tente novamente.';
+});
+form.addEventListener('reset', () => {
+  result.dataset.success = 'false';
+  result.textContent = 'Aguardando confirmação';
+});
+</script>
+</html>

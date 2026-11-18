@@ -53,3 +53,9 @@ Licença MIT: [LICENSE](LICENSE).
 ## Diagnóstico e validação
 
 Execute `npm run diagnose` para testar o protocolo com o cliente SDK. Consulte [as evidências da sprint 1](docs/validacao-sprint-1.md) para distinguir conexões reais, health checks e verificações ainda pendentes.
+
+Para outra máquina, consulte [o guia de retomada](docs/retomar-em-outra-maquina.md). Use `npm run environment` para inventário e `npm run harness:config` para gerar os caminhos locais de configuração.
+
+## Cenário local de aceitação
+
+Execute `npm run fixture` e abra http://127.0.0.1:4317. Consulte [o cenário e seu reset](docs/cenario-aceitacao.md) e [a proposta de arquitetura](docs/arquitetura-mvp.md). A fixture prepara a validação; não implementa controle desktop.
