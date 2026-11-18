@@ -47,3 +47,5 @@ Também passaram 2 testes padrão (HTTP e MCP) e 1 regressão browser MCP (sequ�
 | Revisão independente | Pendente | Pendente |
 
 Não inferir suporte Wayland ou UI Automation do sucesso headless. Referências: https://developers.openai.com/blog/codex-as-a-platform ; https://playwright.dev/docs/downloads
+
+O primeiro CI Windows detectou conversão CRLF no CSV pelo checkout. `.gitattributes` fixa LF nesse artefato para manter os bytes e hash iguais em ambos os sistemas; não afrouxar a verificação de conteúdo para esconder essa diferença.

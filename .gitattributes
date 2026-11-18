@@ -1,0 +1,2 @@
+# Acceptance download is a byte-exact artifact across operating systems.
+fixtures/acceptance/sample.csv text eol=lf
