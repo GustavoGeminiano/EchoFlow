@@ -1,0 +1,139 @@
+{
+  "timestamp": "2026-11-18T00:57:57.642Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "harness": "codex-app-server",
+  "autonomousModel": false,
+  "desktopInput": false,
+  "success": true,
+  "steps": [
+    {
+      "action": {
+        "action": "open"
+      },
+      "durationMs": 1084,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "",
+        "result": "Aguardando confirma\u00e7\u00e3o",
+        "success": "false"
+      },
+      "screenshot": "00-open.png"
+    },
+    {
+      "action": {
+        "action": "fill",
+        "selector": "#message",
+        "text": "wrong"
+      },
+      "durationMs": 106,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "wrong",
+        "result": "Aguardando confirma\u00e7\u00e3o",
+        "success": "false"
+      },
+      "screenshot": "01-fill.png"
+    },
+    {
+      "action": {
+        "action": "click",
+        "selector": "button[type=submit]"
+      },
+      "durationMs": 120,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "wrong",
+        "result": "Texto incorreto. Tente novamente.",
+        "success": "false"
+      },
+      "screenshot": "02-click.png"
+    },
+    {
+      "action": {
+        "action": "fill",
+        "selector": "#message",
+        "text": "EchoFlow OK"
+      },
+      "durationMs": 103,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "EchoFlow OK",
+        "result": "Texto incorreto. Tente novamente.",
+        "success": "false"
+      },
+      "screenshot": "03-fill.png"
+    },
+    {
+      "action": {
+        "action": "click",
+        "selector": "button[type=submit]"
+      },
+      "durationMs": 99,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "EchoFlow OK",
+        "result": "SUCESSO: EchoFlow OK",
+        "success": "true"
+      },
+      "screenshot": "04-click.png"
+    },
+    {
+      "action": {
+        "action": "download",
+        "selector": "a[download]"
+      },
+      "durationMs": 122,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "EchoFlow OK",
+        "result": "SUCESSO: EchoFlow OK",
+        "success": "true",
+        "download": {
+          "path": "echoflow-sample.csv",
+          "bytes": 19,
+          "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c"
+        }
+      },
+      "screenshot": "05-download.png"
+    },
+    {
+      "action": {
+        "action": "click",
+        "selector": "button[type=reset]"
+      },
+      "durationMs": 140,
+      "state": {
+        "method": "playwright-browser",
+        "desktopInput": false,
+        "url": "http://127.0.0.1:33457/",
+        "value": "",
+        "result": "Aguardando confirma\u00e7\u00e3o",
+        "success": "false"
+      },
+      "screenshot": "06-click.png"
+    }
+  ],
+  "codexVersion": "codex-cli 0.167.0-alpha.3.2",
+  "tools": [
+    "browser",
+    "diagnostics"
+  ],
+  "criteria": {
+    "confirmed": true,
+    "downloaded": true,
+    "reset": true
+  }
+}

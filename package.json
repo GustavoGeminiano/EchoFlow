@@ -14,14 +14,18 @@
     "diagnose": "npm run build && node scripts/check-mcp.mjs",
     "environment": "node scripts/environment.mjs",
     "harness:config": "node scripts/harness-config.mjs",
-    "fixture": "node scripts/acceptance-server.mjs"
+    "fixture": "node scripts/acceptance-server.mjs",
+    "acceptance:codex": "npm run build && node scripts/codex-acceptance.mjs",
+    "test:browser": "npm run build && node --test e2e/*.test.mjs",
+    "acceptance:autonomous": "npm run build && node scripts/codex-autonomous.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.65.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.0",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
   }
 }

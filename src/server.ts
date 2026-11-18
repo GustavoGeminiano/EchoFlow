@@ -1,3 +1,4 @@
+import { registerBrowser } from './browser.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { platform, arch } from 'node:os';
 
@@ -16,5 +17,9 @@ export function createServer(): McpServer {
     };
     return { content: [{ type: 'text', text: JSON.stringify(report) }], structuredContent: report };
   });
+  if (process.env.ECHOFLOW_BROWSER === '1') {
+    const close = registerBrowser(server);
+    server.server.onclose = () => { void close(); };
+  }
   return server;
 }

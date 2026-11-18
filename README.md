@@ -59,3 +59,9 @@ Para outra máquina, consulte [o guia de retomada](docs/retomar-em-outra-maquina
 ## Cenário local de aceitação
 
 Execute `npm run fixture` e abra http://127.0.0.1:4317. Consulte [o cenário e seu reset](docs/cenario-aceitacao.md) e [a proposta de arquitetura](docs/arquitetura-mvp.md). A fixture prepara a validação; não implementa controle desktop.
+
+## Fluxo completo pelo Codex
+
+Consulte [CP2: execução e evidências](docs/codex-acceptance.md). `npm run acceptance:codex` executa a fixture pelo Codex app-server com ferramentas MCP de navegador e salva relatório/screenshots. O backend é opt-in e não controla o desktop do sistema.
+
+Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a execução autônoma e suas evidências](docs/codex-autonomous.md); requer autenticação do Codex e não faz parte do CI.
