@@ -26,7 +26,7 @@ Cada execução cria artifacts/codex-<timestamp>/report.json, PNGs e CSV. Result
 
 O servidor mantém apenas diagnostics por padrão. Para habilitar browser, configurar variáveis MCP ECHOFLOW_BROWSER=1 e ECHOFLOW_FIXTURE_URL=http://127.0.0.1:4317 e iniciar `npm run fixture`. O navegador só navega na origem loopback configurada; não reutiliza perfil pessoal. Recursos externos são bloqueados. Não configure um servidor alheio como fixture.
 
-Prompt para a verificação autônoma posterior: “Use a ferramenta MCP browser do EchoFlow para abrir a fixture, preencher EchoFlow OK, confirmar, baixar o CSV e mostrar evidências. Observe o estado entre ações e confirme o arquivo.” Registrar quais chamadas foram de fato feitas. Essa verificação ainda não foi executada por um modelo nesta entrega.
+Prompt para a verificação autônoma posterior: “Use a ferramenta MCP browser do EchoFlow para abrir a fixture, preencher EchoFlow OK, confirmar, baixar o CSV e mostrar evidências. Observe o estado entre ações e confirme o arquivo.” Registrar quais chamadas foram de fato feitas. A execução autônoma posterior no Ubuntu está documentada em docs/codex-autonomous.md.
 
 ## Evidência Ubuntu
 
@@ -41,7 +41,7 @@ Também passaram 2 testes padrão (HTTP e MCP) e 1 regressão browser MCP (sequ�
 | Browser headless por Codex app-server | Uma execução com evidências | Pendente em Windows nativo |
 | Teste browser por SDK | Passou localmente | Aguardar CI e execução da equipe |
 | Browser com janela e permissões gráficas | Pendente | Pendente |
-| Planejamento autônomo via modelo Codex | Pendente | Pendente |
+| Planejamento autônomo via modelo Codex | Uma execução passou; ver codex-autonomous.md | Pendente |
 | Captura/entrada do desktop e vários monitores/DPI | Não implementado por este backend | Não implementado por este backend |
 | Critério de aceitação repetido 10 vezes/≥9 | Não medido | Não medido |
 | Revisão independente | Pendente | Pendente |

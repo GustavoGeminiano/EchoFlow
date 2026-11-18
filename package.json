@@ -16,7 +16,8 @@
     "harness:config": "node scripts/harness-config.mjs",
     "fixture": "node scripts/acceptance-server.mjs",
     "acceptance:codex": "npm run build && node scripts/codex-acceptance.mjs",
-    "test:browser": "npm run build && node --test e2e/*.test.mjs"
+    "test:browser": "npm run build && node --test e2e/*.test.mjs",
+    "acceptance:autonomous": "npm run build && node scripts/codex-autonomous.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-11-18T02:06:11.346Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "autonomousModel": true,
+  "harness": "codex-exec",
+  "desktopInput": false,
+  "success": false,
+  "codexVersion": "codex-cli 0.167.0-alpha.3.2",
+  "exitCode": 0,
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "turnCompleted": true,
+    "actualMcpCalls": false,
+    "formConfirmed": false,
+    "exactDownload": false,
+    "downloadHashMatches": false,
+    "resetObserved": false,
+    "noShellCommands": true
+  },
+  "mcpCalls": 0,
+  "usage": {
+    "input_tokens": 47192,
+    "cached_input_tokens": 44416,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 146,
+    "reasoning_output_tokens": 0
+  },
+  "steps": 0
+}

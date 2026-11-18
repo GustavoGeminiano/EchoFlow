@@ -1,6 +1,6 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -11,6 +11,7 @@ export function registerBrowser(server: McpServer) {
   let browser: Browser | undefined;
   let page: Page | undefined;
   let busy = false;
+  let auditSequence = 0;
   const close = async () => { await browser?.close(); browser = undefined; page = undefined; };
   server.registerTool('browser', {
     description: 'Operate an isolated local fixture browser. Actions: open, fill, click, download, observe, close. Browser automation only, not OS input.',
@@ -19,6 +20,7 @@ export function registerBrowser(server: McpServer) {
   }, async ({ action, selector, text }) => {
     if (busy) return { isError: true, content: [{ type: 'text', text: 'Browser is busy' }] };
     busy = true;
+    const started = Date.now();
     try {
       if (action === 'close') { await close(); return { content: [{ type: 'text', text: 'closed' }] }; }
       if (action === 'open') {
@@ -53,6 +55,13 @@ export function registerBrowser(server: McpServer) {
         result: await page.locator('#result').textContent(),
         success: await page.locator('#result').getAttribute('data-success'), ...downloadReport };
       const screenshot = await page.screenshot({ type: 'png' });
+      if (process.env.ECHOFLOW_AUDIT_DIR) {
+        const dir = resolve(process.env.ECHOFLOW_AUDIT_DIR); await mkdir(dir, { recursive: true });
+        const file = `${String(auditSequence++).padStart(3, '0')}-${action}.png`;
+        await writeFile(resolve(dir, file), screenshot);
+        await appendFile(resolve(dir, 'browser.jsonl'), JSON.stringify({ timestamp: new Date().toISOString(),
+          action: { action, selector, text }, state, durationMs: Date.now() - started, screenshot: file }) + '\n');
+      }
       return { structuredContent: state, content: [{ type: 'text', text: JSON.stringify(state) },
         { type: 'image', data: screenshot.toString('base64'), mimeType: 'image/png' }] };
     } catch (error) {
