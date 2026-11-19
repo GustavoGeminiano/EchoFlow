@@ -1,3 +1,4 @@
+import { registerDesktop } from './desktop.js';
 import { registerBrowser } from './browser.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { platform, arch } from 'node:os';
@@ -12,14 +13,24 @@ export function createServer(): McpServer {
     const report = {
       server: 'echoflow', version: '0.1.0', platform: platform(), architecture: arch(),
       node: process.version, transport: 'stdio',
-      desktopControl: { implemented: false },
+      desktopControl: {
+        implemented: (process.platform === 'linux' || process.platform === 'win32') && process.env.ECHOFLOW_DESKTOP === '1',
+        backend: process.platform === 'win32' ? 'win32-user32' : 'xdg-desktop-portal',
+        requiresConsent: process.platform === 'linux',
+        windowsSupported: true,
+      },
       graphicalSession: process.platform === 'linux' ? (process.env.XDG_SESSION_TYPE ?? 'unknown') : 'not-detected',
     };
     return { content: [{ type: 'text', text: JSON.stringify(report) }], structuredContent: report };
   });
+  const cleanups: Array<() => unknown> = [];
+  if (process.env.ECHOFLOW_DESKTOP === '1' && (process.platform === 'linux' || process.platform === 'win32')) {
+    cleanups.push(registerDesktop(server));
+  }
   if (process.env.ECHOFLOW_BROWSER === '1') {
     const close = registerBrowser(server);
-    server.server.onclose = () => { void close(); };
+    cleanups.push(close);
   }
+  server.server.onclose = () => { for (const close of cleanups) void close(); };
   return server;
 }

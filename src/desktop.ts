@@ -1,0 +1,227 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+
+const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
+export const desktopSchema = z.object({
+  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop']),
+  x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
+  toX: z.number().finite().nonnegative().optional(), toY: z.number().finite().nonnegative().optional(),
+  text: z.string().max(1000).optional(), keys: z.array(keyName).min(1).max(4).optional(),
+  dx: z.number().finite().min(-2000).max(2000).optional(), dy: z.number().finite().min(-2000).max(2000).optional(),
+  ms: z.number().int().min(0).max(5000).optional(),
+}).superRefine((a, ctx) => {
+  const required: string[] = ['move','click','double_click','right_click','drag'].includes(a.action) ? ['x','y'] : [];
+  if (a.action === 'drag') required.push('toX','toY');
+  if (a.action === 'type') required.push('text');
+  if (a.action === 'key') required.push('keys');
+  if (a.action === 'scroll' && a.dx === undefined && a.dy === undefined) required.push('dy');
+  for (const field of required) if (a[field as keyof typeof a] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${a.action} requires ${field}` });
+});
+type Reply = { ok: boolean; image?: string; error?: string; [key: string]: unknown };
+
+function defaultDesktopWorker() {
+  if (process.platform === 'win32') {
+    return {
+      command: process.env.ECHOFLOW_POWERSHELL ?? 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        fileURLToPath(new URL('../scripts/desktop/windows.ps1', import.meta.url)),
+      ],
+    };
+  }
+  return {
+    command: process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
+    args: [fileURLToPath(new URL('../scripts/desktop/portal.py', import.meta.url))],
+  };
+}
+
+export class DesktopSession {
+  private child?: ChildProcessWithoutNullStreams;
+  private pending?: { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
+  private deadline?: NodeJS.Timeout;
+  private operation?: symbol;
+  private generation = 0;
+  private steps = 0;
+  private stopped = true;
+  private stopReason = 'Not started';
+  private auditSeq = 0;
+  private lastScreenshot: string | null = null;
+  constructor(
+    private command = defaultDesktopWorker().command,
+    private args = defaultDesktopWorker().args,
+    private limits = { steps: 100, sessionMs: 300000, requestMs: 55000 },
+    private auditDir = process.env.ECHOFLOW_AUDIT_DIR,
+    private harness = process.env.ECHOFLOW_HARNESS ?? 'mcp-stdio',
+    private writeScreenshot: typeof writeFile = writeFile,
+  ) {}
+
+  stop(reason = 'Stopped by caller') {
+    this.generation++;
+    this.stopped = true;
+    this.stopReason = reason;
+    clearTimeout(this.deadline);
+    const pending = this.pending;
+    this.pending = undefined;
+    if (pending) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
+    // Disconnecting the D-Bus client revokes its portal session, including held inputs.
+    const child = this.child;
+    this.child = undefined;
+    child?.kill('SIGKILL');
+  }
+
+  private async audit(
+    action: z.infer<typeof desktopSchema>,
+    before: string | null,
+    after: string | null,
+    started: number,
+    ok: boolean,
+    extra: Record<string, unknown>,
+  ) {
+    if (!this.auditDir) return;
+    const dir = resolve(this.auditDir);
+    await mkdir(dir, { recursive: true });
+    await appendFile(
+      resolve(dir, 'desktop.jsonl'),
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        step: this.steps,
+        platform: process.platform,
+        harness: this.harness,
+        action: action.action,
+        params: action,
+        before,
+        after,
+        durationMs: Date.now() - started,
+        ok,
+        stopReason: this.stopped ? this.stopReason : null,
+        ...extra,
+      }) + '\n',
+    );
+  }
+
+  async execute(input: unknown): Promise<Reply> {
+    const action = desktopSchema.parse(input);
+    const started = Date.now();
+    const before = this.lastScreenshot;
+    let operation: symbol | undefined;
+    let generation = this.generation;
+    const ensureActive = () => {
+      if (this.stopped || generation !== this.generation) throw new Error(this.stopReason || 'Desktop session interrupted');
+    };
+    try {
+      if (action.action === 'stop' || action.action === 'close') {
+        this.stop('Stopped by caller');
+        const reply: Reply = {
+          ok: true,
+          stopped: true,
+          reason: this.stopReason,
+          step: this.steps,
+          durationMs: Date.now() - started,
+        };
+        if (this.auditDir) await this.audit(action, before, this.lastScreenshot, started, true, { result: reply });
+        return reply;
+      }
+      if (this.operation) throw new Error('Desktop is busy; stop remains available');
+      operation = Symbol('desktop action');
+      this.operation = operation;
+      if (action.action === 'open') {
+        this.stop('Reopening session');
+        generation = this.generation;
+        this.stopped = false;
+        this.steps = 0;
+        this.lastScreenshot = null;
+        this.stopReason = '';
+        const child = spawn(this.command, this.args, { stdio: ['pipe', 'pipe', 'pipe'] });
+        this.child = child;
+        let stderr = '';
+        child.stderr.on('data', b => { stderr = (stderr + b).slice(-2000); });
+        const lines = createInterface({ input: child.stdout });
+        lines.on('line', line => {
+          if (this.child !== child || !this.pending) return;
+          const pending = this.pending;
+          this.pending = undefined; clearTimeout(pending.timer);
+          try {
+            const reply = JSON.parse(line) as Reply;
+            if (!reply.ok) {
+              const message = reply.error ?? 'Desktop worker failed';
+              this.stop(message);
+              pending.reject(new Error(message));
+            } else {
+              pending.resolve(reply);
+            }
+          } catch (error) {
+            const message = (error as Error).message;
+            this.stop(message);
+            pending.reject(error as Error);
+          }
+        });
+        child.on('error', e => { if (this.child === child) this.stop(e.message); });
+        child.stdin.on('error', e => { if (this.child === child) this.stop(e.message); });
+        child.on('exit', code => { lines.close(); if (this.child === child) this.stop(`Desktop worker exited (${code}): ${stderr}`); });
+        this.deadline = setTimeout(() => this.stop('Desktop session time limit reached; open a new session'), this.limits.sessionMs);
+      }
+      if (this.stopped || !this.child) throw new Error('Desktop is stopped; call open first');
+      if (++this.steps > this.limits.steps) {
+        this.stop('Desktop action limit reached');
+        throw new Error('Desktop action limit reached');
+      }
+      const rawReply = await new Promise<Reply>((resolvePromise, rejectPromise) => {
+        const timer = setTimeout(() => this.stop('Desktop request timed out'), this.limits.requestMs);
+        this.pending = { resolve: resolvePromise, reject: rejectPromise, timer };
+        this.child!.stdin.write(JSON.stringify(action) + '\n');
+      });
+      ensureActive();
+      const durationMs = Date.now() - started;
+      let after = this.lastScreenshot;
+      if (this.auditDir && typeof rawReply.image === 'string') {
+        const dir = resolve(this.auditDir);
+        await mkdir(dir, { recursive: true });
+        const file = `${String(++this.auditSeq).padStart(3, '0')}-${action.action}.png`;
+        await this.writeScreenshot(resolve(dir, file), Buffer.from(rawReply.image, 'base64'));
+        ensureActive();
+        after = file;
+        this.lastScreenshot = file;
+      }
+      const reply: Reply = { ...rawReply, step: this.steps, durationMs, ...(after ? { screenshot: after } : {}) };
+      if (this.auditDir) {
+        const { image: _image, ...result } = reply;
+        await this.audit(action, before, after, started, true, { result });
+      }
+      ensureActive();
+      return reply;
+    } catch (error) {
+      if (operation && generation === this.generation && !this.stopped) this.stop((error as Error).message);
+      if (this.auditDir) await this.audit(action, before, this.lastScreenshot, started, false, { error: (error as Error).message });
+      throw error;
+    } finally {
+      if (operation && this.operation === operation) this.operation = undefined;
+    }
+  }
+}
+
+export function registerDesktop(server: McpServer) {
+  const session = new DesktopSession();
+  server.registerTool('desktop', {
+    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Coordinates are pixels of the most recent screenshot of ONE selected monitor. Each action returns a fresh screenshot. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
+    inputSchema: desktopSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  }, async input => {
+    try {
+      const { image, ...report } = await session.execute(input);
+      return { content: [{ type: 'text' as const, text: JSON.stringify(report) },
+        ...(image ? [{ type: 'image' as const, mimeType: 'image/png', data: image }] : [])] };
+    } catch (error) {
+      return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] };
+    }
+  });
+  return () => session.stop('MCP disconnected');
+}

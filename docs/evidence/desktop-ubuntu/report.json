@@ -1,0 +1,79 @@
+{
+  "timestamp": "2026-11-18T03:43:58.535Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "success": true,
+  "display": {
+    "width": 1440,
+    "height": 900,
+    "logicalWidth": 1440,
+    "logicalHeight": 900,
+    "portalScaleX": 1,
+    "portalScaleY": 1,
+    "pxPerCssX": 1,
+    "pxPerCssY": 1,
+    "devicePixelRatio": 1
+  },
+  "openState": {
+    "grantedDevices": 3,
+    "inputGranted": true,
+    "backend": "xdg-desktop-portal",
+    "coordinateSpace": "screenshot-pixels"
+  },
+  "domState": {
+    "confirmedValue": "EchoFlow OK",
+    "confirmedSuccess": "true",
+    "resetValue": "",
+    "resetSuccess": "false",
+    "hits": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "events": {
+      "dblclick": true,
+      "contextmenu": true,
+      "drag": true,
+      "scroll": true
+    }
+  },
+  "postStopError": true,
+  "criteria": {
+    "inputGranted": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "allBasicActions": true,
+    "twentyTargetsHit": true,
+    "freshCaptures": true,
+    "stopVerified": true
+  },
+  "latency": {
+    "count": 40,
+    "openDurationMs": 6044,
+    "minMs": 178,
+    "avgMs": 253,
+    "p95Ms": 276,
+    "maxMs": 568,
+    "underOneSecondCount": 40
+  },
+  "targetsHit": 20,
+  "totalSteps": 42
+}

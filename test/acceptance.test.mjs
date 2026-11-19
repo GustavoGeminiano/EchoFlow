@@ -14,6 +14,12 @@ test('fixture serves exact download, resettable page, rejects writes and other p
     const html = await page.text();
     assert.match(html, /type="reset"/);
     assert.match(html, /data-success="false"/);
+    const desktopPage = await fetch(`${base}/desktop`);
+    assert.equal(desktopPage.status, 200);
+    const desktopHtml = await desktopPage.text();
+    assert.match(desktopHtml, /id="dblclick-target"/);
+    assert.match(desktopHtml, /window\.__echoflow/);
+    assert.match(desktopHtml, /i < 20/);
     const csv = await fetch(`${base}/sample.csv`);
     assert.equal(csv.status, 200);
     assert.match(csv.headers.get('content-disposition'), /attachment/);
