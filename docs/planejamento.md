@@ -29,7 +29,7 @@ Estado de cada item do Notion, atualizado a cada onda. Itens que dependem de pes
 | MVP-01 | Repositório e estrutura MCP | ✔ feito | `npm test`; CI | acesso da equipe ao repo: verificar com o time |
 | MVP-02 | Ambientes Ubuntu e Windows | parcial | `npm run environment`; validacao-sprint-1.md | Windows registrado; ambiente restaurável (VM) pendente |
 | MVP-03 | diagnostics nos harnesses | parcial | validacao-sprint-1.md | Claude Code Ubuntu em sessão pendente (máquina do Gustavo) |
-| MVP-04 | Divisão harness/executor | proposta | arquitetura-mvp.md | aprovação da equipe |
+| MVP-04 | Divisão harness/executor | proposta com custos medidos (docs/decisoes.md) | arquitetura-mvp.md | aprovação da equipe |
 | MVP-05 | Tarefa comum de aceitação | proposta implementada | cenario-aceitacao.md | adoção formal pela equipe |
 | MVP-06 | Ações mouse/teclado | ✔ Windows (2 telas) · ✔ Ubuntu | evidence/desktop-windows | — |
 | MVP-07 | Coordenadas/escala/monitores | ✔ Windows 100%+150% · ✔ Ubuntu | evidence/desktop-windows | hotplug não testado |
@@ -37,46 +37,46 @@ Estado de cada item do Notion, atualizado a cada onda. Itens que dependem de pes
 | MVP-09 | Trajetórias e métricas | ✔ | metricas.md | — |
 | MVP-10 | Parada e limites | ✔ (stopVerified nos 2 SOs) | evidence/desktop-windows | liberação de tecla presa durante arraste não exercitada |
 | MVP-11 | Fluxo completo Codex | legado | codex-*.md | não priorizado |
-| MVP-12 | Fluxo completo Antigravity | em curso | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
-| MVP-13 | Fluxo completo Claude Code | em curso | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
+| MVP-12 | Fluxo completo Antigravity | parcial: navegador 9/10 (Windows); desktop real pendente (bateria interrompida por uso da máquina) | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
+| MVP-13 | Fluxo completo Claude Code | ✔ Windows desktop real 10/10 | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
 | MVP-14 | Incompatibilidades e falhas | em curso | harness-autonomous.md | consolidar após baterias |
-| MVP-15 | Matriz 10× harness×SO | em curso | metricas.md | Ubuntu × Claude/agy pendente (hardware) |
-| MVP-16 | Instalação e uso | a fazer | — | teste < 15 min por outra pessoa |
-| MVP-17 | Demonstração e entrega | a fazer | — | gravação e regulamento do hackathon |
-| PDF-03 | Testar 3 concorrentes no teste do Chrome | a fazer | — | — |
-| PDF-05 | Candidatos de VLM pequeno | a fazer | — | — |
-| PDF-18 | Árvore UI Automation Windows | a fazer | — | — |
-| PDF-19 | Set-of-marks numerado | a fazer | — | — |
-| PDF-20 | Interface de modelo trocável | a fazer | — | — |
-| PDF-21 | VLM pequeno local | bloqueado: sem Ollama/GPU CUDA (RX 7600) | — | — |
-| PDF-22 | ~50 screenshots rotulados | a fazer | — | — |
-| PDF-23 | Comparar modelo grande × pequeno | a fazer | — | — |
-| PDF-24 | Decidir executor padrão | a fazer | — | — |
-| PDF-25 | Formato da Tarefa | a fazer | — | — |
-| PDF-26 | Gravar trajetória como procedimento | a fazer | — | — |
-| PDF-27 | Compilar procedimento em script | a fazer | — | — |
-| PDF-28 | Reexecutar sem modelo | a fazer | — | — |
-| PDF-29 | Detectar desvio → fallback do modelo | a fazer | — | — |
-| PDF-30 | Atualizar procedimento após fallback | a fazer | — | — |
-| PDF-31 | Propor/confirmar critério de pronto | a fazer | — | — |
-| PDF-32 | 20 tarefas de teste com gabarito | a fazer | — | — |
-| PDF-33 | Comparador automático | a fazer | — | — |
-| PDF-34 | Escolha de método código/UIA/visão | a fazer | — | — |
-| PDF-35 | Multi-app: CSV → planilha | a fazer (sem Excel/LibreOffice instalado) | — | — |
-| PDF-36 | Rodar 20 tarefas, taxa de sucesso | a fazer | — | — |
-| PDF-37 | Analisar falhas | a fazer | — | — |
-| PDF-38 | Telas do app | a fazer | — | — |
-| PDF-39 | Framework do app | a fazer | — | — |
-| PDF-40 | Protótipo: digitar tarefa e ver o agente | a fazer | — | — |
-| PDF-41 | Tarefas salvas e reexecução | a fazer | — | — |
-| PDF-42 | Confirmação do critério de pronto | a fazer | — | — |
-| PDF-43 | Preview antes de alterar arquivos | a fazer | — | — |
-| PDF-44 | Instalador | a fazer | — | — |
+| MVP-15 | Matriz 10× harness×SO | 1/4: Claude×Windows 10/10; agy×Windows pendente; Ubuntu × Claude/agy bloqueado (hardware) | metricas.md | Ubuntu × Claude/agy pendente (hardware) |
+| MVP-16 | Instalação e uso | ✔ docs/instalacao.md + scripts/install.ps1/.sh; teste < 15 min com outra pessoa pendente | — | teste < 15 min por outra pessoa |
+| MVP-17 | Demonstração e entrega | parcial: runner + ffmpeg prontos; vídeo reserva pendente (máquina livre) | — | gravação e regulamento do hackathon |
+| PDF-03 | Testar 3 concorrentes no teste do Chrome | ✔ pesquisa (docs/pesquisa-concorrentes.md); teste dos 3 concorrentes pendente | — | — |
+| PDF-05 | Candidatos de VLM pequeno | ✔ docs/pesquisa-vlm-pequeno.md | — | — |
+| PDF-18 | Árvore UI Automation Windows | ✔ `elements` (UIA) com teste físico | — | — |
+| PDF-19 | Set-of-marks numerado | ✔ `marks` + `click_mark` com teste físico | — | — |
+| PDF-20 | Interface de modelo trocável | ✔ scripts/grounding/providers.mjs (claude/agy/ollama/mock) | — | — |
+| PDF-21 | VLM pequeno local | ✔ LFM3-VL-2B local via Ollama na RX 7600 (0,73 s/item) | — | — |
+| PDF-22 | ~50 screenshots rotulados | ✔ 50 telas rotuladas (datasets/grounding) | — | — |
+| PDF-23 | Comparar modelo grande × pequeno | ✔ Sonnet 50/50, Haiku 47/50, LFM3-VL 50/50, LFM3-Omni 45/50 (docs/grounding.md) | — | — |
+| PDF-24 | Decidir executor padrão | ✔ proposta: code→uia→LFM3-VL local (docs/executor.md) | — | — |
+| PDF-25 | Formato da Tarefa | ✔ schemas/task.schema.json + docs/tarefa-formato.md | — | — |
+| PDF-26 | Gravar trajetória como procedimento | ✔ `task record` | — | — |
+| PDF-27 | Compilar procedimento em script | ✔ `task compile` | — | — |
+| PDF-28 | Reexecutar sem modelo | ✔ `task replay` (navegador; desktop com fingerprint) | — | — |
+| PDF-29 | Detectar desvio → fallback do modelo | ✔ desvio → fallback (testado com harness falso) | — | — |
+| PDF-30 | Atualizar procedimento após fallback | ✔ atualização do procedimento + history | — | — |
+| PDF-31 | Propor/confirmar critério de pronto | ✔ `task criterion` | — | — |
+| PDF-32 | 20 tarefas de teste com gabarito | ✔ 20 tarefas + gabarito | — | — |
+| PDF-33 | Comparador automático | ✔ scripts/benchmark-compare.mjs | — | — |
+| PDF-34 | Escolha de método código/UIA/visão | ✔ roteador code/UIA/visão (32/32 casos) | — | — |
+| PDF-35 | Multi-app: CSV → planilha | pronto para rodar (LibreOffice instalado); execução física pendente | — | — |
+| PDF-36 | Rodar 20 tarefas, taxa de sucesso | ✔ Claude desktop 20/20 (US$ 2,09); agy pendente | — | — |
+| PDF-37 | Analisar falhas | template em docs/benchmark.md; sem falhas Claude a analisar | — | — |
+| PDF-38 | Telas do app | ✔ docs/app.md | — | — |
+| PDF-39 | Framework do app | ✔ Node http + HTML sem build (docs/app.md) | — | — |
+| PDF-40 | Protótipo: digitar tarefa e ver o agente | ✔ app/ (execução ao vivo por SSE) | — | — |
+| PDF-41 | Tarefas salvas e reexecução | ✔ tarefas salvas + reexecução | — | — |
+| PDF-42 | Confirmação do critério de pronto | ✔ confirmação obrigatória do critério | — | — |
+| PDF-43 | Preview antes de alterar arquivos | ✔ preview com passos que alteram conteúdo | — | — |
+| PDF-44 | Instalador | ✔ scripts/install.ps1 / install.sh | — | — |
 | PDF-45 | Teste com 3 usuários não técnicos | bloqueado: precisa de pessoas | — | — |
-| PDF-46 | Benchmark Power BI 6 níveis | a fazer (Power BI não instalado) | — | — |
-| PDF-47 | Verificar resultado de arrastar e soltar | a fazer | — | — |
-| PDF-48 | Rodar benchmark por nível | bloqueado: Power BI | — | — |
-| PDF-49 | Analisar falhas por nível | bloqueado: Power BI | — | — |
+| PDF-46 | Benchmark Power BI 6 níveis | ✔ 6 níveis + verificador .pbix (docs/powerbi-benchmark.md) | — | — |
+| PDF-47 | Verificar resultado de arrastar e soltar | ✔ verificação do arrasto pelo Layout do .pbix | — | — |
+| PDF-48 | Rodar benchmark por nível | pronto; execução física pendente | — | — |
+| PDF-49 | Analisar falhas por nível | depende do PDF-48 | — | — |
 
 ## Próximas ações
 
