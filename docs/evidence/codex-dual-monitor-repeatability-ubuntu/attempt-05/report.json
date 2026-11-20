@@ -1,0 +1,295 @@
+{
+  "timestamp": "2026-11-20T19:39:17.490Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "harness": "codex-exec",
+  "autonomousModel": true,
+  "desktopInput": true,
+  "dualMonitor": true,
+  "success": true,
+  "fixtures": [
+    {
+      "id": "HDMI-1",
+      "filename": "sample-0.csv",
+      "physical": {
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "connectors": [
+          "HDMI-1"
+        ],
+        "width": 1440,
+        "height": 900
+      },
+      "initialBounds": {
+        "left": 45,
+        "top": 40,
+        "width": 1000,
+        "height": 650,
+        "windowState": "normal"
+      },
+      "finalBounds": {
+        "left": 45,
+        "top": 40,
+        "width": 1000,
+        "height": 650,
+        "windowState": "normal"
+      }
+    },
+    {
+      "id": "DP-1",
+      "filename": "sample-1.csv",
+      "physical": {
+        "x": 1440,
+        "y": 132,
+        "scale": 1,
+        "connectors": [
+          "DP-1"
+        ],
+        "width": 1360,
+        "height": 768
+      },
+      "initialBounds": {
+        "left": 1480,
+        "top": 172,
+        "width": 1000,
+        "height": 650,
+        "windowState": "normal"
+      },
+      "finalBounds": {
+        "left": 1480,
+        "top": 172,
+        "width": 1000,
+        "height": 650,
+        "windowState": "normal"
+      }
+    }
+  ],
+  "codexVersion": "codex-cli 0.167.0-alpha.3.2",
+  "exitCode": 0,
+  "usage": {
+    "input_tokens": 334542,
+    "cached_input_tokens": 289536,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 632,
+    "reasoning_output_tokens": 0
+  },
+  "cancelled": false,
+  "criteria": {
+    "twoIndependentFixtures": true,
+    "bothFixturesPassed": true,
+    "twoAuthorizedScreens": true,
+    "nativeInputOnBothScreens": true,
+    "fixturesStayedOnTheirScreens": true
+  },
+  "perFixture": [
+    {
+      "id": "HDMI-1",
+      "success": true,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      }
+    },
+    {
+      "id": "DP-1",
+      "success": true,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      }
+    }
+  ],
+  "mcpCalls": 18,
+  "failedMcpCalls": 1,
+  "steps": 19,
+  "failedOpenAttempts": 0,
+  "latency": {
+    "count": 16,
+    "openDurationMs": 15761,
+    "minMs": 158,
+    "avgMs": 221,
+    "p95Ms": 275,
+    "maxMs": 292
+  },
+  "openState": {
+    "ok": true,
+    "width": 1440,
+    "height": 900,
+    "logicalWidth": 1440,
+    "logicalHeight": 900,
+    "monitor": 0,
+    "monitors": [
+      {
+        "id": 0,
+        "streamId": 87,
+        "sourceId": "1",
+        "position": [
+          0,
+          0
+        ],
+        "logicalWidth": 1440,
+        "logicalHeight": 900,
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "id": 1,
+        "streamId": 83,
+        "sourceId": "0",
+        "position": [
+          1440,
+          132
+        ],
+        "logicalWidth": 1360,
+        "logicalHeight": 768,
+        "width": null,
+        "height": null
+      }
+    ],
+    "coordinateSpace": "screenshot-pixels",
+    "backend": "xdg-desktop-portal",
+    "grantedDevices": 3,
+    "inputGranted": true,
+    "step": 1,
+    "durationMs": 15759,
+    "screenshot": "001-open.png"
+  },
+  "screenshots": [
+    {
+      "file": "001-open.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "be16cc8704cbbbe0e49f797d8b872b09361ed8734d22d8d562c0e4cb2cba1cfe"
+    },
+    {
+      "file": "002-select_monitor.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "d5999a56d4c757abfdaa6fb6e527064f3545de8a5ccf477e4735c60321723cf5"
+    },
+    {
+      "file": "003-click.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "42a5b520bb79313dff7b940efb8dbe961fc960b2fb4e7d04d224f3e7a5233479"
+    },
+    {
+      "file": "004-type.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "5214972ca69ec1c13201927e5c03689d1bfc27131ae4b7e2e282cbb6ec679ad8"
+    },
+    {
+      "file": "005-click.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "ecc10a560258dc030be9e4cbe272fa22bd6949e7a4ddcf9cca8e1e082d5357e3"
+    },
+    {
+      "file": "006-click.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "44327ac0c389a4560bf9bbb478e92a06854820861b1f193c5452a1f5a4908246"
+    },
+    {
+      "file": "007-click.png",
+      "validPng": true,
+      "width": 1360,
+      "height": 768,
+      "sha256": "6434bd1007b231933abede52929d4c3fd30d76e4549fcae6cffea513c68542c2"
+    },
+    {
+      "file": "008-select_monitor.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "dc13b8c57d376847179ee51be65878cf245f1358b6973ee4f7ffa3337437cbbd"
+    },
+    {
+      "file": "009-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "9213b4873a5e2dc779f5cd4e0bfddbd597e7f6712d85d5c1225054018e0e02a0"
+    },
+    {
+      "file": "010-type.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "18a82bf0faddd8554c30c48713646e4f7736f3a8c46c37bca154d4b951a55187"
+    },
+    {
+      "file": "011-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "174d442b8d747968bdd5ec9990ee2d3f1c9d8f48371a90085adaf41804e69326"
+    },
+    {
+      "file": "012-screenshot.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "7f7676430f55ba6d38066fc1da66683f76024b7cccade3df2687f377a23e9d70"
+    },
+    {
+      "file": "013-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "d268bef49d379ea900af3a50dac4a797d309362d3c2aac854ef0446a790b5459"
+    },
+    {
+      "file": "014-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "a3beec0e7cacf879ac8a69237ff43c6a33d7196eb82b69c359467db56ead348e"
+    },
+    {
+      "file": "015-screenshot.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "6d3d7145ec3a61b8d60a77f78ed7f8dc760f96a5a5df4dab8e94af36904a023f"
+    },
+    {
+      "file": "016-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "971985d9278d6e3151d4a8de2fd3f61fea8d5df853b464e0942805981b4a992c"
+    },
+    {
+      "file": "017-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "21b6dd31113ea16c0975667f58577885670d74fa4285e706acfa196025d458ce"
+    }
+  ]
+}

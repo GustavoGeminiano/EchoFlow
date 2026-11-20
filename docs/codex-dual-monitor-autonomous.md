@@ -30,3 +30,15 @@ Uso retornado: 348342 tokens de entrada (330624 em cache), 681 de saída. Custo 
 ## Continuidade
 
 O runner depende do backend de duas telas do PR #5 e da correção/validação física do PR #6. Não generalizar para Windows, outros harnesses, escala mista ou outras tarefas. Antes de registrar repetibilidade em duas telas, definir e concluir uma bateria própria sem misturar a rodada inicial ou resultados antigos.
+
+## Bateria de 10 rodadas nas duas telas
+
+```sh
+ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:repeat
+```
+
+A bateria registra `dualMonitor=true` no consolidado e em cada tentativa. O cenário é propagado explicitamente ao processo filho e resultados de um monitor não podem satisfazer a meta dupla. A rodada funcional inicial acima permanece separada. São 10 turnos/processos/diretórios independentes, com meta de pelo menos 9 sucessos; falhas não são substituídas. Duas falhas tornam a meta impossível e encerram a bateria como não aprovada, preservando a amostra parcial. O operador deve acompanhar os consentimentos do Ubuntu e manter os controles livres; o uso do modelo é consumido a cada rodada.
+
+Bateria concluída em 20/11/2026 no código `f38f6f7`: **9/10 tarefas aprovadas**, meta ≥9/10 atingida nas duas telas de Gustavo. A última tentativa concluiu DP-1, mas encontrou outra janela cobrindo a fixture HDMI-1 e parou; falha preservada, sem substituição. Houve 158 chamadas MCP bem-sucedidas e 11 com erro (dez descobertas antes de abrir e um timeout de consentimento recuperado na tentativa 3). Não é execução sem erros. [Resultados e evidências por tentativa](evidence/codex-dual-monitor-repeatability-ubuntu/README.md).
+
+Os originais foram reavaliados com os eventos completos, dois arquivos reais e imagens antes da exportação. Próximas verificações: revisão de outro integrante e integração dos PRs na ordem #6 → #7 → #8; escala mista e demais harnesses/Windows continuam pendentes. As janelas precisam permanecer visíveis: seleção de monitor não recupera uma janela encoberta neste cenário restrito. Uma futura melhoria de instrução deve pedir `open` antes da descoberta; medir essa alteração em uma nova bateria, sem reescrever estes resultados.

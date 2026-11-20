@@ -117,6 +117,12 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
   }
   const dual = await readJson('docs/evidence/codex-dual-monitor-autonomous-ubuntu/report.json');
   rows.push(summarizeReport('codex-dual-autonomous-ubuntu', dual, {auditRecords:await readJsonl('docs/evidence/codex-dual-monitor-autonomous-ubuntu/desktop.jsonl')}));
+  const dualRepeat = await readJson('docs/evidence/codex-dual-monitor-repeatability-ubuntu/report.json');
+  for (const attempt of dualRepeat.attempts) {
+    const base = `docs/evidence/codex-dual-monitor-repeatability-ubuntu/${attempt.directory}`;
+    rows.push(summarizeReport(`dual-repeat-${String(attempt.index).padStart(2, '0')}`,
+      await readJson(`${base}/report.json`), {auditRecords: await readJsonl(`${base}/desktop.jsonl`)}));
+  }
   return { rows, markdown: buildMetricsMarkdown(rows) };
 }
 

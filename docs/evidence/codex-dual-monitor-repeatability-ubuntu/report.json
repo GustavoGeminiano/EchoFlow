@@ -1,0 +1,393 @@
+{
+  "timestamp": "2026-11-20T19:34:35.779Z",
+  "platform": "linux",
+  "harness": "codex-exec",
+  "backend": "xdg-desktop-portal",
+  "autonomousModel": true,
+  "dualMonitor": true,
+  "attempts": [
+    {
+      "index": 1,
+      "directory": "attempt-01",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 14,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 272467,
+        "cached_input_tokens": 218112,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 553,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 15,
+      "latency": {
+        "count": 12,
+        "openDurationMs": 18559,
+        "minMs": 180,
+        "avgMs": 248,
+        "p95Ms": 299,
+        "maxMs": 342
+      },
+      "durationMs": 21545,
+      "timestamp": "2026-11-20T19:34:36.290Z"
+    },
+    {
+      "index": 2,
+      "directory": "attempt-02",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 18,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 308695,
+        "cached_input_tokens": 289152,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 659,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 19,
+      "latency": {
+        "count": 16,
+        "openDurationMs": 11555,
+        "minMs": 181,
+        "avgMs": 298,
+        "p95Ms": 811,
+        "maxMs": 864
+      },
+      "durationMs": 16329,
+      "timestamp": "2026-11-20T19:35:33.173Z"
+    },
+    {
+      "index": 3,
+      "directory": "attempt-03",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 13,
+      "failedOpenAttempts": 1,
+      "usage": {
+        "input_tokens": 290557,
+        "cached_input_tokens": 230144,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 623,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 2,
+      "steps": 15,
+      "latency": {
+        "count": 11,
+        "openDurationMs": 2870,
+        "minMs": 197,
+        "avgMs": 226,
+        "p95Ms": 238,
+        "maxMs": 269
+      },
+      "durationMs": 51017,
+      "timestamp": "2026-11-20T19:36:32.670Z"
+    },
+    {
+      "index": 4,
+      "directory": "attempt-04",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 21,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 334370,
+        "cached_input_tokens": 300032,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 627,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 22,
+      "latency": {
+        "count": 19,
+        "openDurationMs": 19466,
+        "minMs": 179,
+        "avgMs": 352,
+        "p95Ms": 720,
+        "maxMs": 879
+      },
+      "durationMs": 26163,
+      "timestamp": "2026-11-20T19:38:12.879Z"
+    },
+    {
+      "index": 5,
+      "directory": "attempt-05",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 18,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 334542,
+        "cached_input_tokens": 289536,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 632,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 19,
+      "latency": {
+        "count": 16,
+        "openDurationMs": 15761,
+        "minMs": 158,
+        "avgMs": 221,
+        "p95Ms": 275,
+        "maxMs": 292
+      },
+      "durationMs": 19304,
+      "timestamp": "2026-11-20T19:39:17.490Z"
+    },
+    {
+      "index": 6,
+      "directory": "attempt-06",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 15,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 372159,
+        "cached_input_tokens": 323200,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 617,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 16,
+      "latency": {
+        "count": 13,
+        "openDurationMs": 6527,
+        "minMs": 170,
+        "avgMs": 225,
+        "p95Ms": 258,
+        "maxMs": 266
+      },
+      "durationMs": 9447,
+      "timestamp": "2026-11-20T19:40:16.335Z"
+    },
+    {
+      "index": 7,
+      "directory": "attempt-07",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 15,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 376402,
+        "cached_input_tokens": 356096,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 636,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 16,
+      "latency": {
+        "count": 13,
+        "openDurationMs": 18731,
+        "minMs": 154,
+        "avgMs": 233,
+        "p95Ms": 280,
+        "maxMs": 292
+      },
+      "durationMs": 21759,
+      "timestamp": "2026-11-20T19:41:09.909Z"
+    },
+    {
+      "index": 8,
+      "directory": "attempt-08",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 15,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 398601,
+        "cached_input_tokens": 377856,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 655,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 16,
+      "latency": {
+        "count": 13,
+        "openDurationMs": 7583,
+        "minMs": 160,
+        "avgMs": 228,
+        "p95Ms": 292,
+        "maxMs": 321
+      },
+      "durationMs": 10550,
+      "timestamp": "2026-11-20T19:42:13.394Z"
+    },
+    {
+      "index": 9,
+      "directory": "attempt-09",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": true,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": true,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 20,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 341893,
+        "cached_input_tokens": 308096,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 686,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 21,
+      "latency": {
+        "count": 18,
+        "openDurationMs": 22710,
+        "minMs": 159,
+        "avgMs": 286,
+        "p95Ms": 761,
+        "maxMs": 944
+      },
+      "durationMs": 27860,
+      "timestamp": "2026-11-20T19:44:05.250Z"
+    },
+    {
+      "index": 10,
+      "directory": "attempt-10",
+      "exitCode": 1,
+      "success": false,
+      "dualMonitor": true,
+      "error": null,
+      "criteria": {
+        "twoIndependentFixtures": true,
+        "bothFixturesPassed": false,
+        "twoAuthorizedScreens": true,
+        "nativeInputOnBothScreens": false,
+        "fixturesStayedOnTheirScreens": true
+      },
+      "mcpCalls": 9,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 190584,
+        "cached_input_tokens": 158208,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 406,
+        "reasoning_output_tokens": 0
+      },
+      "failedMcpCalls": 1,
+      "steps": 10,
+      "latency": {
+        "count": 7,
+        "openDurationMs": 24087,
+        "minMs": 170,
+        "avgMs": 207,
+        "p95Ms": 233,
+        "maxMs": 236
+      },
+      "durationMs": 25535,
+      "timestamp": "2026-11-20T19:45:08.705Z"
+    }
+  ],
+  "cancelled": false,
+  "planned": 10,
+  "required": 9,
+  "attempted": 10,
+  "successes": 9,
+  "failures": 1,
+  "complete": true,
+  "meetsTarget": true,
+  "sourceCommit": "f38f6f78be354d4544e7eaef0df9d57eb0a80fa2",
+  "originalDirectory": "artifacts/desktop-dual-repeatability-1795203275779",
+  "revalidatedFromOriginals": true,
+  "aggregate": {
+    "mcpCalls": 158,
+    "failedMcpCalls": 11,
+    "failedOpenAttempts": 1,
+    "usage": {
+      "input_tokens": 3220270,
+      "cached_input_tokens": 2850432,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 6094,
+      "reasoning_output_tokens": 0
+    }
+  }
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "kind": "confirmed",
+    "value": "EchoFlow OK",
+    "success": "true",
+    "result": "SUCESSO: EchoFlow OK",
+    "fixture": "DP-1",
+    "timestamp": "2026-11-20T19:36:00.916Z"
+  },
+  {
+    "kind": "download",
+    "fixture": "DP-1",
+    "timestamp": "2026-11-20T19:36:03.788Z",
+    "bytes": 19,
+    "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c"
+  },
+  {
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação",
+    "fixture": "DP-1",
+    "timestamp": "2026-11-20T19:36:07.744Z"
+  },
+  {
+    "kind": "confirmed",
+    "value": "EchoFlow OK",
+    "success": "true",
+    "result": "SUCESSO: EchoFlow OK",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T19:36:12.362Z"
+  },
+  {
+    "kind": "download",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T19:36:20.393Z",
+    "bytes": 19,
+    "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c"
+  },
+  {
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T19:36:24.305Z"
+  }
+]
