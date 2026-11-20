@@ -40,7 +40,14 @@
     "benchmark:claude:desktop": "npm run build && node scripts/benchmark.mjs --harness claude --mode desktop",
     "benchmark:agy:desktop": "npm run build && node scripts/benchmark.mjs --harness agy --mode desktop",
     "benchmark:claude:browser": "npm run build && node scripts/benchmark.mjs --harness claude --mode browser",
-    "benchmark:agy:browser": "npm run build && node scripts/benchmark.mjs --harness agy --mode browser"
+    "benchmark:agy:browser": "npm run build && node scripts/benchmark.mjs --harness agy --mode browser",
+    "executor:eval": "node scripts/executor/eval-router.mjs",
+    "powerbi:data": "node scripts/powerbi/make-data.mjs",
+    "powerbi:verify": "node scripts/powerbi/verify.mjs",
+    "powerbi:claude": "npm run build && node scripts/powerbi/run.mjs --harness claude --level all",
+    "powerbi:agy": "npm run build && node scripts/powerbi/run.mjs --harness agy --level all",
+    "multiapp:claude": "npm run build && node scripts/multiapp/run.mjs --harness claude",
+    "multiapp:agy": "npm run build && node scripts/multiapp/run.mjs --harness agy"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
