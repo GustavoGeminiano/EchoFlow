@@ -56,6 +56,10 @@ test('agy: success, schema read allowed, other tools fail', () => {
   assert.equal(grade([agyBrowser(), step('read_file', { AbsolutePath: 'C:\\Users\\x\\secret.txt' }, { i: 2 }), agyResult]).criteria.noForeignTools, false);
   assert.equal(grade([agyBrowser(), step('read_file', { AbsolutePath: schema + '\\..\\..\\..\\..\\secret' }, { i: 2 }), agyResult]).criteria.noForeignTools, false);
   assert.equal(grade([agyBrowser(), step('call_mcp_tool', { ServerName: 'echoflow', ToolName: 'diagnostics' }, { i: 2 }), agyResult]).criteria.noForeignTools, false);
+  // Rule v2: agy's own saved MCP images are observation; other brain files are not.
+  const media = 'C:/Users/x/.gemini/antigravity-cli/brain/bb6078d3-8e74-4528-8bf3-e30bba4cd03d/.system_generated/steps/7/media_0.png';
+  assert.equal(grade([agyBrowser(), step('read_file', { Path: media }, { i: 2 }), agyResult]).criteria.noForeignTools, true);
+  assert.equal(grade([agyBrowser(), step('read_file', { Path: media.replace('media_0.png', 'notes.md') }, { i: 2 }), agyResult]).criteria.noForeignTools, false);
   assert.equal(grade([agyBrowser()], ).criteria.turnCompleted, false);
   assert.equal(gradeAutonomous(records, bytes, [agyBrowser(), agyResult], 1, 'agy').success, false);
 });

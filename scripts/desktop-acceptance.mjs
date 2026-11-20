@@ -143,17 +143,35 @@ async function run() {
       throw new Error(`Permissão de controle remoto não concedida (grantedDevices=${openState.grantedDevices}, inputGranted=${openState.inputGranted})`);
     }
 
-    browser = await chromium.launch({ headless: false, args: ['--start-maximized'] });
+    // ECHOFLOW_DESKTOP_MONITOR selects the screen under test (Windows/Ubuntu ids from list_monitors).
+    const monitorId = process.env.ECHOFLOW_DESKTOP_MONITOR ? Number(process.env.ECHOFLOW_DESKTOP_MONITOR) : null;
+    if (monitorId !== null) openState = await mustDesktop({ action: 'select_monitor', monitor: monitorId });
+    const mon = openState.monitors?.find(m => m.id === openState.monitor);
+    report.monitor = mon ?? null;
+    const position = mon?.left !== undefined ? [`--window-position=${mon.left + 100},${mon.top + 100}`] : [];
+    browser = await chromium.launch({ headless: false, args: ['--start-maximized', ...position] });
     const context = await browser.newContext({ acceptDownloads: true, viewport: null });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     await page.goto(`${baseUrl}/desktop`, { waitUntil: 'load' });
-    await mustDesktop({ action: 'wait', ms: 400 });
+    if (process.platform === 'win32') {
+      const cdp = await context.newCDPSession(page);
+      const { windowId } = await cdp.send('Browser.getWindowForTarget');
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'maximized' } });
+      const title = `EchoFlow-fixture-${process.pid}-${Date.now()}`;
+      await page.evaluate(t => { document.title = t; }, title);
+      execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        fileURLToPath(new URL('./desktop/win-raise.ps1', import.meta.url)), '-Title', title], { stdio: 'pipe' });
+    }
+    await mustDesktop({ action: 'wait', ms: 600 });
 
     const scaleX = openState.width / openState.logicalWidth;
     const scaleY = openState.height / openState.logicalHeight;
     const centerX = Math.round(openState.width / 2);
     const centerY = Math.round(openState.height / 2);
+    // Safety: no consent dialog on Windows, so prove the fixture is under the pointer before any click/key.
+    await mustDesktop({ action: 'move', x: centerX, y: centerY });
+    if (!(await page.evaluate(() => window.__echoflow.lastPointer))) throw new Error('Fixture window is not under the pointer; refusing to click');
     await mustDesktop({ action: 'click', x: centerX, y: centerY });
     const probe1 = await page.evaluate(() => window.__echoflow.lastPointer);
     if (!probe1) throw new Error('Initial calibration click did not reach Chromium window');

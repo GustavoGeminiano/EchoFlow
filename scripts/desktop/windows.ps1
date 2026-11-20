@@ -53,31 +53,19 @@ namespace EchoFlowWin {
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    // Built in C#: PowerShell assigns nested struct fields on a copy, which silently sends empty INPUTs.
+    public static INPUT Mouse(uint flags, int data) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
+    public static INPUT Key(ushort vk, ushort scan, uint flags) { INPUT i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; return i; }
   }
 }
 "@
 
 function New-MouseInput([uint32]$flags, [int]$mouseData = 0) {
-  $inp = New-Object EchoFlowWin.INPUT
-  $inp.type = 0
-  $inp.u.mi.dx = 0
-  $inp.u.mi.dy = 0
-  $inp.u.mi.mouseData = $mouseData
-  $inp.u.mi.dwFlags = $flags
-  $inp.u.mi.time = 0
-  $inp.u.mi.dwExtraInfo = [UIntPtr]::Zero
-  return $inp
+  return [EchoFlowWin.Native]::Mouse($flags, $mouseData)
 }
 
 function New-KeyInput([uint16]$vk, [uint16]$scan, [uint32]$flags) {
-  $inp = New-Object EchoFlowWin.INPUT
-  $inp.type = 1
-  $inp.u.ki.wVk = $vk
-  $inp.u.ki.wScan = $scan
-  $inp.u.ki.dwFlags = $flags
-  $inp.u.ki.time = 0
-  $inp.u.ki.dwExtraInfo = [UIntPtr]::Zero
-  return $inp
+  return [EchoFlowWin.Native]::Key($vk, $scan, $flags)
 }
 
 function Send-Inputs([EchoFlowWin.INPUT[]]$inputs, [bool]$ignoreFailure = $false) {

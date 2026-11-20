@@ -26,7 +26,11 @@
     "acceptance:desktop:autonomous": "npm run build && node scripts/codex-desktop-autonomous.mjs",
     "acceptance:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs",
     "acceptance:claude:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness claude",
-    "acceptance:agy:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness agy"
+    "acceptance:agy:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness agy",
+    "acceptance:claude:desktop": "npm run build && node scripts/harness-desktop-autonomous.mjs --harness claude",
+    "acceptance:agy:desktop": "npm run build && node scripts/harness-desktop-autonomous.mjs --harness agy",
+    "acceptance:claude:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness claude --desktop",
+    "acceptance:agy:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness agy --desktop"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
