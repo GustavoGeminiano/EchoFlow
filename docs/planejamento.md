@@ -20,6 +20,64 @@ Memória compartilhada do projeto. O Notion está em transição (provável desc
 MVP-15 conta só o desktop real. Das combinações alvo (Claude Code e Antigravity × Ubuntu e Windows), nenhuma foi medida. A única bateria desktop completa é Codex/Ubuntu (legado). Decisões MVP-04 e MVP-05 continuam sem registro formal. Nenhuma revisão independente foi registrada.
 <!-- ESTADO:END -->
 
+## Checklist do loop de implementação
+
+Estado de cada item do Notion, atualizado a cada onda. Itens que dependem de pessoas, hardware Ubuntu ou software não instalado terminam como **bloqueado**, nunca como feito.
+
+| ID | Item | Status | Evidência / verificação | Pendência |
+| --- | --- | --- | --- | --- |
+| MVP-01 | Repositório e estrutura MCP | ✔ feito | `npm test`; CI | acesso da equipe ao repo: verificar com o time |
+| MVP-02 | Ambientes Ubuntu e Windows | parcial | `npm run environment`; validacao-sprint-1.md | Windows registrado; ambiente restaurável (VM) pendente |
+| MVP-03 | diagnostics nos harnesses | parcial | validacao-sprint-1.md | Claude Code Ubuntu em sessão pendente (máquina do Gustavo) |
+| MVP-04 | Divisão harness/executor | proposta | arquitetura-mvp.md | aprovação da equipe |
+| MVP-05 | Tarefa comum de aceitação | proposta implementada | cenario-aceitacao.md | adoção formal pela equipe |
+| MVP-06 | Ações mouse/teclado | ✔ Windows (2 telas) · ✔ Ubuntu | evidence/desktop-windows | — |
+| MVP-07 | Coordenadas/escala/monitores | ✔ Windows 100%+150% · ✔ Ubuntu | evidence/desktop-windows | hotplug não testado |
+| MVP-08 | Captura pós-ação < 1 s | ✔ | evidence/desktop-windows (42/42 < 1 s) | — |
+| MVP-09 | Trajetórias e métricas | ✔ | metricas.md | — |
+| MVP-10 | Parada e limites | ✔ (stopVerified nos 2 SOs) | evidence/desktop-windows | liberação de tecla presa durante arraste não exercitada |
+| MVP-11 | Fluxo completo Codex | legado | codex-*.md | não priorizado |
+| MVP-12 | Fluxo completo Antigravity | em curso | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
+| MVP-13 | Fluxo completo Claude Code | em curso | harness-desktop-autonomous.mjs | bateria desktop Windows; Ubuntu pendente |
+| MVP-14 | Incompatibilidades e falhas | em curso | harness-autonomous.md | consolidar após baterias |
+| MVP-15 | Matriz 10× harness×SO | em curso | metricas.md | Ubuntu × Claude/agy pendente (hardware) |
+| MVP-16 | Instalação e uso | a fazer | — | teste < 15 min por outra pessoa |
+| MVP-17 | Demonstração e entrega | a fazer | — | gravação e regulamento do hackathon |
+| PDF-03 | Testar 3 concorrentes no teste do Chrome | a fazer | — | — |
+| PDF-05 | Candidatos de VLM pequeno | a fazer | — | — |
+| PDF-18 | Árvore UI Automation Windows | a fazer | — | — |
+| PDF-19 | Set-of-marks numerado | a fazer | — | — |
+| PDF-20 | Interface de modelo trocável | a fazer | — | — |
+| PDF-21 | VLM pequeno local | bloqueado: sem Ollama/GPU CUDA (RX 7600) | — | — |
+| PDF-22 | ~50 screenshots rotulados | a fazer | — | — |
+| PDF-23 | Comparar modelo grande × pequeno | a fazer | — | — |
+| PDF-24 | Decidir executor padrão | a fazer | — | — |
+| PDF-25 | Formato da Tarefa | a fazer | — | — |
+| PDF-26 | Gravar trajetória como procedimento | a fazer | — | — |
+| PDF-27 | Compilar procedimento em script | a fazer | — | — |
+| PDF-28 | Reexecutar sem modelo | a fazer | — | — |
+| PDF-29 | Detectar desvio → fallback do modelo | a fazer | — | — |
+| PDF-30 | Atualizar procedimento após fallback | a fazer | — | — |
+| PDF-31 | Propor/confirmar critério de pronto | a fazer | — | — |
+| PDF-32 | 20 tarefas de teste com gabarito | a fazer | — | — |
+| PDF-33 | Comparador automático | a fazer | — | — |
+| PDF-34 | Escolha de método código/UIA/visão | a fazer | — | — |
+| PDF-35 | Multi-app: CSV → planilha | a fazer (sem Excel/LibreOffice instalado) | — | — |
+| PDF-36 | Rodar 20 tarefas, taxa de sucesso | a fazer | — | — |
+| PDF-37 | Analisar falhas | a fazer | — | — |
+| PDF-38 | Telas do app | a fazer | — | — |
+| PDF-39 | Framework do app | a fazer | — | — |
+| PDF-40 | Protótipo: digitar tarefa e ver o agente | a fazer | — | — |
+| PDF-41 | Tarefas salvas e reexecução | a fazer | — | — |
+| PDF-42 | Confirmação do critério de pronto | a fazer | — | — |
+| PDF-43 | Preview antes de alterar arquivos | a fazer | — | — |
+| PDF-44 | Instalador | a fazer | — | — |
+| PDF-45 | Teste com 3 usuários não técnicos | bloqueado: precisa de pessoas | — | — |
+| PDF-46 | Benchmark Power BI 6 níveis | a fazer (Power BI não instalado) | — | — |
+| PDF-47 | Verificar resultado de arrastar e soltar | a fazer | — | — |
+| PDF-48 | Rodar benchmark por nível | bloqueado: Power BI | — | — |
+| PDF-49 | Analisar falhas por nível | bloqueado: Power BI | — | — |
+
 ## Próximas ações
 
 1. **Integrar PRs abertos:** PR #6 (arraste entre telas Ubuntu) e o PR desta branch; revisão por outro integrante (nenhuma revisão independente registrada até hoje).
