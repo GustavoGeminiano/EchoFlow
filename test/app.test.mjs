@@ -1,0 +1,548 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
+import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion } from '../app/server.mjs';
+import { buildFreeformPrompt } from '../scripts/harness-run.mjs';
+import { computePngAhash, validateTask } from '../scripts/task.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function makeTinyPng(r = 40, g = 140, b = 220) {
+  const width = 4;
+  const height = 4;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // truecolor RGB
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) {
+      raw[row + 1 + x * 3] = (r + x * 10) & 255;
+      raw[row + 1 + x * 3 + 1] = (g + y * 10) & 255;
+      raw[row + 1 + x * 3 + 2] = b;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function rawHttp({ port, path, method = 'GET', headers = {}, body = null }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port, path, method, headers }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        resolvePromise({
+          statusCode: res.statusCode,
+          headers: res.headers,
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+      });
+    });
+    req.on('error', rejectPromise);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function waitUntil(fn, timeoutMs = 6000, intervalMs = 50) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const val = await fn();
+    if (val) return val;
+    await new Promise(r => setTimeout(r, intervalMs));
+  }
+  throw new Error('Timed out waiting for condition');
+}
+
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('helper checks: loopback Host validation, criterion proposal, step mutation classification, freeform prompt', () => {
+  assert.equal(isLoopbackHost('127.0.0.1:4320'), true);
+  assert.equal(isLoopbackHost('localhost:4320'), true);
+  assert.equal(isLoopbackHost('[::1]:4320'), true);
+  assert.equal(isLoopbackHost('evil.example.com:4320'), false);
+  assert.equal(isLoopbackHost('192.168.1.5:4320'), false);
+  assert.equal(isLoopbackHost(''), false);
+
+  const proposal = proposeGoalCriterion({ goal: 'Preencher EchoFlow OK e baixar CSV', mode: 'desktop', monitor: 1 });
+  assert.match(proposal.criterion, /Preencher EchoFlow OK e baixar CSV/);
+  assert.match(proposal.criterion, /monitor 1/);
+  assert.ok(proposal.checklist.length >= 2);
+
+  assert.equal(classifyStepMutation({ args: { action: 'type', text: 'abc' } }).altersContent, true);
+  assert.equal(classifyStepMutation({ args: { action: 'fill', text: 'abc' } }).altersContent, true);
+  assert.equal(classifyStepMutation({ args: { action: 'key', keys: ['Enter'] } }).altersContent, true);
+  assert.equal(classifyStepMutation({ args: { action: 'key', keys: ['Control', 'Delete'] } }).altersContent, true);
+  assert.equal(classifyStepMutation({ args: { action: 'click', x: 10, y: 20 } }).altersContent, false);
+  assert.equal(classifyStepMutation({ args: { action: 'open' } }).altersContent, false);
+
+  const prompt = buildFreeformPrompt({ harness: 'claude', mode: 'desktop', goal: 'Abrir relatório', criterion: 'Relatório aberto', monitor: 1 });
+  assert.match(prompt, /mcp__echoflow__desktop/);
+  assert.match(prompt, /Abrir relatório/);
+  assert.match(prompt, /Relatório aberto/);
+  assert.match(prompt, /monitor 1/);
+});
+
+test('server rejects missing/wrong token and non-loopback Host on HTTP and SSE', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-sec-'));
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+  });
+  try {
+    await app.start();
+    const auditDir = join(dir, 'attached-audit');
+    await mkdir(auditDir, { recursive: true });
+    const run = app.attachRun({ id: 'sec-run', mode: 'desktop', auditDir, goal: 'Teste segurança' });
+
+    // Missing token -> 401
+    assert.equal((await rawHttp({ port: app.port, path: '/' })).statusCode, 401);
+    assert.equal((await rawHttp({ port: app.port, path: '/styles.css' })).statusCode, 401);
+    assert.equal((await rawHttp({ port: app.port, path: '/api/health' })).statusCode, 401);
+    assert.equal((await rawHttp({ port: app.port, path: `/api/runs/${run.id}/events` })).statusCode, 401);
+
+    // Wrong token -> 401
+    assert.equal((await rawHttp({ port: app.port, path: '/api/health?token=wrong-token' })).statusCode, 401);
+    assert.equal((await rawHttp({ port: app.port, path: `/api/runs/${run.id}/events?token=wrong-token` })).statusCode, 401);
+
+    // Non-loopback Host -> 403 even with valid token
+    const badHost = await rawHttp({
+      port: app.port,
+      path: `/api/health?token=${app.token}`,
+      headers: { Host: 'attacker.invalid:4320' },
+    });
+    assert.equal(badHost.statusCode, 403);
+
+    const badHostSse = await rawHttp({
+      port: app.port,
+      path: `/api/runs/${run.id}/events?token=${app.token}`,
+      headers: { Host: '192.168.0.99:4320' },
+    });
+    assert.equal(badHostSse.statusCode, 403);
+
+    // Valid Host + valid token -> 200
+    const okRes = await rawHttp({
+      port: app.port,
+      path: `/api/health?token=${app.token}`,
+      headers: { Host: `127.0.0.1:${app.port}` },
+    });
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(JSON.parse(okRes.body).ok, true);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('SSE streams newly appended audit lines from a temp dir', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-sse-'));
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+  });
+
+  try {
+    await app.start();
+    const auditDir = join(dir, 'live-audit');
+    await mkdir(auditDir, { recursive: true });
+    await writeFile(join(auditDir, '001-open.png'), makeTinyPng(20, 80, 180));
+    await writeFile(join(auditDir, '002-click.png'), makeTinyPng(90, 190, 110));
+
+    const run = app.attachRun({ id: 'sse-test', mode: 'desktop', auditDir, goal: 'Stream SSE' });
+
+    const receivedSteps = [];
+    let buffer = '';
+    const sseReq = httpRequest({
+      hostname: '127.0.0.1',
+      port: app.port,
+      path: `/api/runs/${run.id}/events?token=${app.token}`,
+      method: 'GET',
+      headers: { Host: `127.0.0.1:${app.port}`, Accept: 'text/event-stream' },
+    });
+
+    const sseConnected = new Promise((resolveConn, rejectConn) => {
+      sseReq.on('response', res => {
+        assert.equal(res.statusCode, 200);
+        assert.match(String(res.headers['content-type']), /text\/event-stream/);
+        res.setEncoding('utf8');
+        res.on('data', chunk => {
+          buffer += chunk;
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+          for (const frame of frames) {
+            const eventLine = frame.split('\n').find(l => l.startsWith('event: '));
+            const dataLine = frame.split('\n').find(l => l.startsWith('data: '));
+            if (eventLine === 'event: step' && dataLine) {
+              receivedSteps.push(JSON.parse(dataLine.slice(6)));
+            }
+          }
+        });
+        resolveConn(res);
+      });
+      sseReq.on('error', rejectConn);
+    });
+    sseReq.end();
+
+    const sseRes = await sseConnected;
+
+    const logPath = join(auditDir, 'desktop.jsonl');
+    await appendFile(logPath, JSON.stringify({
+      timestamp: new Date().toISOString(),
+      step: 1,
+      action: 'open',
+      params: { action: 'open', monitor: 0 },
+      after: '001-open.png',
+      durationMs: 120,
+      ok: true,
+    }) + '\n');
+
+    await waitUntil(() => receivedSteps.length >= 1);
+    assert.equal(receivedSteps[0].action, 'open');
+    assert.match(receivedSteps[0].screenshotUrl, /001-open\.png$/);
+
+    await appendFile(logPath, JSON.stringify({
+      timestamp: new Date().toISOString(),
+      step: 2,
+      action: 'click',
+      params: { action: 'click', x: 100, y: 200 },
+      after: '002-click.png',
+      durationMs: 80,
+      ok: true,
+    }) + '\n');
+
+    await waitUntil(() => receivedSteps.length >= 2);
+    assert.equal(receivedSteps[1].action, 'click');
+
+    // Screenshot endpoint serves PNG with token and rejects without token
+    const shotNoTok = await rawHttp({ port: app.port, path: receivedSteps[0].screenshotUrl });
+    assert.equal(shotNoTok.statusCode, 401);
+    const shotOk = await rawHttp({ port: app.port, path: `${receivedSteps[0].screenshotUrl}?token=${app.token}` });
+    assert.equal(shotOk.statusCode, 200);
+    assert.equal(shotOk.headers['content-type'], 'image/png');
+
+    sseRes.destroy();
+    sseReq.destroy();
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('start spawns FAKE harness (ECHOFLOW_CLAUDE_BIN) and stop kills process tree + triggers desktop stop', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-fake-'));
+  const pidFile = join(dir, 'fake-harness.pid');
+  const fakeBin = join(dir, 'fake-claude.mjs');
+
+  await writeFile(fakeBin, `
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+if (process.argv.includes('--version')) {
+  console.log('fake-claude 0.0.1');
+  process.exit(0);
+}
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid), 'utf8');
+const auditDir = process.env.ECHOFLOW_AUDIT_DIR;
+if (auditDir) {
+  appendFileSync(join(auditDir, 'desktop.jsonl'), JSON.stringify({
+    timestamp: new Date().toISOString(),
+    step: 1,
+    action: 'open',
+    params: { action: 'open', monitor: 0 },
+    after: null,
+    durationMs: 25,
+    ok: true,
+  }) + '\\n');
+}
+console.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'fake-model' }));
+setInterval(() => {}, 1000);
+`, 'utf8');
+
+  let desktopStopCalls = 0;
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => {
+      desktopStopCalls++;
+      return { ok: true, called: true };
+    },
+    harnessEnv: { ECHOFLOW_CLAUDE_BIN: fakeBin },
+  });
+
+  try {
+    await app.start();
+
+    // Must reject start without confirmed criterion (PDF-42)
+    const unconfirmed = await rawHttp({
+      port: app.port,
+      path: `/api/runs?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'Testar fake harness', harness: 'claude', mode: 'desktop', monitor: 0, criterionConfirmed: false }),
+    });
+    assert.equal(unconfirmed.statusCode, 400);
+
+    // Start with confirmed criterion
+    const started = await rawHttp({
+      port: app.port,
+      path: `/api/runs?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        goal: 'Testar fake harness',
+        criterion: 'Fake harness iniciou e escreveu passo 1',
+        criterionConfirmed: true,
+        harness: 'claude',
+        mode: 'desktop',
+        monitor: 0,
+      }),
+    });
+    assert.equal(started.statusCode, 201);
+    const { run } = JSON.parse(started.body);
+    assert.equal(run.status, 'running');
+
+    // Wait for fake harness to write its PID file
+    const pid = await waitUntil(async () => {
+      const text = await readFile(pidFile, 'utf8').catch(() => '');
+      const n = Number.parseInt(text.trim(), 10);
+      return Number.isInteger(n) && n > 0 ? n : null;
+    });
+    assert.equal(isPidAlive(pid), true);
+
+    // Wait for step 1 to appear via GET /api/runs/:id
+    await waitUntil(async () => {
+      const r = await rawHttp({ port: app.port, path: `/api/runs/${run.id}?token=${app.token}` });
+      const data = JSON.parse(r.body);
+      return data.steps.length >= 1;
+    });
+
+    // Call STOP
+    const stopped = await rawHttp({
+      port: app.port,
+      path: `/api/runs/${run.id}/stop?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}` },
+    });
+    assert.equal(stopped.statusCode, 200);
+    const stopBody = JSON.parse(stopped.body);
+    assert.equal(stopBody.status, 'stopped');
+    assert.equal(stopBody.processKilled, true);
+    assert.equal(desktopStopCalls, 1);
+
+    // Verify fake harness process tree was killed
+    await waitUntil(() => !isPidAlive(pid), 5000);
+    assert.equal(isPidAlive(pid), false);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('saved tasks list, preview (altera conteúdo highlights), save-from-run, and confirmed replay gate', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-tasks-'));
+  const tasksDir = join(dir, 'tasks');
+  await mkdir(tasksDir, { recursive: true });
+
+  const pngBytes = makeTinyPng(10, 120, 200);
+  const hash = computePngAhash(pngBytes);
+
+  const sampleTask = {
+    version: '1.0',
+    name: 'preencher-e-enviar',
+    goal: 'Digitar texto e confirmar com Enter',
+    tool: 'desktop',
+    start: { platform: process.platform, notes: 'Sample task' },
+    steps: [
+      { args: { action: 'open', monitor: 0 }, expect: { hash, threshold: 16 } },
+      { args: { action: 'type', text: 'EchoFlow OK' }, expect: { hash, threshold: 16 } },
+      { args: { action: 'key', keys: ['Enter'] }, expect: { hash, threshold: 16 } },
+      { args: { action: 'key', keys: ['Delete'] }, expect: { hash, threshold: 16 } },
+      { args: { action: 'stop' }, expect: { ok: true } },
+    ],
+    done: {
+      criterion: 'Texto enviado com sucesso',
+      check: { type: 'desktop_hash', hash, threshold: 16 },
+      confirmed: true,
+    },
+    history: [{ timestamp: new Date().toISOString(), event: 'recorded', tool: 'desktop', stepsCount: 5 }],
+  };
+  validateTask(sampleTask);
+  await writeFile(join(tasksDir, 'preencher-e-enviar.json'), JSON.stringify(sampleTask, null, 2));
+  await mkdir(join(tasksDir, 'preencher-e-enviar.assets'), { recursive: true });
+  await writeFile(join(tasksDir, 'preencher-e-enviar.assets', 'step-001.png'), pngBytes);
+
+  let replayInvoked = 0;
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir,
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+    replayTask: async (task) => {
+      replayInvoked++;
+      return { ok: true, mode: 'replay', stepsExecuted: task.steps.length, fallbackUsed: false, task };
+    },
+  });
+
+  try {
+    await app.start();
+
+    // 1. List tasks
+    const listRes = await rawHttp({ port: app.port, path: `/api/tasks?token=${app.token}` });
+    assert.equal(listRes.statusCode, 200);
+    const { tasks } = JSON.parse(listRes.body);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].id, 'preencher-e-enviar');
+    assert.equal(tasks[0].mutatingStepsCount, 3);
+
+    // 2. Preview highlights type, Enter, Delete as "altera conteúdo"
+    const prevRes = await rawHttp({ port: app.port, path: `/api/tasks/preencher-e-enviar/preview?token=${app.token}` });
+    assert.equal(prevRes.statusCode, 200);
+    const preview = JSON.parse(prevRes.body);
+    assert.equal(preview.stepsCount, 5);
+    assert.equal(preview.mutatingStepsCount, 3);
+    assert.equal(preview.steps[0].altersContent, false);
+    assert.equal(preview.steps[1].altersContent, true);
+    assert.equal(preview.steps[1].alterLabel, 'altera conteúdo');
+    assert.equal(preview.steps[1].thumbnailUrl, '/api/tasks/preencher-e-enviar/thumbnails/step-001.png');
+    assert.equal(preview.steps[2].altersContent, true);
+    assert.equal(preview.steps[3].altersContent, true);
+    assert.equal(preview.steps[4].altersContent, false);
+
+    // Thumbnail serves PNG
+    const thumbRes = await rawHttp({ port: app.port, path: `${preview.steps[1].thumbnailUrl}?token=${app.token}` });
+    assert.equal(thumbRes.statusCode, 200);
+    assert.equal(thumbRes.headers['content-type'], 'image/png');
+
+    // 3. Replay without confirmed: true must be rejected (PDF-43)
+    const unconfReplay = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/preencher-e-enviar/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: false }),
+    });
+    assert.equal(unconfReplay.statusCode, 400);
+    assert.equal(replayInvoked, 0);
+
+    // 4. Replay with confirmed: true starts run and calls replayTask
+    const confReplay = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/preencher-e-enviar/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true }),
+    });
+    assert.equal(confReplay.statusCode, 202);
+    const replayRunId = JSON.parse(confReplay.body).run.id;
+    await waitUntil(() => app.getRun(replayRunId)?.status === 'completed');
+    assert.equal(replayInvoked, 1);
+
+    // 5. Save a finished run's audit dir into task.json using scripts/task.mjs recordTask
+    const auditDir = join(dir, 'finished-run-audit');
+    await mkdir(auditDir, { recursive: true });
+    await writeFile(join(auditDir, '001-open.png'), pngBytes);
+    await writeFile(join(auditDir, 'desktop.jsonl'), JSON.stringify({
+      timestamp: new Date().toISOString(),
+      step: 1,
+      platform: process.platform,
+      action: 'open',
+      params: { action: 'open', monitor: 0 },
+      after: '001-open.png',
+      durationMs: 50,
+      ok: true,
+    }) + '\n');
+    const attached = app.attachRun({
+      id: 'finished-run',
+      status: 'completed',
+      mode: 'desktop',
+      goal: 'Abrir tela e verificar',
+      criterion: 'Tela aberta corretamente',
+      auditDir,
+    });
+    const saveRes = await rawHttp({
+      port: app.port,
+      path: `/api/runs/${attached.id}/save?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'tarefa-gravada-app' }),
+    });
+    assert.equal(saveRes.statusCode, 201);
+    const saved = JSON.parse(saveRes.body);
+    assert.equal(saved.id, 'tarefa-gravada-app');
+    assert.equal(saved.task.done.criterion, 'Tela aberta corretamente');
+    validateTask(saved.task);
+
+    const savedPreviewRes = await rawHttp({ port: app.port, path: `/api/tasks/tarefa-gravada-app/preview?token=${app.token}` });
+    assert.equal(savedPreviewRes.statusCode, 200);
+    assert.equal(JSON.parse(savedPreviewRes.body).steps[0].thumbnailUrl, '/api/tasks/tarefa-gravada-app/thumbnails/step-000.png');
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('installer scripts pass syntax checks without executing', () => {
+  const ps1Path = resolve(REPO_ROOT, 'scripts/install.ps1');
+  const shPath = resolve(REPO_ROOT, 'scripts/install.sh');
+
+  if (process.platform === 'win32') {
+    const parseCmd = `$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('${ps1Path.replace(/'/g, "''")}',[ref]$null,[ref]$e);if($e.Count -gt 0){$e|Out-String|Write-Error;exit 1}`;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', parseCmd], { stdio: 'pipe', windowsHide: true });
+  } else {
+    execFileSync('bash', ['-n', shPath], { stdio: 'pipe' });
+  }
+});
