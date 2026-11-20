@@ -80,6 +80,22 @@ export class DesktopSession {
     const child = this.child;
     this.child = undefined;
     child?.kill('SIGKILL');
+    if (child && process.platform === 'win32') {
+      const winWorker = defaultDesktopWorker();
+      if (this.command === winWorker.command && this.args.length === winWorker.args.length && this.args.every((arg, i) => arg === winWorker.args[i])) {
+        try {
+          const release = spawn(this.command, [...this.args, '-ReleaseOnly'], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          release.on('error', () => {});
+          release.unref();
+        } catch {
+          // Best-effort cleanup; ignore spawn failures.
+        }
+      }
+    }
   }
 
   private async audit(
@@ -215,7 +231,7 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Ubuntu: list_monitors lists consented screens; select_monitor requires monitor (zero-based session ID). Optional monitor targets any action; toMonitor targets drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. Windows remains primary-monitor only. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
+    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID). Optional monitor targets any action; toMonitor targets drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {

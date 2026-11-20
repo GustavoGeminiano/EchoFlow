@@ -45,7 +45,7 @@ O teste identifica cada janela por posição/tamanho do portal e do Mutter. Se a
 - Ao encerrar, todos os pipelines e a sessão são fechados. ID não concedido, ponto inválido ou falha de captura encerra a sessão como nos demais erros do worker; um novo `open` requer consentimento novamente.
 - Mudança de resolução detectada na captura exige reabrir. Após alterar disposição/escala, conectar/desconectar telas ou mudar permissões, reabra a sessão; não há atualização automática da topologia.
 - A captura retornada é individual, sem montagem panorâmica. O agente pode alternar livremente entre as telas autorizadas.
-- O backend Windows permanece no monitor principal e rejeita explicitamente `monitor`, `toMonitor`, `list_monitors` e `select_monitor`. Não apresentar o teste Ubuntu como suporte Windows.
+- O backend Windows implementa o mesmo contrato (`list_monitors`, `select_monitor`, `monitor`, `toMonitor`); no Windows só a captura em duas telas foi validada fisicamente ([windows-desktop.md](windows-desktop.md)). Não apresentar o teste Ubuntu como suporte Windows.
 - Testes portáveis exercitam seleção, isolamento das capturas, escala por stream (incluindo 1,25), origem/destino do arraste, IDs/limites inválidos e limpeza usando portal/PipeWire simulados. Escala mista física exige teste específico.
 
 Fontes: [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html), [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html).

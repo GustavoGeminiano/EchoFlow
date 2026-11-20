@@ -15,12 +15,18 @@ export function gradeRepeatability(attempts) {
 }
 
 async function run() {
- if(process.platform!=='linux')throw Error('Native repeatability runner requires Ubuntu');
+ const args=process.argv.slice(2);
+ const hi=args.indexOf('--harness');
+ // --harness claude|agy: browser-fixture battery via harness-autonomous.mjs; default: Codex desktop Ubuntu (legacy).
+ const harness=hi>=0?args.splice(hi,2)[1]:null;
+ if(harness && !['claude','agy'].includes(harness))throw Error('--harness must be claude or agy');
+ if(!harness && process.platform!=='linux')throw Error('Native repeatability runner requires Ubuntu');
  const root=fileURLToPath(new URL('../',import.meta.url));
- const dir=resolve(process.argv[2]??`artifacts/desktop-repeatability-${Date.now()}`);
+ const dir=resolve(args[0]??`artifacts/${harness??'desktop'}-repeatability-${Date.now()}`);
  await mkdir(dirname(dir),{recursive:true});await mkdir(dir);
- const batch={timestamp:new Date().toISOString(),platform:process.platform,harness:'codex-exec',
-  backend:'xdg-desktop-portal',autonomousModel:true,attempts:[],cancelled:false};
+ const batch={timestamp:new Date().toISOString(),platform:process.platform,harness:harness??'codex-exec',
+  backend:harness?'playwright-browser':'xdg-desktop-portal',autonomousModel:true,attempts:[],cancelled:false};
+ const runner=harness?['scripts/harness-autonomous.mjs','--harness',harness]:['scripts/codex-desktop-autonomous.mjs'];
  let child;
  const abort=()=>{batch.cancelled=true;child?.kill('SIGTERM');};
  process.on('SIGINT',abort);process.on('SIGTERM',abort);
@@ -32,10 +38,10 @@ async function run() {
   await save();
   for(let index=1;index<=10 && !batch.cancelled;index++) {
    const attemptDir=resolve(dir,`attempt-${String(index).padStart(2,'0')}`);
-   console.log(`EchoFlow: rodada ${index}/10; autorize o diálogo Ubuntu e deixe os controles livres.`);
+   console.log(harness?`EchoFlow: rodada ${index}/10 (${harness}, navegador isolado).`:`EchoFlow: rodada ${index}/10; autorize o diálogo Ubuntu e deixe os controles livres.`);
    let exitCode=null,error;
    try {
-    child=spawn(process.execPath,[resolve(root,'scripts/codex-desktop-autonomous.mjs'),attemptDir],{cwd:root,stdio:'inherit'});
+    child=spawn(process.execPath,[resolve(root,runner[0]),...runner.slice(1),attemptDir],{cwd:root,stdio:'inherit'});
     [exitCode]=await once(child,'close');
    }catch(e){error=String(e);}finally{child=undefined;}
    let report;

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DesktopSession, desktopSchema } from '../dist/desktop.js';
+import { DesktopSession, desktopSchema, registerDesktop } from '../dist/desktop.js';
 import { gradeDesktopAcceptance } from '../scripts/desktop-acceptance.mjs';
 import { collectEvidenceMetrics } from '../scripts/metrics.mjs';
 const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
@@ -110,8 +110,14 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
 });
 test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
  const { rows, markdown } = await collectEvidenceMetrics();
- assert.equal(rows.length, 16);
- assert.equal(rows.filter(r => r.success).length, 15);
+ const legacy = rows.filter(r => !r.id.includes('-browser-win-'));
+ assert.equal(legacy.length, 16);
+ assert.equal(legacy.filter(r => r.success).length, 15);
+ // Published Claude Code / Antigravity batteries are complete 10-attempt samples.
+ for (const prefix of ['claude-browser-win-', 'agy-browser-win-']) {
+  const battery = rows.filter(r => r.id.startsWith(prefix));
+  if (battery.length) { assert.equal(battery.length, 10); assert.ok(battery.every(r => r.platform === 'win32' && r.inputTokens > 0)); }
+ }
  const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
  assert.equal(rows.find(r=>r.id==='codex-desktop-autonomous-ubuntu').mode, 'xdg-desktop-portal (autônomo)');
  assert.equal(rows.filter(r=>r.id.startsWith('desktop-repeat-')).length, 10);
@@ -158,4 +164,30 @@ test('storage failure revokes input session instead of leaving an unreported act
   const records=(await readFile(join(dir,'desktop.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(records[0].ok,false);assert.equal(records[0].stopReason,'disk full');
  } finally{s.stop();await rm(dir,{recursive:true,force:true});}
+});
+test('windows worker release-only mode exits 0 quickly on Windows', () => {
+ if (process.platform === 'win32') {
+  execFileSync(
+   'powershell.exe',
+   ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desktop/windows.ps1', '-ReleaseOnly'],
+   { stdio: 'ignore', timeout: 10000 },
+  );
+  execFileSync(
+   'powershell.exe',
+   ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desktop/windows.ps1'],
+   { stdio: 'ignore', timeout: 10000, env: { ...process.env, ECHOFLOW_RELEASE_ONLY: '1' } },
+  );
+ }
+});
+
+test('desktop tool description advertises multi-monitor support on both Ubuntu and Windows', () => {
+ let registered;
+ registerDesktop({
+  registerTool(name, config) {
+   registered = { name, config };
+  },
+ });
+ assert.equal(registered.name, 'desktop');
+ assert.doesNotMatch(registered.config.description, /Windows remains primary-monitor only/i);
+ assert.match(registered.config.description, /Both backends support list_monitors and select_monitor/i);
 });

@@ -1,0 +1,61 @@
+{
+  "timestamp": "2026-11-20T19:27:07.060Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "harness": "claude",
+  "harnessVersion": "2.1.329 (Claude Code)",
+  "model": "claude-sonnet-5-5",
+  "autonomousModel": true,
+  "desktopInput": false,
+  "mode": "playwright-browser",
+  "success": true,
+  "exitCode": 0,
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "turnCompleted": true,
+    "actualMcpCalls": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "downloadHashMatches": true,
+    "resetObserved": true,
+    "noForeignTools": true
+  },
+  "mcpCalls": 7,
+  "foreignTools": [],
+  "usage": {
+    "input_tokens": 16,
+    "cache_creation_input_tokens": 13310,
+    "cache_read_input_tokens": 86476,
+    "output_tokens": 983,
+    "output_tokens_details": {
+      "thinking_tokens": 45
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 13310,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 372,
+        "cache_read_input_tokens": 16200,
+        "cache_creation_input_tokens": 62,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 62
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "costUsd": 0.07189910000000001,
+  "steps": 6
+}

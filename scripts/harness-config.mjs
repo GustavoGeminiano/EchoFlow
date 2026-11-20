@@ -1,5 +1,13 @@
 import { fileURLToPath } from 'node:url';
 // Output configuration only; never modify a user configuration implicitly.
+// --desktop adds ECHOFLOW_DESKTOP=1 (real mouse/keyboard control); default is diagnostics only.
+const desktop = process.argv.includes('--desktop');
 const entry = { command: process.execPath,
-  args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))] };
+  args: [fileURLToPath(new URL('../dist/index.js', import.meta.url))],
+  ...(desktop ? { env: { ECHOFLOW_DESKTOP: '1' } } : {}) };
 console.log(JSON.stringify({ mcpServers: { echoflow: entry } }, null, 2));
+// Commands go to stderr so stdout stays valid JSON for piping.
+const env = desktop ? '-e ECHOFLOW_DESKTOP=1 ' : '';
+const target = `"${entry.command}" "${entry.args[0]}"`;
+console.error(`\nClaude Code: claude mcp add --scope local --transport stdio ${env}echoflow -- ${target}`);
+console.error(`Antigravity: agy mcp add ${env}echoflow ${target}`);

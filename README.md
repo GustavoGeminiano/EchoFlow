@@ -1,73 +1,92 @@
 # EchoFlow
 
-Servidor MCP local para o projeto EchoFlow. Estrutura inicial da sprint 1: TypeScript, stdio e ferramenta `diagnostics`. Controle de mouse, teclado e screenshots será implementado nas próximas entregas.
+Servidor MCP local (stdio, TypeScript) que dá a harnesses de IA — **Claude Code** e **Antigravity** — controle observável do computador: capturar a tela, agir com mouse e teclado e devolver uma captura nova após cada ação. Codex foi usado nas primeiras validações e é mantido apenas como legado.
 
-## Instalar e testar (Ubuntu e Windows)
+Planejamento, sprints, tarefas e estado atual: [docs/planejamento.md](docs/planejamento.md). Instruções para agentes: [AGENTS.md](AGENTS.md).
 
-Instale Node.js 20 ou superior e npm. Na raiz do projeto:
+## Estado atual
+
+<!-- STATUS:START -->
+| Capacidade | Ubuntu (Wayland) | Windows 11 |
+| --- | --- | --- |
+| `diagnostics` chamado pelo harness | Antigravity app ✔ · Claude Code: só health check | Claude Code ✔ · Antigravity CLI ✔ |
+| `desktop`: captura + mouse/teclado | ✔ 20/20 alvos em 1x e 1,25x; duas telas 20/20 cada | captura em 2 telas ✔ (DPI per-monitor-v2); entrada física pendente |
+| Modelo executa a fixture sozinho (navegador isolado) | Codex ✔ (legado) | Claude Code 10/10 · Antigravity 9/10 |
+| Modelo executa pelo desktop real | Codex 10/10 (legado); Claude Code/Antigravity pendentes | pendente |
+<!-- STATUS:END -->
+
+Nenhum resultado vale para combinação não testada. Detalhes e evidências: [métricas](docs/metricas.md).
+
+## Instalar e testar
+
+Node.js 20+ e npm. Na raiz:
 
 ```sh
 npm ci
-npm test
-npm start
+npm test          # build + testes de contrato (Ubuntu e Windows no CI)
+npm run diagnose  # handshake MCP pelo cliente SDK (não conta como teste de harness)
 ```
 
-`npm start` aguarda mensagens MCP em stdin; não é um chat de terminal. Para integrar a um cliente MCP, execute diretamente `node` com o caminho absoluto de `dist/index.js`, após `npm run build`. Use caminhos absolutos para funcionar independentemente da pasta do cliente.
+`npm start` aguarda mensagens MCP em stdin; não é um chat.
 
-Exemplo de parâmetros de processo (adaptar o formato à configuração do harness):
+## Conectar ao Claude Code ou Antigravity
 
-```json
-{
-  "command": "node",
-  "args": ["/caminho/absoluto/EchoFlow/dist/index.js"]
-}
+```sh
+npm run build
+npm run harness:config              # só diagnostics
+npm run harness:config -- --desktop # inclui ECHOFLOW_DESKTOP=1 (controle real)
 ```
 
-No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no PATH do harness, informe o caminho absoluto do executável. Não exige chave de API nesta etapa.
+O script imprime o JSON da entrada `echoflow` (stdout) e os comandos prontos (stderr) com os caminhos absolutos desta máquina:
+
+```sh
+claude mcp add --scope local --transport stdio [-e ECHOFLOW_DESKTOP=1] echoflow -- <node> <EchoFlow>/dist/index.js
+agy mcp add [-e ECHOFLOW_DESKTOP=1] echoflow <node> <EchoFlow>/dist/index.js
+```
+
+O `agy` grava em `~/.gemini/config/mcp_config.json`, o mesmo arquivo do app Antigravity. Peça ao modelo para chamar `diagnostics` para confirmar; health check não basta. Guia completo: [retomar em outra máquina](docs/retomar-em-outra-maquina.md).
+
+## Ferramentas MCP
+
+| Ferramenta | Ativação | O que faz |
+| --- | --- | --- |
+| `diagnostics` | sempre | Runtime, plataforma e capacidades; não controla nada |
+| `desktop` | `ECHOFLOW_DESKTOP=1` | `open`, `screenshot`, `move`, `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `drag`, `wait`, `list_monitors`, `select_monitor`, `stop`/`close`. Coordenadas em pixels da captura do monitor selecionado. Limites: 5 min / 100 chamadas por sessão, 55 s por chamada. `ECHOFLOW_AUDIT_DIR` grava trajetória `desktop.jsonl` + capturas |
+| `browser` | `ECHOFLOW_BROWSER=1` | Chromium isolado (Playwright) só para a fixture local; não é entrada do SO |
+
+Backends: Ubuntu Wayland via XDG Desktop Portal (RemoteDesktop + ScreenCast, com consentimento) — [guia](docs/ubuntu-desktop.md), [duas telas](docs/ubuntu-multimonitor.md); Windows via Win32 (`scripts/desktop/windows.ps1`) — [guia](docs/windows-desktop.md).
+
+## Comandos
+
+| Comando | Uso |
+| --- | --- |
+| `npm run environment` | Inventário do SO/Node (sem dados pessoais) |
+| `npm run fixture` | Fixture de aceitação em http://127.0.0.1:4317 ([cenário](docs/cenario-aceitacao.md)) |
+| `npm run test:browser` | Fluxo da fixture no Chromium |
+| `npm run acceptance:claude` / `acceptance:agy` | Modelo do Claude Code / Antigravity executa a fixture pela ferramenta `browser`, com avaliação independente ([detalhes](docs/harness-autonomous.md)) |
+| `npm run desktop:session` | Sessão interativa do `desktop` (JSON por linha) |
+| `npm run acceptance:desktop` | Suíte guiada de 20 alvos no desktop real (Ubuntu) |
+| `npm run metrics` | Regenera [docs/metricas.md](docs/metricas.md) a partir de `docs/evidence/` |
+| `acceptance:codex`, `acceptance:autonomous`, `acceptance:desktop:autonomous`, `acceptance:desktop:repeat` | Runners Codex (legado) |
 
 ## Estrutura
 
-- `src/server.ts`: construção do servidor e registro de ferramentas.
-- `src/index.ts`: inicialização do transporte stdio; logs somente em stderr.
-- `test/stdio.test.mjs`: cliente MCP inicia processo real, descobre ferramentas e verifica resposta.
-- `.github/workflows/ci.yml`: build e teste em Ubuntu/Windows.
+- `src/server.ts` registra as ferramentas; `src/index.ts` inicia o stdio (logs só em stderr).
+- `src/desktop.ts` sessão desktop: validação, serialização, limites, `stop`, auditoria; delega ao worker do SO em `scripts/desktop/` (`portal.py`, `windows.ps1`).
+- `src/browser.ts` ferramenta `browser` da fixture.
+- `scripts/` runners de aceitação, graders independentes, métricas; `fixtures/acceptance/` páginas e CSV da fixture.
+- `test/` contratos com workers simulados; `e2e/` navegador; `docs/evidence/` evidências publicáveis.
 
-O SDK oficial v1 foi fixado como base de compatibilidade do protocolo 2025-11-25; migração para v2 deve ser avaliada antes de exigir capacidades novas. Referência: https://github.com/modelcontextprotocol/typescript-sdk/tree/v1.x
+SDK MCP oficial v1 (protocolo 2025-11-25); avaliar a v2 antes de exigir capacidades novas.
 
-## Limites e próximas entregas
+## Documentação
 
-O diagnóstico reporta o runtime real, sem presumir acesso à sessão gráfica. A compatibilidade com Codex, Antigravity e Claude Code ainda exige validação em cada harness. Teste de protocolo não comprova controle desktop. Acesso dos quatro integrantes ao GitHub e revisão por outra pessoa permanecem pendentes.
+[Planejamento](docs/planejamento.md) · [Arquitetura](docs/arquitetura-mvp.md) · [Cenário de aceitação](docs/cenario-aceitacao.md) · [Validação sprint 1](docs/validacao-sprint-1.md) · [Retomar em outra máquina](docs/retomar-em-outra-maquina.md) · [Ubuntu desktop](docs/ubuntu-desktop.md) · [Ubuntu duas telas](docs/ubuntu-multimonitor.md) · [Windows desktop](docs/windows-desktop.md) · [Claude Code/Antigravity autônomos](docs/harness-autonomous.md) · [Métricas](docs/metricas.md) · [Revisão desktop](docs/revisao-desktop.md) · [Visão original](docs/visao-original.md) (histórica) · Codex (legado): [CP2](docs/codex-acceptance.md), [autônomo](docs/codex-autonomous.md), [desktop autônomo](docs/codex-desktop-autonomous.md)
 
-## Fluxo de contribuição
+## Contribuição
 
-Trabalhar em branches, registrar autoria e evidências na tarefa do Notion. Ao concluir uma sprint, revisar o diff, executar os testes, comitar todas as alterações pertinentes e fazer push; registrar commit/PR e resultados no Notion antes de concluir a sprint. Não incluir credenciais ou arquivos locais gerados.
+Trabalhar em branches e PRs, revisão por outra pessoa. Ao concluir uma sprint: revisar o diff, rodar os testes, comitar e fazer push; registrar commit/PR, autoria e resultados em `docs/planejamento.md`. Sem credenciais, capturas pessoais ou arquivos gerados no Git.
 
-Repositório: https://github.com/giuliagranado/EchoFlow
+A [visão original](docs/visao-original.md) (IA 100% local, stack Python) é referência histórica; ainda precisa ser conciliada com a decisão MVP-04.
 
-## Contexto anterior
-
-A [visão original](docs/visao-original.md) foi preservada como referência histórica. As propostas de IA 100% local e stack Python ainda precisam ser conciliadas com a decisão MVP-04 no Notion. TypeScript foi escolhido para esta camada MCP; isso não define a linguagem dos futuros backends desktop nem o modelo de inferência.
-
-Licença MIT: [LICENSE](LICENSE).
-
-## Diagnóstico e validação
-
-Execute `npm run diagnose` para testar o protocolo com o cliente SDK. Consulte [as evidências da sprint 1](docs/validacao-sprint-1.md) para distinguir conexões reais, health checks e verificações ainda pendentes.
-
-Para outra máquina, consulte [o guia de retomada](docs/retomar-em-outra-maquina.md). Use `npm run environment` para inventário e `npm run harness:config` para gerar os caminhos locais de configuração.
-
-## Cenário local de aceitação
-
-Execute `npm run fixture` e abra http://127.0.0.1:4317. Consulte [o cenário e seu reset](docs/cenario-aceitacao.md) e [a proposta de arquitetura](docs/arquitetura-mvp.md). A fixture prepara a validação; não implementa controle desktop.
-
-## Fluxo completo pelo Codex
-
-Consulte [CP2: execução e evidências](docs/codex-acceptance.md). `npm run acceptance:codex` executa a fixture pelo Codex app-server com ferramentas MCP de navegador e salva relatório/screenshots. O backend é opt-in e não controla o desktop do sistema.
-
-Para o modelo escolher as ações, use `npm run acceptance:autonomous`. Veja [a execução autônoma e suas evidências](docs/codex-autonomous.md); requer autenticação do Codex e não faz parte do CI.
-
-## Controle nativo do desktop (opt-in `ECHOFLOW_DESKTOP=1`)
-
-Consulte [o guia do controle desktop](docs/ubuntu-desktop.md) e [a tabela de métricas](docs/metricas.md) (`npm run metrics`). No Linux Wayland, `desktop` usa `RemoteDesktop` + `ScreenCast` do `xdg-desktop-portal` com consentimento do sistema e captura PipeWire; validação interativa: `npm run desktop:session`, suíte guiada com 20 alvos e relatório: `npm run acceptance:desktop`. No Windows, o worker [windows.ps1](scripts/desktop/windows.ps1) foi adicionado com validação sintática no CI e aguarda teste interativo em máquina Windows.
-
-Para validar o modelo escolhendo coordenadas pelas capturas do desktop Ubuntu, execute `npm run acceptance:desktop:autonomous`. Consulte [o runner e a avaliação independente](docs/codex-desktop-autonomous.md). Requer consentimento do portal e login Codex; não roda em CI.
+Repositório: https://github.com/giuliagranado/EchoFlow · Licença MIT: [LICENSE](LICENSE).

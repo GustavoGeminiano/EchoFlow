@@ -1,0 +1,101 @@
+{
+  "timestamp": "2026-11-20T19:32:02.586Z",
+  "platform": "win32",
+  "captureOnly": true,
+  "desktopInput": false,
+  "steps": [
+    {
+      "action": {
+        "action": "open"
+      },
+      "ok": true,
+      "durationMs": 731,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "action": {
+        "action": "list_monitors"
+      },
+      "ok": true,
+      "durationMs": 237,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "action": {
+        "action": "screenshot",
+        "monitor": 0
+      },
+      "ok": true,
+      "durationMs": 243,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "action": {
+        "action": "select_monitor",
+        "monitor": 1
+      },
+      "ok": true,
+      "durationMs": 290,
+      "monitor": 1,
+      "image": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "action": {
+        "action": "screenshot"
+      },
+      "ok": true,
+      "durationMs": 295,
+      "monitor": 1,
+      "image": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "action": {
+        "action": "stop"
+      },
+      "ok": true,
+      "durationMs": 12,
+      "monitor": null,
+      "image": null
+    }
+  ],
+  "monitors": [
+    {
+      "id": 0,
+      "left": 0,
+      "deviceName": "\\\\.\\DISPLAY1",
+      "top": 0,
+      "width": 1920,
+      "height": 1080,
+      "primary": true
+    },
+    {
+      "id": 1,
+      "left": 1920,
+      "deviceName": "\\\\.\\DISPLAY2",
+      "top": 102,
+      "width": 1920,
+      "height": 1080,
+      "primary": false
+    }
+  ],
+  "dpiAwareness": "per-monitor-v2",
+  "postStopRejected": true
+}

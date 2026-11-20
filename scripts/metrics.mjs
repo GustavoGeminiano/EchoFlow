@@ -56,9 +56,11 @@ export function summarizeReport(id, report, extra = {}) {
     steps,
     totalDurationMs,
     avgActionMs,
-    inputTokens: report.usage?.input_tokens ?? null,
+    // Claude reports cache reads/writes outside input_tokens; agy reports cache_read_tokens separately.
+    inputTokens: report.usage?.input_tokens == null ? null : report.usage.input_tokens
+      + (report.usage.cache_creation_input_tokens ?? 0) + (report.usage.cache_read_input_tokens ?? 0) + (report.usage.cache_read_tokens ?? 0),
     outputTokens: report.usage?.output_tokens ?? null,
-    costUsd: null,
+    costUsd: typeof report.costUsd === 'number' ? report.costUsd : null,
   };
 }
 
@@ -114,6 +116,16 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     const base = `docs/evidence/codex-desktop-repeatability-ubuntu/${attempt.directory}`;
     rows.push(summarizeReport(`desktop-repeat-${String(attempt.index).padStart(2, '0')}`,
       await readJson(`${base}/report.json`), { auditRecords: await readJsonl(`${base}/desktop.jsonl`) }));
+  }
+  // Claude Code / Antigravity browser batteries (scripts/desktop-repeatability.mjs --harness X); optional until published.
+  for (const [prefix, base] of [['claude-browser-win', 'docs/evidence/claude-browser-windows'], ['agy-browser-win', 'docs/evidence/agy-browser-windows']]) {
+    const battery = await readJson(`${base}/report.json`).catch(() => null);
+    for (const attempt of battery?.attempts ?? []) {
+      const dir = `${base}/${attempt.directory}`;
+      const report = await readJson(`${dir}/report.json`).catch(() => null);
+      if (report) rows.push(summarizeReport(`${prefix}-${String(attempt.index).padStart(2, '0')}`, report,
+        { auditRecords: await readJsonl(`${dir}/browser.jsonl`) }));
+    }
   }
   return { rows, markdown: buildMetricsMarkdown(rows) };
 }

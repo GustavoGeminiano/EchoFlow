@@ -18,6 +18,10 @@ As regressões usam gravação bloqueada por uma barreira explícita, interrupç
 - Múltiplos monitores físicos não foram exercitados; o backend Ubuntu seleciona um monitor por sessão e o Windows usa o principal.
 - Consumo de tokens e tempo de inferência são diferentes da latência das chamadas MCP. A bateria de repetibilidade registra todas as tentativas e mantém os dados separados da rodada inicial.
 
+## Situação dos pontos Windows (20/11/2026)
+
+Implementados na branch `docs/claude-agy-windows`, ainda sem validação física de entrada: liberação de modificadores/botões por `windows.ps1 -ReleaseOnly` após qualquer `stop`; verificação de retorno de `SetCursorPos`/`SendInput`; múltiplos monitores com DPI per-monitor-v2 (captura em duas telas validada). Detalhes em [windows-desktop.md](windows-desktop.md).
+
 ## Repetibilidade Ubuntu
 
 `npm run acceptance:desktop:repeat` planeja 10 processos independentes do runner autônomo. Cada rodada usa diretório novo, novo turno de modelo e nova permissão portal. Meta: pelo menos 9 sucessos em 10. Falhas não são descartadas nem substituídas. Duas falhas tornam a meta impossível e encerram a bateria com resultado não aprovado; interrupção mantém a amostra parcial sem afirmar repetibilidade.

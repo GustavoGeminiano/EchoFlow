@@ -68,7 +68,7 @@ O script sobe a fixture `/desktop`, solicita o consentimento no diálogo do Ubun
 ## Métricas e backend Windows
 
 - **Métricas consolidadas (`MVP-09`):** execute `npm run metrics` para gerar a tabela e o resumo JSON das execuções versionadas em [docs/metricas.md](metricas.md).
-- **Backend Windows (`scripts/desktop/windows.ps1`):** implementado o worker PowerShell/Win32 (`SetProcessDPIAware`, `CopyFromScreen`, `SetCursorPos`, `mouse_event`, `keybd_event`, `SendInput`) selecionado automaticamente no `win32` quando `ECHOFLOW_DESKTOP=1`. No CI do Windows, o script tem a sintaxe validada pelo parser do PowerShell; a execução interativa real em uma máquina Windows continua pendente.
+- **Backend Windows (`scripts/desktop/windows.ps1`):** worker PowerShell/Win32 selecionado automaticamente no `win32` com `ECHOFLOW_DESKTOP=1`; DPI per-monitor-v2, múltiplos monitores, `SendInput` com verificação de erro e liberação de entradas no `stop`. Captura física em duas telas validada; entradas físicas pendentes. Ver [windows-desktop.md](windows-desktop.md).
 
 Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html), [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 

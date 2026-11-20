@@ -26,8 +26,29 @@ npm run metrics
 | desktop-repeat-08 | 2026-11-18 12:51:50 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 8.18 | 266 | 219743 / 382 | n/a |
 | desktop-repeat-09 | 2026-11-18 12:52:36 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 8 | 5.44 | 259 | 197939 / 368 | n/a |
 | desktop-repeat-10 | 2026-11-18 12:53:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.10 | 244 | 219828 / 400 | n/a |
+| claude-browser-win-01 | 2026-11-20 19:26:37 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.68 | 113 | 99714 / 996 | 0.0720 |
+| claude-browser-win-02 | 2026-11-20 19:26:52 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.70 | 116 | 107966 / 983 | 0.0647 |
+| claude-browser-win-03 | 2026-11-20 19:27:07 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.64 | 107 | 99802 / 983 | 0.0719 |
+| claude-browser-win-04 | 2026-11-20 19:27:21 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.70 | 118 | 108007 / 1058 | 0.0653 |
+| claude-browser-win-05 | 2026-11-20 19:27:36 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.64 | 107 | 99882 / 1026 | 0.0643 |
+| claude-browser-win-06 | 2026-11-20 19:27:51 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.66 | 110 | 99842 / 996 | 0.0640 |
+| claude-browser-win-07 | 2026-11-20 19:28:09 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.74 | 123 | 108092 / 968 | 0.0645 |
+| claude-browser-win-08 | 2026-11-20 19:28:23 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.69 | 115 | 99770 / 979 | 0.0636 |
+| claude-browser-win-09 | 2026-11-20 19:28:37 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.67 | 112 | 99840 / 1016 | 0.0642 |
+| claude-browser-win-10 | 2026-11-20 19:28:51 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.68 | 113 | 99840 / 1015 | 0.0641 |
+| agy-browser-win-01 | 2026-11-20 19:31:34 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.63 | 90 | 156582 / 3152 | n/a |
+| agy-browser-win-02 | 2026-11-20 19:32:46 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.66 | 94 | 164770 / 5261 | n/a |
+| agy-browser-win-03 | 2026-11-20 19:34:20 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.71 | 102 | 166882 / 5311 | n/a |
+| agy-browser-win-04 | 2026-11-20 19:36:02 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.76 | 109 | 170514 / 5701 | n/a |
+| agy-browser-win-05 | 2026-11-20 19:37:37 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.66 | 94 | 164825 / 4914 | n/a |
+| agy-browser-win-06 | 2026-11-20 19:39:07 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.66 | 95 | 171236 / 6108 | n/a |
+| agy-browser-win-07 | 2026-11-20 19:40:58 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.67 | 95 | 164672 / 4873 | n/a |
+| agy-browser-win-08 | 2026-11-20 19:42:50 | agy | playwright-browser (autônomo) | win32 | Não | 7 | 0.67 | 95 | 205819 / 5937 | n/a |
+| agy-browser-win-09 | 2026-11-20 19:44:40 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.67 | 96 | 166991 / 5200 | n/a |
+| agy-browser-win-10 | 2026-11-20 19:46:32 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.78 | 112 | 166882 / 5231 | n/a |
 
 Notas:
+- Linhas `claude-browser-win-*` e `agy-browser-win-*`: baterias autônomas de **navegador isolado** (`desktopInput=false`) no Windows 11, 20/11/2026 — Claude Code 2.1.329 + `claude-sonnet-5-5`: **10/10**, custo total 0,659 USD; Antigravity CLI 1.5.13 + `gemini-3.8-flash-low`: **9/10** (meta ≥9 atingida; custo não exposto pelo CLI). Não contam para a matriz desktop MVP-15. `Tokens (in)` inclui leitura/escrita de cache. Detalhes: [harness-autonomous.md](harness-autonomous.md).
 - `Tempo (s)` nas execuções `desktop-acceptance` inclui o tempo de aprovação humana do diálogo `open` (`6.04 s` em `1x` e `4.64 s` em `1.25x`); `Latência média (ms)` mede exclusivamente as 40 ações pós-`open`.
 - `Custo (USD)` aparece como `n/a`: execuções via Codex usaram a conta configurada do harness (sem estimativa monetária exposta no trace) e as execuções `desktop-acceptance` não invocaram API de modelo.
 
