@@ -1,6 +1,6 @@
 # Retomar e validar a sprint 1
 
-Ler [o planejamento e estado atual](planejamento.md) antes de começar (o Notion está sendo descontinuado; o repositório passa a ser a memória compartilhada). Conferir branch e alterações locais antes de atualizar código. A cada avanço, atualizar `docs/planejamento.md` no mesmo PR com autoria, evidências, bloqueios e próximo passo.
+Ler [o planejamento e estado atual](planejamento.md) antes de começar (o Notion está em transição e fica só para leitura; o repositório passa a ser a memória compartilhada). Conferir branch e alterações locais antes de atualizar código. A cada avanço, atualizar `docs/planejamento.md` no mesmo PR com autoria, evidências, bloqueios e próximo passo.
 
 ## Preparação Ubuntu e Windows
 
@@ -20,7 +20,7 @@ Os comandos não exigem Python ou utilitários Linux. Inventário usa APIs Node 
 
 Compilar antes de conectar (`npm run build`). `npm run harness:config` imprime em stdout o JSON da entrada `echoflow` com caminhos absolutos desta máquina e, em stderr, os comandos prontos de Claude Code e Antigravity. Com `npm run harness:config -- --desktop`, a entrada inclui `ECHOFLOW_DESKTOP=1` (controle real de mouse/teclado; só habilite quando for testar). Não copiar os caminhos de outra pessoa. Após mover o projeto ou trocar o Node, gerar novamente.
 
-- **Claude Code:** `claude mcp add --scope local --transport stdio [-e ECHOFLOW_DESKTOP=1] echoflow -- <node> <dist/index.js>`. Conferir com `claude mcp list` e, numa conversa, pedir a chamada de `diagnostics`. Health check (`Connected`) não comprova chamada da ferramenta. Para uma execução isolada sem alterar a configuração: `claude -p "..." --mcp-config <arquivo.json> --strict-mcp-config`.
+- **Claude Code:** `claude mcp add --scope local --transport stdio echoflow [-e ECHOFLOW_DESKTOP=1] -- <node> <dist/index.js>` (o `-e` vem depois do nome; antes ele consome o nome como variável). Conferir com `claude mcp list` e, numa conversa, pedir a chamada de `diagnostics`. Health check (`Connected`) não comprova chamada da ferramenta. Para uma execução isolada sem alterar a configuração: `claude -p "..." --mcp-config <arquivo.json> --strict-mcp-config`.
 - **Antigravity (app e CLI `agy`):** `agy mcp add [-e ECHOFLOW_DESKTOP=1] echoflow <node> <dist/index.js>` (flags antes do nome). A entrada vai para `~/.gemini/config/mcp_config.json`, o mesmo arquivo lido pelo app desktop; conferir com `agy mcp list` e remover com `agy mcp remove echoflow`. O `agy` não aceita MCP por sessão (`--settings` rejeita `mcpServers`), então qualquer runner precisa salvar e restaurar esse arquivo. Configuração gravada não comprova conexão: pedir a chamada de `diagnostics`.
 - **Codex (legado, não usado pela equipe):** `codex mcp add echoflow -- <node> <dist/index.js>`; as evidências antigas continuam em `docs/codex-*.md`.
 

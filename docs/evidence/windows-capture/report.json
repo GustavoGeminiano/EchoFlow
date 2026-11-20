@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-20T19:32:02.586Z",
+  "timestamp": "2026-11-20T19:52:55.331Z",
   "platform": "win32",
   "captureOnly": true,
   "desktopInput": false,
@@ -9,11 +9,12 @@
         "action": "open"
       },
       "ok": true,
-      "durationMs": 731,
+      "durationMs": 1179,
       "monitor": 0,
       "image": {
         "width": 1920,
-        "height": 1080
+        "height": 1080,
+        "sha256": "3da8fe795daebbed"
       }
     },
     {
@@ -21,11 +22,12 @@
         "action": "list_monitors"
       },
       "ok": true,
-      "durationMs": 237,
+      "durationMs": 247,
       "monitor": 0,
       "image": {
         "width": 1920,
-        "height": 1080
+        "height": 1080,
+        "sha256": "c093d15f8ccefd6c"
       }
     },
     {
@@ -34,11 +36,12 @@
         "monitor": 0
       },
       "ok": true,
-      "durationMs": 243,
+      "durationMs": 227,
       "monitor": 0,
       "image": {
         "width": 1920,
-        "height": 1080
+        "height": 1080,
+        "sha256": "3da8fe795daebbed"
       }
     },
     {
@@ -47,11 +50,12 @@
         "monitor": 1
       },
       "ok": true,
-      "durationMs": 290,
+      "durationMs": 324,
       "monitor": 1,
       "image": {
         "width": 1920,
-        "height": 1080
+        "height": 1080,
+        "sha256": "c44e05c6253f8a67"
       }
     },
     {
@@ -59,11 +63,12 @@
         "action": "screenshot"
       },
       "ok": true,
-      "durationMs": 295,
+      "durationMs": 319,
       "monitor": 1,
       "image": {
         "width": 1920,
-        "height": 1080
+        "height": 1080,
+        "sha256": "5c33620ad724487c"
       }
     },
     {
@@ -71,7 +76,7 @@
         "action": "stop"
       },
       "ok": true,
-      "durationMs": 12,
+      "durationMs": 13,
       "monitor": null,
       "image": null
     }

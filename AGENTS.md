@@ -3,7 +3,7 @@
 EchoFlow é um servidor MCP local (stdio, TypeScript) que dá a harnesses de IA controle observável do computador: `diagnostics`, `desktop` (opt-in `ECHOFLOW_DESKTOP=1`) e `browser` (fixture isolada). Harnesses alvo: **Claude Code e Antigravity**. Codex é legado: manter o código funcionando, não priorizar.
 
 ## Antes de agir
-- Ler [docs/planejamento.md](docs/planejamento.md) (sprints, tarefas, estado atual). O Notion está sendo descontinuado; o repositório é a memória compartilhada.
+- Ler [docs/planejamento.md](docs/planejamento.md) (sprints, tarefas, estado atual). O Notion está em transição (provável descontinuação); a memória compartilhada passa a ser o repositório. Se o Notion ainda for usado pela equipe, ele é só leitura/espelho.
 - Conferir o estado real: `git status`, branch, PRs abertos. A memória registrada pode estar desatualizada.
 - `npm ci && npm test` deve passar em Ubuntu e Windows.
 

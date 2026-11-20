@@ -15,7 +15,7 @@ O MCP `desktop` (com `ECHOFLOW_DESKTOP=1`) usa no Windows o worker PowerShell/Wi
 | --- | --- | --- |
 | Sintaxe PowerShell | CI Windows (parser) | `test/desktop.test.mjs` |
 | `-ReleaseOnly` sai com código 0 | teste automatizado | `test/desktop.test.mjs` |
-| Captura física em duas telas, sem injetar entrada | ✔ 20/11/2026, Windows 11 Pro 10.0.26300: `per-monitor-v2`, DISPLAY1 1920x1080 em (0,0) principal, DISPLAY2 1920x1080 em (1920,102); capturas com o tamanho físico de cada tela (237–295 ms); ação após `stop` rejeitada | [windows-capture/report.json](evidence/windows-capture/report.json) |
+| Captura física em duas telas, sem injetar entrada | ✔ 20/11/2026, Windows 11 Pro 10.0.26300: `per-monitor-v2`, DISPLAY1 1920x1080 em (0,0) principal, DISPLAY2 1920x1080 em (1920,102); capturas com o tamanho físico de cada tela e conteúdo distinto (hash SHA-256 do monitor 1 ≠ monitor 0), 227–324 ms após o `open`; ação após `stop` rejeitada | [windows-capture/report.json](evidence/windows-capture/report.json) |
 | `move`, `click`, `type`, `key`, `scroll`, `drag` físicos | **pendente** | — |
 | 20 alvos por tela / escala mista (DISPLAY2 aparece como 1280x720 para processo sem DPI awareness, indicando ~150%) | **pendente** | — |
 | Liberação de tecla/botão presos após `stop` durante arraste | **pendente** (implementado, não exercitado fisicamente) | — |

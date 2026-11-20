@@ -9,5 +9,6 @@ console.log(JSON.stringify({ mcpServers: { echoflow: entry } }, null, 2));
 // Commands go to stderr so stdout stays valid JSON for piping.
 const env = desktop ? '-e ECHOFLOW_DESKTOP=1 ' : '';
 const target = `"${entry.command}" "${entry.args[0]}"`;
-console.error(`\nClaude Code: claude mcp add --scope local --transport stdio ${env}echoflow -- ${target}`);
+// claude's -e is variadic: it must come after the server name or it swallows it.
+console.error(`\nClaude Code: claude mcp add --scope local --transport stdio echoflow ${env}-- ${target}`);
 console.error(`Antigravity: agy mcp add ${env}echoflow ${target}`);

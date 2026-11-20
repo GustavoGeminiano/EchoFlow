@@ -62,6 +62,8 @@ test(
         const size1 = decodePngSize(shot1.image);
         assert.equal(size1.width, shot1.monitors[1].width);
         assert.equal(size1.height, shot1.monitors[1].height);
+        // Same-size screens: only pixel content proves monitor 1 was captured, not monitor 0 again.
+        assert.notEqual(shot1.image, shot0.image, 'monitor 1 capture is identical to monitor 0');
       }
 
       const stopped = await session.execute({ action: 'stop' });

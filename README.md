@@ -40,7 +40,7 @@ npm run harness:config -- --desktop # inclui ECHOFLOW_DESKTOP=1 (controle real)
 O script imprime o JSON da entrada `echoflow` (stdout) e os comandos prontos (stderr) com os caminhos absolutos desta máquina:
 
 ```sh
-claude mcp add --scope local --transport stdio [-e ECHOFLOW_DESKTOP=1] echoflow -- <node> <EchoFlow>/dist/index.js
+claude mcp add --scope local --transport stdio echoflow [-e ECHOFLOW_DESKTOP=1] -- <node> <EchoFlow>/dist/index.js
 agy mcp add [-e ECHOFLOW_DESKTOP=1] echoflow <node> <EchoFlow>/dist/index.js
 ```
 

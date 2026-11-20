@@ -1,6 +1,6 @@
 # Planejamento e estado do EchoFlow
 
-Memória compartilhada do projeto, substituindo o Notion (em descontinuação). Atualizar no mesmo PR de cada avanço; ver [AGENTS.md](../AGENTS.md). Harnesses alvo: **Claude Code e Antigravity**; Codex é legado.
+Memória compartilhada do projeto. O Notion está em transição (provável descontinuação) e fica como fonte de leitura; este arquivo passa a ser a referência. Atualizar no mesmo PR de cada avanço; ver [AGENTS.md](../AGENTS.md). Harnesses alvo: **Claude Code e Antigravity**; Codex é legado.
 
 ## Estado atual (20/11/2026)
 
@@ -10,8 +10,8 @@ Memória compartilhada do projeto, substituindo o Notion (em descontinuação). 
 | `diagnostics` por harness (MVP-03) | Antigravity app ✔; Claude Code só health check | Claude Code 2.1.329 ✔; Antigravity CLI 1.5.9 ✔ |
 | Ações desktop (MVP-06) | 12/12 ações ✔ (guiado) | worker com `SendInput` + verificação de erro; **sem teste físico de entrada** |
 | Coordenadas/escala/monitores (MVP-07) | 20/20 em 1x e 1,25x; duas telas 20/20 cada | DPI per-monitor-v2 + multimonitor; captura em 2 telas ✔; cliques pendentes |
-| Captura pós-ação < 1 s (MVP-08) | 40/40 < 1 s (média 253–261 ms) | captura 237–295 ms (só captura) |
-| Trajetória/métricas (MVP-09) | ✔ | ✔ (`desktop.jsonl`, `metricas.md` com custo Claude) |
+| Captura pós-ação < 1 s (MVP-08) | 40/40 < 1 s (média 253–261 ms) | captura 227–324 ms (só captura) |
+| Trajetória/métricas (MVP-09) | ✔ | código comum ao Ubuntu; nenhum `desktop.jsonl` gerado ainda pelo worker Windows real; `metricas.md` já inclui custo do Claude |
 | Parada e limites (MVP-10) | ✔ portal revoga sessão | `stop` + liberação de teclas/botões implementados; teste físico pendente |
 | Fluxo autônomo — navegador | Codex ✔ (legado) | Claude Code 10/10 ✔; Antigravity 9/10 ✔ |
 | Fluxo autônomo — desktop real (MVP-11/12/13) | Codex 10/10 (legado); Claude Code/Antigravity pendentes | pendente |
@@ -41,7 +41,7 @@ MVP-15 conta só o desktop real. Das combinações alvo (Claude Code e Antigravi
 
 ## Cópia do Notion (somente leitura, extraída em 20/11/2026)
 
-Registro fiel do quadro no momento da migração. Status e "estado atual" abaixo refletem o Notion, não este arquivo; onde divergirem, vale a seção "Estado atual" acima.
+Registro fiel do quadro no momento da migração. Lacunas conhecidas: corpos de MVP-12/13/14/16/17 contêm só o modelo padrão (critério + checklist), sem informação adicional; a fonte "Trello do projeto Macro que Pensa" foi lida só em parte (~3 de 21 mil caracteres); históricos longos de MVP-07/11 resumidos pelo bloco mais recente. Consultar o Notion enquanto existir para esses trechos. Status e "estado atual" abaixo refletem o Notion, não este arquivo; onde divergirem, vale a seção "Estado atual" acima.
 
 Extraído em 2026-11-20 a partir do Notion (página raiz "🧑‍💻 EchoFlow" e quatro bases). Nada foi criado, editado, comentado ou movido no Notion. Sem e-mails, tokens ou credenciais.
 
