@@ -26,6 +26,18 @@ npm run metrics
 | desktop-repeat-08 | 2026-11-18 12:51:50 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 8.18 | 266 | 219743 / 382 | n/a |
 | desktop-repeat-09 | 2026-11-18 12:52:36 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 8 | 5.44 | 259 | 197939 / 368 | n/a |
 | desktop-repeat-10 | 2026-11-18 12:53:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.10 | 244 | 219828 / 400 | n/a |
+| desktop-windows-monitor0-100 | 2026-11-20 20:49:59 | desktop-acceptance | win32-user32 | win32 (1x (1920x1080)) | Sim | 44 | 13.23 | 299 | - | n/a |
+| desktop-windows-monitor1-150 | 2026-11-20 20:49:39 | desktop-acceptance | win32-user32 | win32 (1.5x (1920x1080)) | Sim | 44 | 13.35 | 300 | - | n/a |
+| claude-desktop-win-01 | 2026-11-20 22:35:38 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 300 | 180278 / 1285 | 0.1549 |
+| claude-desktop-win-02 | 2026-11-20 22:35:56 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.84 | 304 | 178962 / 1329 | 0.1545 |
+| claude-desktop-win-03 | 2026-11-20 22:36:13 | claude | win32-user32 (autônomo) | win32 | Sim | 7 | 1.57 | 311 | 166789 / 1298 | 0.1412 |
+| claude-desktop-win-04 | 2026-11-20 22:36:32 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.82 | 302 | 205283 / 1300 | 0.1572 |
+| claude-desktop-win-05 | 2026-11-20 22:36:51 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 299 | 179720 / 1355 | 0.1277 |
+| claude-desktop-win-06 | 2026-11-20 22:37:09 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.80 | 298 | 179652 / 1288 | 0.1269 |
+| claude-desktop-win-07 | 2026-11-20 22:37:26 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.83 | 303 | 205618 / 1408 | 0.1310 |
+| claude-desktop-win-08 | 2026-11-20 22:37:45 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 299 | 205824 / 1535 | 0.1324 |
+| claude-desktop-win-09 | 2026-11-20 22:38:06 | claude | win32-user32 (autônomo) | win32 | Sim | 7 | 1.51 | 300 | 167178 / 1239 | 0.1131 |
+| claude-desktop-win-10 | 2026-11-20 22:38:24 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 300 | 179767 / 1343 | 0.1275 |
 | claude-browser-win-01 | 2026-11-20 19:26:37 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.68 | 113 | 99714 / 996 | 0.0720 |
 | claude-browser-win-02 | 2026-11-20 19:26:52 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.70 | 116 | 107966 / 983 | 0.0647 |
 | claude-browser-win-03 | 2026-11-20 19:27:07 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.64 | 107 | 99802 / 983 | 0.0719 |
@@ -48,6 +60,7 @@ npm run metrics
 | agy-browser-win-10 | 2026-11-20 19:46:32 | agy | playwright-browser (autônomo) | win32 | Sim | 7 | 0.78 | 112 | 166882 / 5231 | n/a |
 
 Notas:
+- `desktop-windows-*`: suíte guiada de 20 alvos no **desktop real do Windows 11** (20/11/2026), uma por monitor: DISPLAY1 100% e DISPLAY2 150% (escala mista), 20/20 alvos e 42/42 ações < 1 s em cada. `claude-desktop-win-*`: Claude Code 2.1.329 + `claude-sonnet-5-5` controlando o desktop real do Windows pela ferramenta `desktop`: **10/10**, US$ 1,37 no total. Ver [windows-desktop.md](windows-desktop.md).
 - Linhas `claude-browser-win-*` e `agy-browser-win-*`: baterias autônomas de **navegador isolado** (`desktopInput=false`) no Windows 11, 20/11/2026 — Claude Code 2.1.329 + `claude-sonnet-5-5`: **10/10**, custo total 0,659 USD; Antigravity CLI 1.5.13 + `gemini-3.8-flash-low`: **9/10** (meta ≥9 atingida; custo não exposto pelo CLI). Não contam para a matriz desktop MVP-15. `Tokens (in)` inclui leitura/escrita de cache. Detalhes: [harness-autonomous.md](harness-autonomous.md).
 - `Tempo (s)` nas execuções `desktop-acceptance` inclui o tempo de aprovação humana do diálogo `open` (`6.04 s` em `1x` e `4.64 s` em `1.25x`); `Latência média (ms)` mede exclusivamente as 40 ações pós-`open`.
 - `Custo (USD)` aparece como `n/a`: execuções via Codex usaram a conta configurada do harness (sem estimativa monetária exposta no trace) e as execuções `desktop-acceptance` não invocaram API de modelo.

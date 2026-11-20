@@ -1,0 +1,88 @@
+{
+  "timestamp": "2026-11-20T20:49:59.117Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "success": true,
+  "monitor": {
+    "id": 0,
+    "left": 0,
+    "deviceName": "\\\\.\\DISPLAY1",
+    "top": 0,
+    "width": 1920,
+    "height": 1080,
+    "primary": true
+  },
+  "display": {
+    "width": 1920,
+    "height": 1080,
+    "logicalWidth": 1920,
+    "logicalHeight": 1080,
+    "portalScaleX": 1,
+    "portalScaleY": 1,
+    "pxPerCssX": 1,
+    "pxPerCssY": 1,
+    "devicePixelRatio": 1
+  },
+  "openState": {
+    "grantedDevices": 3,
+    "inputGranted": true,
+    "backend": "win32-user32",
+    "coordinateSpace": "screenshot-pixels"
+  },
+  "domState": {
+    "confirmedValue": "EchoFlow OK",
+    "confirmedSuccess": "true",
+    "resetValue": "",
+    "resetSuccess": "false",
+    "hits": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "events": {
+      "dblclick": true,
+      "contextmenu": true,
+      "drag": true,
+      "scroll": true
+    }
+  },
+  "postStopError": true,
+  "criteria": {
+    "inputGranted": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "allBasicActions": true,
+    "twentyTargetsHit": true,
+    "freshCaptures": true,
+    "stopVerified": true
+  },
+  "latency": {
+    "count": 42,
+    "openDurationMs": 671,
+    "minMs": 222,
+    "avgMs": 299,
+    "p95Ms": 377,
+    "maxMs": 830,
+    "underOneSecondCount": 42
+  },
+  "targetsHit": 20,
+  "totalSteps": 44
+}

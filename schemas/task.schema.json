@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://echoflow.local/schemas/task.schema.json",
+  "title": "EchoFlow Task",
+  "description": "Executable procedure recorded from an EchoFlow MCP execution trajectory (CP4 / PDF-25).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "name",
+    "goal",
+    "tool",
+    "start",
+    "steps",
+    "done",
+    "history"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Task schema version (e.g. '1.0')."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short identifier for the task."
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Natural-language goal of the task."
+    },
+    "tool": {
+      "type": "string",
+      "enum": [
+        "browser",
+        "desktop"
+      ],
+      "description": "Target EchoFlow MCP tool used by the steps."
+    },
+    "start": {
+      "type": "object",
+      "description": "Initial fixture path/URL or application starting context.",
+      "properties": {
+        "fixturePath": {
+          "type": "string"
+        },
+        "fixtureUrl": {
+          "type": "string"
+        },
+        "urlPath": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Ordered procedure steps with MCP tool arguments and expected post-step state.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "args",
+          "expect"
+        ],
+        "properties": {
+          "args": {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": true,
+            "description": "Exact arguments passed to the MCP tool."
+          },
+          "expect": {
+            "type": "object",
+            "description": "Expected observation after executing the step.",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "result": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "success": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "closed": {
+                "type": "boolean"
+              },
+              "download": {
+                "type": "object",
+                "properties": {
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "additionalProperties": true
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "16x16 grayscale average hash (256-bit hex) of the post-action PNG screenshot."
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "Maximum allowed Hamming distance for the desktop screenshot hash."
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "done": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "criterion",
+        "check"
+      ],
+      "properties": {
+        "criterion": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable completion criterion."
+        },
+        "check": {
+          "type": "object",
+          "description": "Machine-verifiable completion check evaluated at the end of replay.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "browser_state",
+                "desktop_hash"
+              ]
+            },
+            "expect": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "threshold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 256
+            }
+          },
+          "additionalProperties": true
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "confirmedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "description": "Audit trail of recordings, confirmations, and fallback updates.",
+      "items": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "event"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "failedStep": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

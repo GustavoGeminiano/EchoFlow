@@ -117,10 +117,268 @@ try {
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase
+
+$uiaRefs = @(
+  [System.Windows.Automation.AutomationElement].Assembly.Location,
+  [System.Windows.Automation.ControlType].Assembly.Location,
+  [System.Windows.Rect].Assembly.Location
+)
+
+Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Automation;
+
+namespace EchoFlowWin {
+  public class UiBox {
+    public int x;
+    public int y;
+    public int width;
+    public int height;
+  }
+
+  public class UiPoint {
+    public int x;
+    public int y;
+  }
+
+  public class UiElementInfo {
+    public int id;
+    public string name;
+    public string controlType;
+    public string automationId;
+    public UiBox bounds;
+    public UiPoint center;
+  }
+
+  public class UiaResult {
+    public string windowTitle;
+    public UiElementInfo[] elements;
+  }
+
+  public static class UiaHelper {
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT {
+      public int Left;
+      public int Top;
+      public int Right;
+      public int Bottom;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    private static readonly HashSet<string> SkippedContainers = new HashSet<string>(StringComparer.Ordinal) {
+      "Window", "Pane", "ToolBar", "Group", "Tab", "TitleBar", "MenuBar", "Header", "StatusBar", "ScrollBar", "Separator", "Thumb"
+    };
+
+    private static readonly HashSet<string> InteractiveTypes = new HashSet<string>(StringComparer.Ordinal) {
+      "Button", "Edit", "CheckBox", "ComboBox", "Hyperlink", "ListItem", "MenuItem",
+      "RadioButton", "TabItem", "TreeItem", "Slider", "Spinner", "SplitButton", "DataItem", "Document"
+    };
+
+    private static string Truncate(string value, int maxLen) {
+      if (string.IsNullOrEmpty(value)) return "";
+      string clean = value.Replace("\r", " ").Replace("\n", " ").Trim();
+      return clean.Length > maxLen ? clean.Substring(0, maxLen) : clean;
+    }
+
+    private static AutomationElement FindTargetWindow(string titleSubstring, int monLeft, int monTop, int monWidth, int monHeight) {
+      if (string.IsNullOrEmpty(titleSubstring)) {
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) throw new Exception("No foreground window found");
+        AutomationElement fgEl = AutomationElement.FromHandle(fg);
+        if (fgEl == null) throw new Exception("Foreground window is unavailable to UI Automation");
+        return fgEl;
+      }
+
+      IntPtr best = IntPtr.Zero;
+      IntPtr fallback = IntPtr.Zero;
+      EnumWindows((hWnd, lParam) => {
+        if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+        int len = GetWindowTextLength(hWnd);
+        if (len <= 0) return true;
+        StringBuilder sb = new StringBuilder(len + 1);
+        GetWindowText(hWnd, sb, sb.Capacity);
+        string title = sb.ToString();
+        if (title.IndexOf(titleSubstring, StringComparison.OrdinalIgnoreCase) < 0) return true;
+        RECT r;
+        if (!GetWindowRect(hWnd, out r) || r.Right <= r.Left || r.Bottom <= r.Top) return true;
+        if (fallback == IntPtr.Zero) fallback = hWnd;
+        bool intersectsMon = Math.Min(monLeft + monWidth, r.Right) > Math.Max(monLeft, r.Left)
+          && Math.Min(monTop + monHeight, r.Bottom) > Math.Max(monTop, r.Top);
+        if (intersectsMon) {
+          best = hWnd;
+          return false;
+        }
+        return true;
+      }, IntPtr.Zero);
+
+      IntPtr chosen = best != IntPtr.Zero ? best : fallback;
+      if (chosen != IntPtr.Zero) {
+        AutomationElement winEl = AutomationElement.FromHandle(chosen);
+        if (winEl != null) return winEl;
+      }
+
+      AutomationElementCollection rootKids = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition);
+      foreach (AutomationElement child in rootKids) {
+        try {
+          AutomationElement.AutomationElementInformation cur = child.Current;
+          string name = cur.Name ?? "";
+          if (!cur.IsOffscreen && name.IndexOf(titleSubstring, StringComparison.OrdinalIgnoreCase) >= 0) {
+            return child;
+          }
+        } catch {
+        }
+      }
+
+      throw new Exception("Window not found matching: " + titleSubstring);
+    }
+
+    private static List<UiElementInfo> Traverse(AutomationElement target, int monLeft, int monTop, int monWidth, int monHeight, out bool sawDocument) {
+      sawDocument = false;
+      TreeWalker walker = TreeWalker.ControlViewWalker;
+      Queue<AutomationElement> q = new Queue<AutomationElement>();
+      q.Enqueue(target);
+      int visited = 0;
+      int startTick = Environment.TickCount;
+      List<UiElementInfo> tier1 = new List<UiElementInfo>();
+      List<UiElementInfo> tier2 = new List<UiElementInfo>();
+
+      while (q.Count > 0 && visited < 4000 && unchecked(Environment.TickCount - startTick) < 4500) {
+        AutomationElement el = q.Dequeue();
+        visited++;
+        bool isRoot = (visited == 1);
+
+        AutomationElement.AutomationElementInformation cur;
+        try {
+          cur = el.Current;
+        } catch {
+          continue;
+        }
+
+        string ct = cur.ControlType != null ? cur.ControlType.ProgrammaticName : "";
+        if (ct.StartsWith("ControlType.", StringComparison.Ordinal)) {
+          ct = ct.Substring("ControlType.".Length);
+        }
+        if (ct == "Document") sawDocument = true;
+
+        bool offscreen = cur.IsOffscreen;
+        if (!isRoot && offscreen) continue;
+
+        if (q.Count < 8000) {
+          try {
+            AutomationElement ch = walker.GetFirstChild(el);
+            while (ch != null && q.Count < 8000) {
+              q.Enqueue(ch);
+              ch = walker.GetNextSibling(ch);
+            }
+          } catch {
+          }
+        }
+
+        if (isRoot || !cur.IsEnabled) continue;
+
+        Rect r = cur.BoundingRectangle;
+        if (r.IsEmpty || double.IsNaN(r.X) || double.IsNaN(r.Y) || double.IsInfinity(r.Width) || double.IsInfinity(r.Height)) continue;
+        if (r.Width <= 0 || r.Height <= 0) continue;
+
+        double ix1 = Math.Max(monLeft, r.Left);
+        double iy1 = Math.Max(monTop, r.Top);
+        double ix2 = Math.Min(monLeft + monWidth, r.Right);
+        double iy2 = Math.Min(monTop + monHeight, r.Bottom);
+        if (ix2 <= ix1 || iy2 <= iy1) continue;
+
+        int bx = Math.Max(0, Math.Min(monWidth - 1, (int)Math.Round(ix1 - monLeft)));
+        int by = Math.Max(0, Math.Min(monHeight - 1, (int)Math.Round(iy1 - monTop)));
+        int bw = Math.Max(1, Math.Min(monWidth - bx, (int)Math.Round(ix2 - ix1)));
+        int bh = Math.Max(1, Math.Min(monHeight - by, (int)Math.Round(iy2 - iy1)));
+        int cx = Math.Max(0, Math.Min(monWidth - 1, bx + bw / 2));
+        int cy = Math.Max(0, Math.Min(monHeight - 1, by + bh / 2));
+
+        string aid = cur.AutomationId ?? "";
+        string name = Truncate(cur.Name, 120);
+
+        if (SkippedContainers.Contains(ct)) continue;
+        if (ct == "Document" && aid == "RootWebArea") continue;
+
+        bool isInteractive = InteractiveTypes.Contains(ct);
+        if (!isInteractive && name.Length == 0 && aid.Length == 0) continue;
+
+        UiElementInfo item = new UiElementInfo {
+          id = 0,
+          name = name,
+          controlType = ct,
+          automationId = aid,
+          bounds = new UiBox { x = bx, y = by, width = bw, height = bh },
+          center = new UiPoint { x = cx, y = cy }
+        };
+
+        if (isInteractive) tier1.Add(item);
+        else tier2.Add(item);
+      }
+
+      List<UiElementInfo> result = new List<UiElementInfo>(200);
+      for (int i = 0; i < tier1.Count && result.Count < 200; i++) result.Add(tier1[i]);
+      for (int i = 0; i < tier2.Count && result.Count < 200; i++) result.Add(tier2[i]);
+
+      result.Sort((a, b) => {
+        int dy = a.bounds.y.CompareTo(b.bounds.y);
+        if (dy != 0) return dy;
+        int dx = a.bounds.x.CompareTo(b.bounds.x);
+        return dx != 0 ? dx : a.bounds.width.CompareTo(b.bounds.width);
+      });
+
+      for (int i = 0; i < result.Count; i++) result[i].id = i + 1;
+      return result;
+    }
+
+    public static UiaResult ExtractElements(string titleSubstring, int monLeft, int monTop, int monWidth, int monHeight) {
+      AutomationElement target = FindTargetWindow(titleSubstring, monLeft, monTop, monWidth, monHeight);
+      string winTitle = "";
+      string cls = "";
+      try {
+        winTitle = Truncate(target.Current.Name, 120);
+        cls = target.Current.ClassName ?? "";
+      } catch {
+      }
+
+      bool sawDocument;
+      List<UiElementInfo> items = Traverse(target, monLeft, monTop, monWidth, monHeight, out sawDocument);
+      if (cls.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) && !sawDocument) {
+        Thread.Sleep(250);
+        items = Traverse(target, monLeft, monTop, monWidth, monHeight, out sawDocument);
+      }
+
+      return new UiaResult {
+        windowTitle = winTitle,
+        elements = items.ToArray()
+      };
+    }
+  }
+}
+"@
 
 $script:opened = $false
 $script:monitors = @()
 $script:selected = 0
+$script:lastElements = @()
+$script:lastElementsMonitor = $null
+$script:hasLastElements = $false
 
 function Initialize-Monitors {
   $screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object `
@@ -182,7 +440,69 @@ function Validate-Point($index, [double]$x, [double]$y) {
   return $m
 }
 
-function Capture-Screen {
+function Draw-Marks($g, $elements, [int]$monWidth, [int]$monHeight) {
+  if ($null -eq $elements -or $elements.Count -eq 0) { return }
+  $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(230, 220, 38, 38), 2)
+  $bgBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(235, 185, 28, 28))
+  $textBrush = [System.Drawing.Brushes]::White
+  $font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+  try {
+    foreach ($el in $elements) {
+      $bx = [int]$el.bounds.x
+      $by = [int]$el.bounds.y
+      $bw = [int]$el.bounds.width
+      $bh = [int]$el.bounds.height
+      $rw = [Math]::Max(1, [Math]::Min($monWidth - $bx - 1, $bw))
+      $rh = [Math]::Max(1, [Math]::Min($monHeight - $by - 1, $bh))
+      $g.DrawRectangle($pen, $bx, $by, $rw, $rh)
+      $label = [string]$el.id
+      $sz = $g.MeasureString($label, $font)
+      $lw = [int][Math]::Ceiling($sz.Width) + 4
+      $lh = [int][Math]::Ceiling($sz.Height)
+      $lx = [Math]::Max(0, [Math]::Min($monWidth - $lw, $bx))
+      $ly = if (($by - $lh) -ge 0) { $by - $lh } else { [Math]::Min($monHeight - $lh, $by) }
+      $g.FillRectangle($bgBrush, $lx, $ly, $lw, $lh)
+      $g.DrawString($label, $font, $textBrush, ($lx + 2), $ly)
+    }
+  } finally {
+    $font.Dispose()
+    $bgBrush.Dispose()
+    $pen.Dispose()
+  }
+}
+
+function Extract-Elements($windowFilter) {
+  $m = $script:monitors[$script:selected]
+  $res = [EchoFlowWin.UiaHelper]::ExtractElements($windowFilter, [int]$m.left, [int]$m.top, [int]$m.width, [int]$m.height)
+  $list = New-Object System.Collections.ArrayList
+  foreach ($el in $res.elements) {
+    [void]$list.Add(@{
+      id = [int]$el.id
+      name = [string]$el.name
+      controlType = [string]$el.controlType
+      automationId = [string]$el.automationId
+      bounds = @{
+        x = [int]$el.bounds.x
+        y = [int]$el.bounds.y
+        width = [int]$el.bounds.width
+        height = [int]$el.bounds.height
+      }
+      center = @{
+        x = [int]$el.center.x
+        y = [int]$el.center.y
+      }
+    })
+  }
+  $script:lastElements = $list
+  $script:lastElementsMonitor = $script:selected
+  $script:hasLastElements = $true
+  return @{
+    windowTitle = [string]$res.windowTitle
+    elements = $list
+  }
+}
+
+function Capture-Screen([bool]$DrawMarks = $false) {
   if (-not $script:opened -or $script:monitors.Count -eq 0) {
     throw 'Call open first'
   }
@@ -191,6 +511,9 @@ function Capture-Screen {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   try {
     $g.CopyFromScreen($m.left, $m.top, 0, 0, (New-Object System.Drawing.Size($m.width, $m.height)))
+    if ($DrawMarks) {
+      Draw-Marks $g $script:lastElements $m.width $m.height
+    }
     $ms = New-Object System.IO.MemoryStream
     try {
       $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -271,7 +594,7 @@ function Write-Reply([hashtable]$payload) {
     $image = [string]$payload['image']
     $payload.Remove('image')
   }
-  $json = $payload | ConvertTo-Json -Compress -Depth 5
+  $json = $payload | ConvertTo-Json -Compress -Depth 6
   if ($null -ne $image) {
     $json = $json.Substring(0, $json.Length - 1) + ',"image":"' + $image + '"}'
   }
@@ -284,6 +607,9 @@ function Invoke-Action($a) {
   if ($act -eq 'open') {
     Initialize-Monitors
     $script:opened = $true
+    $script:lastElements = @()
+    $script:lastElementsMonitor = $null
+    $script:hasLastElements = $false
     $initialMonitor = if ($null -ne $a.monitor) { $a.monitor } else { 0 }
     [void](Select-Monitor $initialMonitor)
     return Capture-Screen
@@ -292,10 +618,39 @@ function Invoke-Action($a) {
     $script:opened = $false
     $script:monitors = @()
     $script:selected = 0
+    $script:lastElements = @()
+    $script:lastElementsMonitor = $null
+    $script:hasLastElements = $false
     return @{ ok = $true; closed = $true; dpiAwareness = $script:dpiAwareness }
   }
   if (-not $script:opened) {
     throw 'Call open first'
+  }
+  if ($act -eq 'click_mark') {
+    if ($null -eq $a.mark) {
+      throw 'click_mark requires mark'
+    }
+    if (-not $script:hasLastElements -or $script:lastElements.Count -eq 0) {
+      throw 'No elements captured; call elements first'
+    }
+    if ($null -ne $a.monitor -and [int]$a.monitor -ne [int]$script:lastElementsMonitor) {
+      throw 'Last elements belong to a different monitor; call elements again'
+    }
+    $markNum = [int]$a.mark
+    if ($markNum -lt 1 -or $markNum -gt $script:lastElements.Count) {
+      throw "Mark $markNum out of range (1..$($script:lastElements.Count))"
+    }
+    [void](Select-Monitor $script:lastElementsMonitor)
+    $targetEl = $script:lastElements[$markNum - 1]
+    Move-Pointer ([double]$targetEl.center.x) ([double]$targetEl.center.y)
+    Send-Inputs @((New-MouseInput 0x0002))
+    try {
+      Start-Sleep -Milliseconds 50
+    } finally {
+      Send-Inputs @((New-MouseInput 0x0004))
+    }
+    Start-Sleep -Milliseconds 150
+    return Capture-Screen
   }
   if ($act -eq 'select_monitor') {
     if ($null -eq $a.monitor) {
@@ -310,6 +665,24 @@ function Invoke-Action($a) {
   if ($act -eq 'list_monitors') {
     Start-Sleep -Milliseconds 150
     return Capture-Screen
+  }
+  if ($act -eq 'elements') {
+    $winFilter = if ($null -ne $a.window) { [string]$a.window } else { $null }
+    $drawMarks = ($null -ne $a.marks -and [bool]$a.marks)
+    $extracted = Extract-Elements $winFilter
+    $reply = Capture-Screen $drawMarks
+    $reply['elements'] = $extracted.elements
+    $reply['elementsCount'] = $extracted.elements.Count
+    $reply['windowTitle'] = $extracted.windowTitle
+    return $reply
+  }
+  if ($act -eq 'screenshot') {
+    $drawMarks = ($null -ne $a.marks -and [bool]$a.marks)
+    if ($drawMarks -and (-not $script:hasLastElements -or $script:lastElementsMonitor -ne $script:selected)) {
+      [void](Extract-Elements $null)
+    }
+    Start-Sleep -Milliseconds 150
+    return Capture-Screen $drawMarks
   }
   $origin = $script:selected
   $dest = $origin
@@ -389,6 +762,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $script:opened = $false
     $script:monitors = @()
     $script:selected = 0
+    $script:lastElements = @()
+    $script:lastElementsMonitor = $null
+    $script:hasLastElements = $false
     Write-Reply @{ ok = $false; error = $_.Exception.Message; dpiAwareness = $script:dpiAwareness }
   }
 }

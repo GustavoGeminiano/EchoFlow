@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Assistente multi-etapas (wizard)</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  .step-tag { font-weight: 700; color: #1565c0; margin: 0 0 12px; }
+  .env-choices { display: flex; gap: 10px; margin-bottom: 14px; }
+  .env-btn.selected { background: #dbeafe; border-color: #1565c0; }
+</style>
+<h1>Assistente multi-etapas (wizard)</h1>
+<p class="lead">Siga as 3 etapas do assistente até finalizar.</p>
+<div class="card">
+  <p id="step-indicator" class="step-tag">Etapa 1 de 3</p>
+  <div id="step-1">
+    <div class="field"><label for="wiz-proj">Projeto</label><input id="wiz-proj" type="text" autocomplete="off"></div>
+    <button id="next-1" class="primary" type="button">Avançar</button>
+  </div>
+  <div id="step-2" hidden>
+    <p>Escolha o ambiente:</p>
+    <div class="env-choices">
+      <button type="button" class="env-btn" data-env="Homologação">Homologação</button>
+      <button type="button" class="env-btn" data-env="Produção">Produção</button>
+    </div>
+    <button id="next-2" class="primary" type="button">Avançar</button>
+  </div>
+  <div id="step-3" hidden>
+    <p id="wiz-summary"></p>
+    <button id="finish-btn" class="primary" type="button">Finalizar</button>
+  </div>
+  <p id="status" class="status" aria-live="polite">Em andamento</p>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '17-wizard', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '17-wizard';
+}
+let step = 1, project = '', environment = '', finished = false;
+const syncWiz = () => setState({ step, project, environment, finished });
+syncWiz();
+document.getElementById('next-1').addEventListener('click', () => {
+  project = document.getElementById('wiz-proj').value.trim();
+  step = 2;
+  document.getElementById('step-1').hidden = true;
+  document.getElementById('step-2').hidden = false;
+  document.getElementById('step-indicator').textContent = 'Etapa 2 de 3';
+  syncWiz();
+});
+for (const b of document.querySelectorAll('.env-btn')) {
+  b.addEventListener('click', () => {
+    environment = b.dataset.env;
+    for (const x of document.querySelectorAll('.env-btn')) x.classList.remove('selected');
+    b.classList.add('selected');
+    syncWiz();
+  });
+}
+document.getElementById('next-2').addEventListener('click', () => {
+  step = 3;
+  document.getElementById('step-2').hidden = true;
+  document.getElementById('step-3').hidden = false;
+  document.getElementById('step-indicator').textContent = 'Etapa 3 de 3';
+  document.getElementById('wiz-summary').textContent = `Projeto: ${project} | Ambiente: ${environment}`;
+  syncWiz();
+});
+document.getElementById('finish-btn').addEventListener('click', () => {
+  finished = true;
+  syncWiz();
+  document.getElementById('status').textContent = 'Assistente finalizado';
+});
+</script>
+</html>

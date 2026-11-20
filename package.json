@@ -30,7 +30,17 @@
     "acceptance:claude:desktop": "npm run build && node scripts/harness-desktop-autonomous.mjs --harness claude",
     "acceptance:agy:desktop": "npm run build && node scripts/harness-desktop-autonomous.mjs --harness agy",
     "acceptance:claude:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness claude --desktop",
-    "acceptance:agy:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness agy --desktop"
+    "acceptance:agy:desktop:repeat": "npm run build && node scripts/desktop-repeatability.mjs --harness agy --desktop",
+    "grounding:dataset": "node scripts/grounding/make-dataset.mjs",
+    "grounding:eval": "node scripts/grounding/eval.mjs",
+    "task:record": "node scripts/task.mjs record",
+    "task:compile": "node scripts/task.mjs compile",
+    "task:replay": "npm run build && node scripts/task.mjs replay",
+    "task:criterion": "node scripts/task.mjs criterion",
+    "benchmark:claude:desktop": "npm run build && node scripts/benchmark.mjs --harness claude --mode desktop",
+    "benchmark:agy:desktop": "npm run build && node scripts/benchmark.mjs --harness agy --mode desktop",
+    "benchmark:claude:browser": "npm run build && node scripts/benchmark.mjs --harness claude --mode browser",
+    "benchmark:agy:browser": "npm run build && node scripts/benchmark.mjs --harness agy --mode browser"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

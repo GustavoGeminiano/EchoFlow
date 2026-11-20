@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Duplo clique para editar célula</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { border: 1px solid #cbd5e1; padding: 12px; text-align: left; }
+  th { background: #e2e8f0; }
+  td.editable { cursor: text; min-width: 200px; }
+  .cell-editor { min-height: 32px !important; padding: 4px 8px !important; }
+</style>
+<h1>Duplo clique para editar célula</h1>
+<p class="lead">Dê um duplo clique na célula de Status para editar e pressione Enter para salvar.</p>
+<div class="card">
+  <table>
+    <thead><tr><th>Recurso</th><th>Status (duplo clique)</th></tr></thead>
+    <tbody>
+      <tr data-row="Servidor A"><td>Servidor A</td><td class="editable" tabindex="0">Ativo</td></tr>
+      <tr data-row="Servidor B"><td>Servidor B</td><td class="editable" tabindex="0">Manutenção</td></tr>
+      <tr data-row="Servidor C"><td>Servidor C</td><td class="editable" tabindex="0">Ativo</td></tr>
+    </tbody>
+  </table>
+  <p id="status" class="status" aria-live="polite">Nenhuma célula editada</p>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '05-dblclick-edit', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '05-dblclick-edit';
+}
+setState({ row: '', status: '', edited: false });
+for (const cell of document.querySelectorAll('td.editable')) {
+  cell.addEventListener('dblclick', () => {
+    if (cell.querySelector('input')) return;
+    const rowName = cell.parentElement.dataset.row;
+    const prev = cell.textContent.trim();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'cell-editor';
+    input.value = prev;
+    cell.textContent = '';
+    cell.append(input);
+    input.focus();
+    input.select();
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const nextVal = input.value.trim();
+        cell.textContent = nextVal;
+        setState({ row: rowName, status: nextVal, edited: true });
+        document.getElementById('status').textContent = `${rowName} atualizado para: ${nextVal}`;
+      } else if (e.key === 'Escape') {
+        cell.textContent = prev;
+      }
+    });
+  });
+}
+</script>
+</html>

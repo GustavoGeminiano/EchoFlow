@@ -14,12 +14,16 @@ export function summarizeReport(id, report, extra = {}) {
   let mode = 'playwright-browser (determinístico)';
   if (report.openState?.backend) {
     mode = report.openState.backend + (report.autonomousModel ? ' (autônomo)' : '');
+  } else if (report.autonomousModel && report.desktopInput) {
+    mode = (report.platform === 'win32' ? 'win32-user32' : 'xdg-desktop-portal') + ' (autônomo)';
   } else if (report.autonomousModel) {
     mode = 'playwright-browser (autônomo)';
   }
 
   const harness = report.harness ?? extra.harness ?? 'desktop-acceptance';
-  const scale = report.display?.portalScaleX
+  const scale = report.platform === 'win32' && report.display?.devicePixelRatio
+    ? `${report.display.devicePixelRatio}x (${report.display.width}x${report.display.height})`
+    : report.display?.portalScaleX
     ? `${report.display.portalScaleX}x (${report.display.logicalWidth}x${report.display.logicalHeight})`
     : 'n/a';
 
@@ -116,6 +120,21 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     const base = `docs/evidence/codex-desktop-repeatability-ubuntu/${attempt.directory}`;
     rows.push(summarizeReport(`desktop-repeat-${String(attempt.index).padStart(2, '0')}`,
       await readJson(`${base}/report.json`), { auditRecords: await readJsonl(`${base}/desktop.jsonl`) }));
+  }
+  // Windows guided desktop suite (20 targets) per monitor.
+  for (const tag of ['monitor0-100', 'monitor1-150']) {
+    const report = await readJson(`docs/evidence/desktop-windows/report-${tag}.json`).catch(() => null);
+    if (report) rows.push(summarizeReport(`desktop-windows-${tag}`, report));
+  }
+  // Claude Code / Antigravity real-desktop batteries.
+  for (const [prefix, base] of [['claude-desktop-win', 'docs/evidence/claude-desktop-windows'], ['agy-desktop-win', 'docs/evidence/agy-desktop-windows']]) {
+    const battery = await readJson(`${base}/report.json`).catch(() => null);
+    for (const attempt of battery?.attempts ?? []) {
+      const dir = `${base}/${attempt.directory}`;
+      const report = await readJson(`${dir}/report.json`).catch(() => null);
+      if (report) rows.push(summarizeReport(`${prefix}-${String(attempt.index).padStart(2, '0')}`, report,
+        { auditRecords: (await readJsonl(`${dir}/desktop.jsonl`)).filter(r => r.ok && r.action !== 'open') }));
+    }
   }
   // Claude Code / Antigravity browser batteries (scripts/desktop-repeatability.mjs --harness X); optional until published.
   for (const [prefix, base] of [['claude-browser-win', 'docs/evidence/claude-browser-windows'], ['agy-browser-win', 'docs/evidence/agy-browser-windows']]) {

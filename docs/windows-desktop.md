@@ -16,9 +16,24 @@ O MCP `desktop` (com `ECHOFLOW_DESKTOP=1`) usa no Windows o worker PowerShell/Wi
 | Sintaxe PowerShell | CI Windows (parser) | `test/desktop.test.mjs` |
 | `-ReleaseOnly` sai com código 0 | teste automatizado | `test/desktop.test.mjs` |
 | Captura física em duas telas, sem injetar entrada | ✔ 20/11/2026, Windows 11 Pro 10.0.26300: `per-monitor-v2`, DISPLAY1 1920x1080 em (0,0) principal, DISPLAY2 1920x1080 em (1920,102); capturas com o tamanho físico de cada tela e conteúdo distinto (hash SHA-256 do monitor 1 ≠ monitor 0), 227–324 ms após o `open`; ação após `stop` rejeitada | [windows-capture/report.json](evidence/windows-capture/report.json) |
-| `move`, `click`, `type`, `key`, `scroll`, `drag` físicos | **pendente** | — |
-| 20 alvos por tela / escala mista (DISPLAY2 aparece como 1280x720 para processo sem DPI awareness, indicando ~150%) | **pendente** | — |
-| Liberação de tecla/botão presos após `stop` durante arraste | **pendente** (implementado, não exercitado fisicamente) | — |
+| 12 ações físicas (`move`, `click`, `double_click`, `right_click`, `type`, `key`, `scroll`, `drag`, `wait`, `screenshot`, `stop`), confirmação, download, reset | ✔ 20/11/2026 nos dois monitores | [desktop-windows](evidence/desktop-windows/) |
+| 20 alvos por tela, escala mista | ✔ DISPLAY1 100%: 20/20; DISPLAY2 150% (`devicePixelRatio=1.5`, calibração 1,5 px/CSS): 20/20; 42/42 ações < 1 s (média 299–300 ms) | idem |
+| Ação após `stop` rejeitada | ✔ | idem |
+| Claude Code controlando o desktop real (modelo escolhe as coordenadas pelas capturas) | ✔ **10/10** rodadas independentes, `claude-sonnet-5-5`, US$ 1,37 no total | [claude-desktop-windows](evidence/claude-desktop-windows/report.json) |
+| Liberação de tecla/botão presos após `stop` durante arraste | implementado (`-ReleaseOnly`), não exercitado no meio de um arraste | — |
+
+**Correção encontrada no teste físico:** a primeira versão montava as structs `INPUT` em PowerShell (`$inp.u.mi.dwFlags = ...`). O PowerShell altera uma cópia da struct aninhada, então o `SendInput` recebia eventos vazios, contava-os como inseridos e nada acontecia. Isso também anulava o `-ReleaseOnly`. As structs agora são montadas em C# (`EchoFlowWin.Native.Mouse/Key`). Os testes com worker simulado não pegavam isso; só o teste físico pegou.
+
+**Janela por cima:** o Windows não deixa um processo em segundo plano trazer a própria janela para frente (*foreground lock*). Os runners deixam a janela da fixture *topmost* com [`win-raise.ps1`](../scripts/desktop/win-raise.ps1). Antes de qualquer clique, fazem um `move` e exigem que a página registre o ponteiro, senão abortam sem clicar. Essa trava impediu, no primeiro teste, um clique na janela do T3 Code que estava por cima.
+
+Suíte física (deixe mouse e teclado livres; `ECHOFLOW_DESKTOP_MONITOR` escolhe a tela):
+
+```powershell
+npm run build
+$env:ECHOFLOW_DESKTOP_MONITOR='1'; node scripts/desktop-acceptance.mjs
+npm run acceptance:claude:desktop          # uma rodada do modelo
+npm run acceptance:claude:desktop:repeat   # bateria de 10
+```
 
 Teste de captura reproduzível (só captura, nunca injeta entrada):
 
@@ -27,6 +42,6 @@ npm run build
 $env:ECHOFLOW_WINDOWS_CAPTURE_TEST='1'; node --test test/windows-worker.test.mjs
 ```
 
-## Próximo teste físico
+## Pendências
 
-Em máquina Windows de teste (sem trabalho aberto), com mouse e teclado livres: `npm run desktop:session` e as ações do [guia Ubuntu](ubuntu-desktop.md), depois a suíte de 20 alvos em cada monitor. A suíte guiada `npm run acceptance:desktop` só usa Mutter/D-Bus para a troca opcional de escala (`ECHOFLOW_DESKTOP_SCALE`) e nunca foi executada no Windows; o teste de duas telas (`desktop-multimonitor-acceptance.mjs`) depende do GNOME. Não publicar capturas da área de trabalho pessoal.
+Pendentes: bateria Antigravity pelo desktop real (`npm run acceptance:agy:desktop:repeat`, com a configuração global do `agy` restaurada ao fim), arraste entre monitores no Windows e hotplug. O teste de duas telas `desktop-multimonitor-acceptance.mjs` continua específico do GNOME. Não publicar capturas da área de trabalho pessoal.
