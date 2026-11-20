@@ -61,34 +61,38 @@ class Desktop:
 
     def open(self, monitor_index=0):
         self.close()
-        self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
-            'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
-        self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, {'types': GLib.Variant('u', 3)}])
-        self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
-            'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', True),
-            'cursor_mode': GLib.Variant('u', 2)}])
-        result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
-        self.devices = result.get('devices', 0)
-        streams = result.get('streams', [])
-        if not streams:
-            raise RuntimeError('No monitor was granted by the portal')
-        reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
-            GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
-        self.fd = fds.get(reply.unpack()[0])
-        for index, (node, props) in enumerate(streams):
-            size = props.get('logical_size', props.get('size'))
-            if not size or len(size) != 2 or min(size) <= 0:
-                raise RuntimeError('Portal monitor has no valid logical size')
-            monitor = {'id': index, 'node': node, 'size': size,
-                       'position': props.get('position'), 'pixels': None,
-                       'sourceId': props.get('id')}
-            self.monitors.append(monitor)
-            pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
-            monitor['pipeline'] = pipeline
-            monitor['sink'] = pipeline.get_by_name('frame')
-            pipeline.set_state(Gst.State.PLAYING)
-        self.select(monitor_index)
-        return self.capture()
+        try:
+            self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
+                'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
+            self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, {'types': GLib.Variant('u', 3)}])
+            self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
+                'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', True),
+                'cursor_mode': GLib.Variant('u', 2)}])
+            result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
+            self.devices = result.get('devices', 0)
+            streams = result.get('streams', [])
+            if not streams:
+                raise RuntimeError('No monitor was granted by the portal')
+            reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
+                GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+            self.fd = fds.get(reply.unpack()[0])
+            for index, (node, props) in enumerate(streams):
+                size = props.get('logical_size', props.get('size'))
+                if not size or len(size) != 2 or min(size) <= 0:
+                    raise RuntimeError('Portal monitor has no valid logical size')
+                monitor = {'id': index, 'node': node, 'size': size,
+                           'position': props.get('position'), 'pixels': None,
+                           'sourceId': props.get('id')}
+                self.monitors.append(monitor)
+                pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
+                monitor['pipeline'] = pipeline
+                monitor['sink'] = pipeline.get_by_name('frame')
+                pipeline.set_state(Gst.State.PLAYING)
+            self.select(monitor_index)
+            return self.capture()
+        except Exception:
+            self.close()
+            raise
 
     def select(self, index):
         if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.monitors):
@@ -115,6 +119,8 @@ class Desktop:
             raise RuntimeError('No fresh PipeWire frame within 5 seconds')
         buf = sample.get_buffer()
         data = buf.extract_dup(0, buf.get_size())
+        if len(data) < 24:
+            raise RuntimeError('Invalid PNG frame from PipeWire')
         import struct
         pixels = struct.unpack('>II', data[16:24])
         if monitor['pixels'] is not None and pixels != monitor['pixels']:
@@ -159,6 +165,9 @@ class Desktop:
         if action == 'close':
             self.close()
             return {'closed': True}
+        if action == 'stop':
+            self.close()
+            return {'stopped': True, 'closed': True}
         if not self.monitors:
             raise RuntimeError('Call open first')
         self.select(a.get('monitor', self.selected))

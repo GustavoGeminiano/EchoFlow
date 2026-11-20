@@ -21,7 +21,7 @@ export function buildInteractiveDesktopPrompt({ dual = false, harnessName = 'ant
     ? ' A monitor ID is session-local; coordinates belong to its screenshot. Use select_monitor or pass monitor only AFTER action="open" succeeds.'
     : '';
 
-  return `${scope} Use ONLY echoflow desktop MCP (${harnessName} session). Do not use shell, file tools, browsers/DOM tools, web search, other MCP servers or subagents. Always call action="open" FIRST before list_monitors, select_monitor, or any other action; open triggers the Ubuntu portal dialog and returns the authorized monitors list and initial screenshot.${multiNote} Choose your own actions and coordinates from the screenshots you receive; none are predetermined. Selecting a monitor does not focus a window: click the intended field before typing. Human interaction is limited to accepting the Ubuntu portal permission dialog; the human will not perform the task. Stay within the fixture window(s); if a fixture is not visible, stop and report honestly. Do not move windows, open other apps/sites or interact with personal content. Do not read artifacts or claim you verified file bytes; the outer observer checks outcomes independently. Finish with a concise truthful summary of what you observed.`;
+  return `${scope} Use ONLY echoflow desktop MCP (${harnessName} session). Do not use shell, file tools, browsers/DOM tools, web search, other MCP servers or subagents. Always call action="open" FIRST before list_monitors, select_monitor, or any other action; open triggers the Ubuntu portal dialog and returns the authorized monitors list and initial screenshot.${multiNote} Choose your own actions and coordinates from the screenshots you receive; none are predetermined. Selecting a monitor does not focus a window: click the intended field before typing. Note that clicking the CSV download link in Chromium may open a download popup/bubble that absorbs the first click on the Reiniciar button; verify the screenshot after clicking Reiniciar and click Reiniciar a second time if the status has not returned to "Aguardando confirmação". Human interaction is limited to accepting the Ubuntu portal permission dialog; the human will not perform the task. Stay within the fixture window(s); if a fixture is not visible, stop and report honestly. Do not move windows, open other apps/sites or interact with personal content. Do not read artifacts or claim you verified file bytes; the outer observer checks outcomes independently. Finish with a concise truthful summary of what you observed.`;
 }
 
 async function readPngMetadata(auditDir, records) {
@@ -41,20 +41,22 @@ async function readPngMetadata(auditDir, records) {
   return screenshots;
 }
 
-async function run() {
-  if (process.platform !== 'linux') {
+/** Runs the external observer for an interactive desktop harness session. */
+export async function runHarnessDesktopAcceptance(options = {}) {
+  const dual = options.dual ?? (process.env.ECHOFLOW_DUAL_MONITOR === '1');
+  const headless = options.headless ?? (process.env.ECHOFLOW_HEADLESS === '1');
+  if (!headless && process.platform !== 'linux') {
     throw new Error('This runner has only been prepared for Ubuntu Wayland; Windows model acceptance remains pending');
   }
 
-  const dual = process.env.ECHOFLOW_DUAL_MONITOR === '1';
-  const harnessName = process.env.ECHOFLOW_HARNESS_NAME ?? 'antigravity';
-  const expectedHarness = process.env.ECHOFLOW_HARNESS ?? `${harnessName}-desktop`;
-  const timeoutMs = Number(process.env.ECHOFLOW_TIMEOUT_MS ?? 240000);
-  const dir = resolve(process.argv[2] ?? `artifacts/${harnessName}-desktop-${dual ? 'dual-' : ''}acceptance-${Date.now()}`);
+  const harnessName = options.harnessName ?? process.env.ECHOFLOW_HARNESS_NAME ?? 'antigravity';
+  const expectedHarness = options.expectedHarness ?? process.env.ECHOFLOW_HARNESS ?? `${harnessName}-desktop`;
+  const timeoutMs = Number(options.timeoutMs ?? process.env.ECHOFLOW_TIMEOUT_MS ?? (dual ? 420000 : 240000));
+  const dir = resolve(options.dir ?? process.argv[2] ?? `artifacts/${harnessName}-desktop-${dual ? 'dual-' : ''}acceptance-${Date.now()}`);
   await mkdir(dirname(dir), { recursive: true });
   await mkdir(dir); // Refuse reusing an existing evidence directory.
 
-  const auditDir = resolve(process.env.ECHOFLOW_AUDIT_DIR ?? resolve(dir, 'desktop'));
+  const auditDir = resolve(options.auditDir ?? process.env.ECHOFLOW_AUDIT_DIR ?? resolve(dir, 'desktop'));
   await mkdir(auditDir, { recursive: true });
   const auditFile = resolve(auditDir, 'desktop.jsonl');
   const existingJsonl = await readFile(auditFile, 'utf8').catch(() => '');
@@ -90,8 +92,8 @@ async function run() {
     await once(fixture, 'listening');
     const url = `http://127.0.0.1:${fixture.address().port}/desktop`;
     browser = await chromium.launch({
-      headless: false,
-      args: dual ? ['--ozone-platform=x11', '--window-size=1000,650'] : ['--start-maximized'],
+      headless,
+      ...(headless ? {} : { args: dual ? ['--ozone-platform=x11', '--window-size=1000,650'] : ['--start-maximized'] }),
     });
     scenario = await prepareDesktopScenario({ browser, url, dir, dual, observations, downloads, downloadErrors });
     report.fixtures = scenario.fixtures;
@@ -100,17 +102,23 @@ async function run() {
     const promptFile = resolve(dir, 'prompt.txt');
     await writeFile(promptFile, prompt);
 
-    console.log(JSON.stringify({
-      ready: true,
-      harness: expectedHarness,
-      dualMonitor: dual,
-      dir,
-      auditDir,
-      baselineCount,
-      promptFile,
-      timeoutMs,
-      instruction: `Inicie o turno no ${harnessName} com o prompt salvo em promptFile e aceite o diálogo Ubuntu; esta janela aguarda até action="stop" em desktop.jsonl ou timeout.`,
-    }, null, 2));
+    if (!options.quiet) {
+      console.log(JSON.stringify({
+        ready: true,
+        harness: expectedHarness,
+        dualMonitor: dual,
+        dir,
+        auditDir,
+        baselineCount,
+        promptFile,
+        timeoutMs,
+        instruction: `Inicie o turno no ${harnessName} com o prompt salvo em promptFile e aceite o diálogo Ubuntu; esta janela aguarda até action="stop" em desktop.jsonl ou timeout.`,
+      }, null, 2));
+    }
+
+    const readyWork = options.onReady
+      ? Promise.resolve(options.onReady({ dir, auditDir, url, pages: scenario.pages, fixtures: scenario.fixtures, promptFile, prompt }))
+      : null;
 
     const deadline = Date.now() + timeoutMs;
     while (!cancelled) {
@@ -124,8 +132,9 @@ async function run() {
       if (openIdx >= 0 && records.some((r, i) => i > openIdx && r.ok === true && r.action === 'stop')) {
         break;
       }
-      await delay(500);
+      await delay(options.pollMs ?? 500);
     }
+    if (readyWork) await readyWork;
 
     await Promise.all(scenario.pages.map(page => page.evaluate(() => new Promise(r => setTimeout(r, 150))).catch(() => {})));
     await Promise.all(scenario.fixtures.map(f => f.getFinalBounds?.().catch(() => {})));
@@ -161,15 +170,16 @@ async function run() {
     await writeFile(resolve(dir, 'report.json'), JSON.stringify(report, null, 2));
   }
 
+  return { report, dir, auditDir, reportPath: resolve(dir, 'report.json') };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { report, reportPath } = await runHarnessDesktopAcceptance();
   console.log(JSON.stringify({
     success: report.success,
-    report: resolve(dir, 'report.json'),
+    report: reportPath,
     criteria: report.criteria,
     error: report.error,
   }));
   if (!report.success) process.exitCode = 1;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await run();
 }

@@ -48,6 +48,12 @@ function defaultDesktopWorker() {
   };
 }
 
+function defaultLimits() {
+  const envSessionMs = Number(process.env.ECHOFLOW_SESSION_MS);
+  const sessionMs = Number.isFinite(envSessionMs) && envSessionMs > 0 ? envSessionMs : 300000;
+  return { steps: 100, sessionMs, requestMs: 55000 };
+}
+
 export class DesktopSession {
   private child?: ChildProcessWithoutNullStreams;
   private pending?: { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -62,7 +68,7 @@ export class DesktopSession {
   constructor(
     private command = defaultDesktopWorker().command,
     private args = defaultDesktopWorker().args,
-    private limits = { steps: 100, sessionMs: 300000, requestMs: 55000 },
+    private limits = defaultLimits(),
     private auditDir = process.env.ECHOFLOW_AUDIT_DIR,
     private harness = process.env.ECHOFLOW_HARNESS ?? 'mcp-stdio',
     private writeScreenshot: typeof writeFile = writeFile,
@@ -76,10 +82,22 @@ export class DesktopSession {
     const pending = this.pending;
     this.pending = undefined;
     if (pending) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
-    // Disconnecting the D-Bus client revokes its portal session, including held inputs.
+    // Give the worker a brief chance to release held inputs/sessions before SIGKILL.
     const child = this.child;
     this.child = undefined;
-    child?.kill('SIGKILL');
+    if (child) {
+      try {
+        if (child.stdin?.writable) {
+          child.stdin.write('{"action":"stop"}\n');
+          child.stdin.end();
+        }
+      } catch {}
+      const killTimer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+      }, 50);
+      killTimer.unref?.();
+      child.once?.('exit', () => clearTimeout(killTimer));
+    }
   }
 
   private async audit(
@@ -215,7 +233,7 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent and already returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Ubuntu: list_monitors lists consented screens; select_monitor requires monitor (zero-based session ID). Optional monitor targets any action; toMonitor targets drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. Windows remains primary-monitor only. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both workers support list_monitors, select_monitor (zero-based session ID), optional monitor per action, and toMonitor for drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {
