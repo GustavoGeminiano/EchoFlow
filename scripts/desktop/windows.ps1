@@ -153,6 +153,9 @@ function Write-Reply([hashtable]$payload) {
 
 function Invoke-Action($a) {
   $act = [string]$a.action
+  if ($act -in @('list_monitors', 'select_monitor') -or $null -ne $a.monitor -or $null -ne $a.toMonitor) {
+    throw 'Monitor selection is supported only by the Ubuntu portal worker'
+  }
   if ($act -eq 'open') {
     $script:opened = $true
     return Capture-Screen

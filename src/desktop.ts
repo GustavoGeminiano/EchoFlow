@@ -8,7 +8,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
 export const desktopSchema = z.object({
-  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop']),
+  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop','list_monitors','select_monitor']),
+  monitor: z.number().int().nonnegative().optional(),
+  toMonitor: z.number().int().nonnegative().optional(),
   x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
   toX: z.number().finite().nonnegative().optional(), toY: z.number().finite().nonnegative().optional(),
   text: z.string().max(1000).optional(), keys: z.array(keyName).min(1).max(4).optional(),
@@ -17,6 +19,8 @@ export const desktopSchema = z.object({
 }).superRefine((a, ctx) => {
   const required: string[] = ['move','click','double_click','right_click','drag'].includes(a.action) ? ['x','y'] : [];
   if (a.action === 'drag') required.push('toX','toY');
+  if (a.action === 'select_monitor') required.push('monitor');
+  if (a.toMonitor !== undefined && a.action !== 'drag') ctx.addIssue({ code: 'custom', path: ['toMonitor'], message: 'toMonitor is only valid for drag' });
   if (a.action === 'type') required.push('text');
   if (a.action === 'key') required.push('keys');
   if (a.action === 'scroll' && a.dx === undefined && a.dy === undefined) required.push('dy');
@@ -211,7 +215,7 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Coordinates are pixels of the most recent screenshot of ONE selected monitor. Each action returns a fresh screenshot. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
+    description: 'Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Ubuntu: list_monitors lists consented screens; select_monitor requires monitor (zero-based session ID). Optional monitor targets any action; toMonitor targets drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. Windows remains primary-monitor only. stop immediately disconnects. Session limit 5 minutes / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {

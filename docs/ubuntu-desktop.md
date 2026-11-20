@@ -31,7 +31,7 @@ A ferramenta aceita também `move`, `double_click`, `right_click`, `close`. `key
 
 ## Coordenadas e observação
 
-Use pixels da última imagem PNG retornada. A captura não é redimensionada. O backend converte pixels para o tamanho lógico informado pelo portal, relativo ao monitor selecionado. Apenas um monitor por sessão; não há seleção automática de outro monitor. Mudanças de resolução/escala requerem nova captura antes da ação. Os 20 alvos foram validados no Ubuntu em escala `1:1` (`1440x900`) e em escala fracionária `1.25` / 125% (`1152x720` lógico, `1440x900` físico); testes com múltiplos monitores físicos continuam pendentes nesta máquina (`HDMI-1` único).
+Use pixels da última imagem PNG retornada. A captura não é redimensionada. O backend converte pixels para o tamanho lógico informado pelo portal, relativo ao monitor selecionado. O backend Ubuntu permite múltiplos monitores autorizados por sessão, com `list_monitors`, `select_monitor` e argumento `monitor`; veja [o guia de duas telas](ubuntu-multimonitor.md). Mudanças de resolução/escala requerem nova captura antes da ação. Os 20 alvos foram validados no Ubuntu em escala `1:1` (`1440x900`) e em escala fracionária `1.25` / 125% (`1152x720` lógico, `1440x900` físico); testes com múltiplos monitores físicos continuam pendentes nesta máquina (`HDMI-1` único).
 
 Cada ação aguarda 150 ms e solicita um frame novo (`keepalive-time=100` no PipeWire evita falso timeout quando a tela não sofre alteração visual); timeout de 5 segundos é erro, nunca sucesso com imagem anterior. A aplicação pode demorar mais para reagir: use `wait`/`screenshot` para observar. A captura confirma o estado visual, não prova sozinha que o aplicativo cumpriu o objetivo.
 
@@ -77,3 +77,7 @@ Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-or
 O runner `npm run acceptance:desktop:autonomous` foi validado no Ubuntu: o modelo escolheu 8 chamadas desktop bem-sucedidas pelas screenshots e completou confirmação, download, reset e parada. A primeira abertura expirou e foi recuperada pelo modelo após consentimento. Consulte [execução e limites](codex-desktop-autonomous.md). Não houve novo teste físico Windows nem múltiplos monitores.
 
 A bateria Codex desktop Ubuntu passou **10/10 rodadas independentes**, sem falhas/timeouts de abertura, após a correção de concorrência/persistência `accdf9b`. [Evidências e limites](evidence/codex-desktop-repeatability-ubuntu/README.md). A revisão identificou [pendências específicas do Windows](revisao-desktop.md), incluindo limpeza de entradas no encerramento forçado; CI verde não as comprova resolvidas.
+
+## Múltiplos monitores Ubuntu
+
+Implementação com múltiplos streams e coordenadas por monitor em [duas telas](ubuntu-multimonitor.md). Os resultados históricos acima foram obtidos com monitor único; não são evidência do suporte novo. A seleção da tela não muda o foco de teclado.
