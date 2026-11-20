@@ -190,7 +190,7 @@ async function main() {
       await page.evaluate(t => { document.title = t; }, title);
       execFileSync('powershell.exe', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-        resolve(root, 'scripts/desktop/win-raise.ps1'), '-Title', title,
+        resolve(root, 'scripts/desktop/win-raise.ps1'), '-Title', title, '-Once',
       ], { stdio: 'pipe' });
     } else {
       await page.bringToFront();

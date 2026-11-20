@@ -1,0 +1,85 @@
+{
+  "timestamp": "2026-11-20T23:46:32.144Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "harness": "claude",
+  "harnessVersion": "2.1.329 (Claude Code)",
+  "model": "claude-sonnet-5-5",
+  "libreOffice": {
+    "installed": true,
+    "bin": "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+    "source": "standard-path"
+  },
+  "format": "ods",
+  "savePath": "<repo>\\artifacts\\multiapp-claude-1795218391\\vendas-resumo.ods",
+  "exitCode": 0,
+  "timedOut": false,
+  "error": null,
+  "pass": true,
+  "verification": {
+    "pass": true,
+    "format": "ods",
+    "sheetFound": true,
+    "sheetName": "Resumo",
+    "sheetsFound": [
+      "vendas",
+      "Resumo"
+    ],
+    "expectedTotals": {
+      "Centro-Oeste": 162483.56,
+      "Nordeste": 185410.79,
+      "Norte": 273169.28,
+      "Sudeste": 155715.22,
+      "Sul": 189942.58
+    },
+    "observedTotals": {
+      "Norte": 273169.28,
+      "Nordeste": 185410.79,
+      "Centro-Oeste": 162483.56,
+      "Sudeste": 155715.22,
+      "Sul": 189942.58
+    },
+    "missingRegions": [],
+    "mismatchedRegions": [],
+    "details": "Verified \"Resumo\" (ods): all 5 region totals match vendas.csv within tolerance 0.02"
+  },
+  "downloadedCsv": {
+    "bytes": 7391,
+    "sha256": "ed5dfc597e7eed076b1f9de94513842ba33b2c3e61a047b5fc3c01abde026113"
+  },
+  "usage": {
+    "input_tokens": 76,
+    "cache_creation_input_tokens": 158342,
+    "cache_read_input_tokens": 2830789,
+    "output_tokens": 7875,
+    "output_tokens_details": {
+      "thinking_tokens": 1590
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 158342,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 743,
+        "cache_read_input_tokens": 161784,
+        "cache_creation_input_tokens": 137,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 137
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "costUsd": 0.9955271000000001
+}
