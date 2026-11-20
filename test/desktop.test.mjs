@@ -110,12 +110,17 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
 });
 test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
  const { rows, markdown } = await collectEvidenceMetrics();
- assert.equal(rows.length, 17);
- assert.equal(rows.filter(r => r.success).length, 16);
+ assert.equal(rows.length, 27);
+ assert.equal(rows.filter(r => r.success).length, 25);
  const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
  assert.equal(rows.find(r=>r.id==='codex-desktop-autonomous-ubuntu').mode, 'xdg-desktop-portal (autônomo)');
  assert.equal(rows.filter(r=>r.id.startsWith('desktop-repeat-')).length, 10);
  assert.equal(rows.find(r=>r.id==='codex-dual-autonomous-ubuntu').mode,'xdg-desktop-portal (autônomo, 2 telas)');
+ const dualRepeat = rows.filter(r=>r.id.startsWith('dual-repeat-'));
+ assert.equal(dualRepeat.length, 10);
+ assert.equal(dualRepeat.filter(r=>r.success).length, 9);
+ assert.equal(rows.find(r=>r.id==='dual-repeat-10').success,false);
+ assert.ok(dualRepeat.every(r=>r.mode==='xdg-desktop-portal (autônomo, 2 telas)'));
  assert.equal(scale125.steps, 42);
  assert.equal(scale125.avgActionMs, 261);
  assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);

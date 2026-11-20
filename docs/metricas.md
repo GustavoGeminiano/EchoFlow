@@ -27,6 +27,16 @@ npm run metrics
 | desktop-repeat-09 | 2026-11-18 12:52:36 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 8 | 5.44 | 259 | 197939 / 368 | n/a |
 | desktop-repeat-10 | 2026-11-18 12:53:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.10 | 244 | 219828 / 400 | n/a |
 | codex-dual-autonomous-ubuntu | 2026-11-20 19:06:57 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 18 | 8.58 | 271 | 348342 / 681 | n/a |
+| dual-repeat-01 | 2026-11-20 19:34:36 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 15 | 21.55 | 248 | 272467 / 553 | n/a |
+| dual-repeat-02 | 2026-11-20 19:35:33 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 19 | 16.33 | 298 | 308695 / 659 | n/a |
+| dual-repeat-03 | 2026-11-20 19:36:32 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 15 | 51.02 | 226 | 290557 / 623 | n/a |
+| dual-repeat-04 | 2026-11-20 19:38:12 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 22 | 26.16 | 352 | 334370 / 627 | n/a |
+| dual-repeat-05 | 2026-11-20 19:39:17 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 19 | 19.30 | 221 | 334542 / 632 | n/a |
+| dual-repeat-06 | 2026-11-20 19:40:16 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 16 | 9.45 | 225 | 372159 / 617 | n/a |
+| dual-repeat-07 | 2026-11-20 19:41:09 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 16 | 21.76 | 233 | 376402 / 636 | n/a |
+| dual-repeat-08 | 2026-11-20 19:42:13 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 16 | 10.55 | 228 | 398601 / 655 | n/a |
+| dual-repeat-09 | 2026-11-20 19:44:05 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 21 | 27.86 | 286 | 341893 / 686 | n/a |
+| dual-repeat-10 | 2026-11-20 19:45:08 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Não | 10 | 25.54 | 207 | 190584 / 406 | n/a |
 
 Notas:
 - `Tempo (s)` nas execuções `desktop-acceptance` inclui o tempo de aprovação humana do diálogo `open` (`6.04 s` em `1x` e `4.64 s` em `1.25x`); `Latência média (ms)` mede exclusivamente as 40 ações pós-`open`.
@@ -42,3 +52,5 @@ A linha `codex-desktop-autonomous-ubuntu` mede a rodada nativa do modelo. Os 9 r
 As linhas `desktop-repeat-01` a `desktop-repeat-10` formam uma bateria predefinida e independente: **10/10 sucessos**, zero falhas/timeouts de abertura, meta >=9/10 atingida para Codex desktop Ubuntu/monitor único/escala 1:1. A rodada inicial e as suítes guiadas não entram no denominador. [Detalhes por tentativa](evidence/codex-desktop-repeatability-ubuntu/README.md). Uso agregado: 2027897 tokens de entrada (1820288 em cache), 3794 de saída; custo monetário indisponível.
 
 A linha `codex-dual-autonomous-ubuntu` é uma única rodada com o modelo nos dois monitores, com 17 chamadas bem-sucedidas e 1 erro inicial de descoberta recuperado. Ela é separada da bateria 10/10 de um monitor. Foram verificados dois formulários, dois downloads e dois resets. [Evidências e limites](evidence/codex-dual-monitor-autonomous-ubuntu/README.md).
+
+As linhas `dual-repeat-01` a `dual-repeat-10` formam uma bateria própria de DUAS telas: **9/10 tarefas aprovadas**, meta ≥9/10 atingida, 158 chamadas MCP bem-sucedidas e 11 com erro. A tentativa 10 concluiu DP-1, mas encontrou a fixture HDMI-1 encoberta e parou; falha preservada. Dez erros foram descoberta antes de open e um foi timeout de consentimento recuperado na rodada 3. A amostra não se mistura com a rodada inicial nem com a bateria de um monitor. [Detalhes, autoria e limites](evidence/codex-dual-monitor-repeatability-ubuntu/README.md). Tempo soma chamadas do backend, inclusive consentimento/timeout; não é duração ponta a ponta.
