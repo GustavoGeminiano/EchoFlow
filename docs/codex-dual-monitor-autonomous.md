@@ -30,3 +30,11 @@ Uso retornado: 348342 tokens de entrada (330624 em cache), 681 de saída. Custo 
 ## Continuidade
 
 O runner depende do backend de duas telas do PR #5 e da correção/validação física do PR #6. Não generalizar para Windows, outros harnesses, escala mista ou outras tarefas. Antes de registrar repetibilidade em duas telas, definir e concluir uma bateria própria sem misturar a rodada inicial ou resultados antigos.
+
+## Bateria de 10 rodadas nas duas telas
+
+```sh
+ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:repeat
+```
+
+A bateria registra `dualMonitor=true` no consolidado e em cada tentativa. O cenário é propagado explicitamente ao processo filho e resultados de um monitor não podem satisfazer a meta dupla. A rodada funcional inicial acima permanece separada. São 10 turnos/processos/diretórios independentes, com meta de pelo menos 9 sucessos; falhas não são substituídas. Duas falhas tornam a meta impossível e encerram a bateria como não aprovada, preservando a amostra parcial. O operador deve acompanhar os consentimentos do Ubuntu e manter os controles livres; o uso do modelo é consumido a cada rodada.
