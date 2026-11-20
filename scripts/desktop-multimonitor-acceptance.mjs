@@ -97,11 +97,14 @@ try{
  const targetFrame=await call({action:'screenshot',monitor:to.monitor.id});
  const {bounds:before}=await from.window.cdp.send('Browser.getWindowBounds',{windowId:from.window.windowId});
  const x=(before.left+before.width-200-from.window.physical.x)*startFrame.width/startFrame.logicalWidth;
- const y=(before.top+16-from.window.physical.y)*startFrame.height/startFrame.logicalHeight;
+ // Chromium CSD bounds include an invisible resize/shadow band. Aim inside its visible title strip.
+ const y=(before.top+40-from.window.physical.y)*startFrame.height/startFrame.logicalHeight;
  const end={x:(to.monitor.logicalWidth-220)*targetFrame.width/targetFrame.logicalWidth,y:100*targetFrame.height/targetFrame.logicalHeight};
  await call({action:'drag',monitor:from.monitor.id,x,y,toMonitor:to.monitor.id,toX:end.x,toY:end.y});
  const {bounds:after}=await from.window.cdp.send('Browser.getWindowBounds',{windowId:from.window.windowId});
- report.crossMonitorDrag={before,after,success:after.left>=to.window.physical.x && after.left<to.window.physical.x+to.window.physical.width};
+ report.crossMonitorDrag={before,after,success:after.left>=to.window.physical.x && after.top>=to.window.physical.y
+  && after.left+after.width<=to.window.physical.x+to.window.physical.width
+  && after.top+after.height<=to.window.physical.y+to.window.physical.height};
  await call({action:'stop'});stopped=true;
  const post=await client.callTool({name:'desktop',arguments:{action:'screenshot'}},undefined,{timeout:60000});
  report.postStopRejected=post.isError===true;

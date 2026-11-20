@@ -176,7 +176,12 @@ class Desktop:
                 self.notify('NotifyPointerButton', 'iu', [button, 1])
                 try:
                     if action == 'drag':
+                        # Activate the client's/compositor's drag threshold before crossing streams.
                         time.sleep(.03)
+                        w, _ = self.monitors[self.selected]['pixels']
+                        nudge = 8 if a['x'] + 8 < w else -min(8, a['x'])
+                        self.move(a['x'] + nudge, a['y'])
+                        time.sleep(.05)
                         self.move(a['toX'], a['toY'], a.get('toMonitor', self.selected))
                     time.sleep(.05)
                 finally:

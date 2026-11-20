@@ -49,3 +49,9 @@ O teste identifica cada janela por posição/tamanho do portal e do Mutter. Se a
 - Testes portáveis exercitam seleção, isolamento das capturas, escala por stream (incluindo 1,25), origem/destino do arraste, IDs/limites inválidos e limpeza usando portal/PipeWire simulados. Escala mista física exige teste específico.
 
 Fontes: [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html), [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html).
+
+## Resultado no computador de Gustavo
+
+A suíte física passou no Ubuntu Wayland com HDMI-1 1440×900 em (0,0) e DP-1 1360×768 em (1440,132), ambas escala 1: **20/20 alvos por tela**, clique/digitação/confirmação/reset nos dois monitores, arraste da janela de teste entre telas e rejeição pós-stop. [Relatório, auditoria e tentativas de depuração](evidence/ubuntu-multimonitor/README.md).
+
+O arraste inclui um pequeno movimento inicial antes do salto ao stream de destino para ativar o limiar do cliente/compositor. O teste de barra de título leva em conta a faixa invisível de sombra/redimensionamento do Chromium. Não extrapolar esse resultado para escala mista, Windows ou autonomia do modelo usando as duas telas.

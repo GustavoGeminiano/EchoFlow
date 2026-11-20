@@ -78,7 +78,7 @@ class MonitorsTest(unittest.TestCase):
     def test_drag_crosses_streams_and_captures_destination(self):
         r=self.desktop.action({'action':'drag','monitor':0,'x':5,'y':5,'toMonitor':1,'toX':850,'toY':480})
         moves=[c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1]=='NotifyPointerMotionAbsolute']
-        self.assertEqual(moves,[(101,5.,5.),(202,680.,384.)])
+        self.assertEqual(moves,[(101,5.,5.),(101,13.,5.),(202,680.,384.)])
         buttons=[c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1]=='NotifyPointerButton']
         self.assertEqual(buttons,[(272,1),(272,0)])
         self.assertEqual(r['monitor'],1)

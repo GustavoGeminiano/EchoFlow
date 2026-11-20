@@ -1,0 +1,189 @@
+{
+  "timestamp": "2026-11-20T18:50:19.846Z",
+  "platform": "linux",
+  "scenario": "native-ubuntu-multimonitor",
+  "topology": [
+    {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "connectors": [
+        "HDMI-1"
+      ],
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "x": 1440,
+      "y": 132,
+      "scale": 1,
+      "connectors": [
+        "DP-1"
+      ],
+      "width": 1360,
+      "height": 768
+    }
+  ],
+  "monitors": [
+    {
+      "id": 0,
+      "connectors": [
+        "HDMI-1"
+      ],
+      "position": [
+        0,
+        0
+      ],
+      "physical": {
+        "width": 1440,
+        "height": 900
+      },
+      "logical": {
+        "width": 1440,
+        "height": 900
+      },
+      "calibration": {
+        "pxX": 1,
+        "pxY": 1
+      },
+      "confirmed": {
+        "value": "EchoFlow OK",
+        "success": "true"
+      },
+      "final": {
+        "value": "",
+        "success": "false",
+        "hits": [
+          13,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ]
+      },
+      "success": true
+    },
+    {
+      "id": 1,
+      "connectors": [
+        "DP-1"
+      ],
+      "position": [
+        1440,
+        132
+      ],
+      "physical": {
+        "width": 1360,
+        "height": 768
+      },
+      "logical": {
+        "width": 1360,
+        "height": 768
+      },
+      "calibration": {
+        "pxX": 1,
+        "pxY": 1
+      },
+      "confirmed": {
+        "value": "EchoFlow OK",
+        "success": "true"
+      },
+      "final": {
+        "value": "",
+        "success": "false",
+        "hits": [
+          8,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ]
+      },
+      "success": true
+    }
+  ],
+  "success": false,
+  "inputGranted": true,
+  "portalMonitors": [
+    {
+      "id": 0,
+      "streamId": 88,
+      "sourceId": "1",
+      "position": [
+        0,
+        0
+      ],
+      "logicalWidth": 1440,
+      "logicalHeight": 900,
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "id": 1,
+      "streamId": 81,
+      "sourceId": "0",
+      "position": [
+        1440,
+        132
+      ],
+      "logicalWidth": 1360,
+      "logicalHeight": 768,
+      "width": null,
+      "height": null
+    }
+  ],
+  "crossMonitorDrag": {
+    "before": {
+      "left": 45,
+      "top": 40,
+      "width": 1000,
+      "height": 650,
+      "windowState": "normal"
+    },
+    "after": {
+      "left": 45,
+      "top": 40,
+      "width": 1000,
+      "height": 650,
+      "windowState": "normal"
+    },
+    "success": false
+  },
+  "postStopRejected": true,
+  "steps": 61,
+  "successfulActions": 60,
+  "capturesByMonitor": {
+    "0": 30,
+    "1": 29
+  }
+}
