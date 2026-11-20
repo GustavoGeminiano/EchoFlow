@@ -233,7 +233,8 @@ export async function runHarnessGoal(options) {
       cwd: workDir,
       env: childEnv,
       shell: inv.shell,
-      detached: process.platform !== 'win32',
+      // Same process group as harness-run, so the app's group kill (SIGKILL to -pid) also reaches the harness.
+      detached: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
