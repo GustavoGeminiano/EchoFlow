@@ -20,9 +20,9 @@ class Desktop:
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.session = None
-        self.pipeline = None
+        self.monitors = []
+        self.selected = 0
         self.fd = None
-        self.size = None
 
     def call(self, interface, method, signature, args, path=PATH):
         return self.bus.call_sync(BUS, path, interface, method, GLib.Variant(signature, args),
@@ -59,45 +59,70 @@ class Desktop:
             if GLib.MainContext.default().find_source_by_id(timer):
                 GLib.source_remove(timer)
 
-    def open(self):
+    def open(self, monitor_index=0):
         self.close()
         self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
             'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
         self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, {'types': GLib.Variant('u', 3)}])
         self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
-            'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', False),
+            'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', True),
             'cursor_mode': GLib.Variant('u', 2)}])
         result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
         self.devices = result.get('devices', 0)
         streams = result.get('streams', [])
-        if len(streams) != 1 or not streams[0][1].get('size'):
-            raise RuntimeError('Exactly one monitor with logical size is required')
-        self.node, props = streams[0]
-        self.size = props['size']
+        if not streams:
+            raise RuntimeError('No monitor was granted by the portal')
         reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
             GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
         self.fd = fds.get(reply.unpack()[0])
-        self.pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={self.node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
-        self.sink = self.pipeline.get_by_name('frame')
-        self.pipeline.set_state(Gst.State.PLAYING)
+        for index, (node, props) in enumerate(streams):
+            size = props.get('logical_size', props.get('size'))
+            if not size or len(size) != 2 or min(size) <= 0:
+                raise RuntimeError('Portal monitor has no valid logical size')
+            monitor = {'id': index, 'node': node, 'size': size,
+                       'position': props.get('position'), 'pixels': None,
+                       'sourceId': props.get('id')}
+            self.monitors.append(monitor)
+            pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
+            monitor['pipeline'] = pipeline
+            monitor['sink'] = pipeline.get_by_name('frame')
+            pipeline.set_state(Gst.State.PLAYING)
+        self.select(monitor_index)
         return self.capture()
 
+    def select(self, index):
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.monitors):
+            raise ValueError('Unknown monitor; use IDs from list_monitors in this session')
+        self.selected = index
+        return self.monitors[index]
+
+    def metadata(self):
+        return [{'id': m['id'], 'streamId': m['node'], 'sourceId': m['sourceId'],
+                 'position': m['position'], 'logicalWidth': m['size'][0], 'logicalHeight': m['size'][1],
+                 'width': m['pixels'][0] if m['pixels'] else None,
+                 'height': m['pixels'][1] if m['pixels'] else None}
+                for m in self.monitors]
+
     def capture(self):
-        if not self.pipeline:
+        if not self.monitors:
             raise RuntimeError('Call open first')
-        # Drain any queued frame, then wait for one delivered after this request.
-        self.sink.emit('try-pull-sample', 0)
-        sample = self.sink.emit('try-pull-sample', 5 * Gst.SECOND)
+        monitor = self.monitors[self.selected]
+        sink = monitor['sink']
+        # Drain any queued frame, then wait for a newly delivered frame.
+        sink.emit('try-pull-sample', 0)
+        sample = sink.emit('try-pull-sample', 5 * Gst.SECOND)
         if sample is None:
             raise RuntimeError('No fresh PipeWire frame within 5 seconds')
         buf = sample.get_buffer()
         data = buf.extract_dup(0, buf.get_size())
-        # PNG IHDR dimensions are physical pixels, while portal input is logical.
         import struct
-        width, height = struct.unpack('>II', data[16:24])
-        self.pixels = (width, height)
-        return {'image': base64.b64encode(data).decode(), 'width': width, 'height': height,
-                'logicalWidth': self.size[0], 'logicalHeight': self.size[1],
+        pixels = struct.unpack('>II', data[16:24])
+        if monitor['pixels'] is not None and pixels != monitor['pixels']:
+            raise RuntimeError('Monitor resolution changed; reopen the portal session')
+        monitor['pixels'] = pixels
+        return {'image': base64.b64encode(data).decode(), 'width': pixels[0], 'height': pixels[1],
+                'logicalWidth': monitor['size'][0], 'logicalHeight': monitor['size'][1],
+                'monitor': self.selected, 'monitors': self.metadata(),
                 'coordinateSpace': 'screenshot-pixels', 'backend': 'xdg-desktop-portal',
                 'grantedDevices': self.devices, 'inputGranted': self.devices & 3 == 3}
 
@@ -106,11 +131,23 @@ class Desktop:
             raise RuntimeError('Call open first')
         self.call(RD, method, '(oa{sv}' + suffix + ')', (self.session, {}, *values))
 
-    def move(self, x, y):
-        w, h = self.pixels
+    def validate_point(self, index, x, y):
+        self.select(index)
+        monitor = self.monitors[index]
+        if monitor['pixels'] is None:
+            self.capture()
+        w, h = monitor['pixels']
         if not (0 <= x < w and 0 <= y < h):
-            raise ValueError('Coordinates outside the selected screenshot')
-        self.notify('NotifyPointerMotionAbsolute', 'udd', [self.node, x*self.size[0]/w, y*self.size[1]/h])
+            raise ValueError('Coordinates outside the selected monitor screenshot')
+        return monitor
+
+    def move(self, x, y, index=None):
+        if index is None:
+            index = self.selected
+        monitor = self.validate_point(index, x, y)
+        w, h = monitor['pixels']
+        self.notify('NotifyPointerMotionAbsolute', 'udd',
+                    [monitor['node'], x*monitor['size'][0]/w, y*monitor['size'][1]/h])
 
     def key(self, sym, down):
         self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
@@ -118,14 +155,19 @@ class Desktop:
     def action(self, a):
         action = a['action']
         if action == 'open':
-            return self.open()
+            return self.open(a.get('monitor', 0))
         if action == 'close':
             self.close()
             return {'closed': True}
-        if not self.pipeline:
+        if not self.monitors:
             raise RuntimeError('Call open first')
-        if action not in ('screenshot', 'wait') and self.devices & 3 != 3:
+        self.select(a.get('monitor', self.selected))
+        if action not in ('screenshot', 'wait', 'list_monitors', 'select_monitor') and self.devices & 3 != 3:
             raise RuntimeError('Input permission not granted. Reopen and enable remote control in the Ubuntu dialog')
+        if action == 'drag':
+            origin = self.selected
+            self.validate_point(a.get('toMonitor', origin), a['toX'], a['toY'])
+            self.select(origin)
         if action in ('click', 'double_click', 'right_click', 'move', 'drag') or (action == 'scroll' and 'x' in a and 'y' in a):
             self.move(a['x'], a['y'])
         if action in ('click', 'double_click', 'right_click', 'drag'):
@@ -135,7 +177,7 @@ class Desktop:
                 try:
                     if action == 'drag':
                         time.sleep(.03)
-                        self.move(a['toX'], a['toY'])
+                        self.move(a['toX'], a['toY'], a.get('toMonitor', self.selected))
                     time.sleep(.05)
                 finally:
                     self.notify('NotifyPointerButton', 'iu', [button, 0])
@@ -171,9 +213,11 @@ class Desktop:
         return self.capture()
 
     def close(self):
-        if self.pipeline:
-            self.pipeline.set_state(Gst.State.NULL)
-            self.pipeline = None
+        for monitor in self.monitors:
+            if monitor.get('pipeline'):
+                monitor['pipeline'].set_state(Gst.State.NULL)
+        self.monitors = []
+        self.selected = 0
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
