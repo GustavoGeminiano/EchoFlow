@@ -60,14 +60,14 @@ function Get-DesktopMonitors {
       height = $m.height
     })
   }
-  return ,$list.ToArray()
+  return $list.ToArray()
 }
 
 function Capture-MonitorBitmap($monitor) {
   return @{
-    image = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("png-mon-$($monitor.id)"))
-    width = [int]$monitor.width
-    height = [int]$monitor.height
+    image = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("png-mon-$($monitor['id'])"))
+    width = [int]$monitor['width']
+    height = [int]$monitor['height']
   }
 }
 

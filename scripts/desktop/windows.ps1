@@ -107,14 +107,14 @@ function Get-DesktopMonitors {
       height = [int]$b.Height
     })
   }
-  return ,$result.ToArray()
+  return $result.ToArray()
 }
 
 function Capture-MonitorBitmap($monitor) {
-  $left = [int]$monitor.position[0]
-  $top = [int]$monitor.position[1]
-  $width = [int]$monitor.width
-  $height = [int]$monitor.height
+  $left = [int]$monitor['position'][0]
+  $top = [int]$monitor['position'][1]
+  $width = [int]$monitor['width']
+  $height = [int]$monitor['height']
   $bmp = New-Object System.Drawing.Bitmap($width, $height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   try {
@@ -180,17 +180,17 @@ function Get-MonitorsMetadata {
   $meta = New-Object System.Collections.Generic.List[hashtable]
   foreach ($m in $script:monitors) {
     $meta.Add(@{
-      id = [int]$m.id
-      streamId = [int]$m.streamId
-      sourceId = [string]$m.sourceId
-      position = @([int]$m.position[0], [int]$m.position[1])
-      logicalWidth = [int]$m.logicalWidth
-      logicalHeight = [int]$m.logicalHeight
-      width = if ($null -ne $m.width) { [int]$m.width } else { $null }
-      height = if ($null -ne $m.height) { [int]$m.height } else { $null }
+      id = [int]$m['id']
+      streamId = [int]$m['streamId']
+      sourceId = [string]$m['sourceId']
+      position = @([int]$m['position'][0], [int]$m['position'][1])
+      logicalWidth = [int]$m['logicalWidth']
+      logicalHeight = [int]$m['logicalHeight']
+      width = if ($null -ne $m['width']) { [int]$m['width'] } else { $null }
+      height = if ($null -ne $m['height']) { [int]$m['height'] } else { $null }
     })
   }
-  return ,$meta.ToArray()
+  return $meta.ToArray()
 }
 
 function Capture-Screen {
@@ -199,17 +199,17 @@ function Capture-Screen {
   }
   $monitor = $script:monitors[$script:selectedMonitor]
   $captured = Capture-MonitorBitmap $monitor
-  if ($null -ne $captured.width -and $null -ne $captured.height) {
-    $monitor.width = [int]$captured.width
-    $monitor.height = [int]$captured.height
+  if ($null -ne $captured['width'] -and $null -ne $captured['height']) {
+    $monitor['width'] = [int]$captured['width']
+    $monitor['height'] = [int]$captured['height']
   }
   return @{
     ok = $true
-    image = [string]$captured.image
-    width = [int]$monitor.width
-    height = [int]$monitor.height
-    logicalWidth = [int]$monitor.logicalWidth
-    logicalHeight = [int]$monitor.logicalHeight
+    image = [string]$captured['image']
+    width = [int]$monitor['width']
+    height = [int]$monitor['height']
+    logicalWidth = [int]$monitor['logicalWidth']
+    logicalHeight = [int]$monitor['logicalHeight']
     monitor = [int]$script:selectedMonitor
     monitors = @(Get-MonitorsMetadata)
     coordinateSpace = 'screenshot-pixels'
@@ -222,7 +222,7 @@ function Capture-Screen {
 function Assert-PointInMonitor($monitorIndex, [double]$x, [double]$y) {
   $idx = Resolve-MonitorIndex $monitorIndex
   $m = $script:monitors[$idx]
-  if ($x -lt 0 -or $x -ge $m.width -or $y -lt 0 -or $y -ge $m.height) {
+  if ($x -lt 0 -or $x -ge [double]$m['width'] -or $y -lt 0 -or $y -ge [double]$m['height']) {
     throw 'Coordinates outside the selected monitor screenshot'
   }
   return $m
@@ -230,12 +230,12 @@ function Assert-PointInMonitor($monitorIndex, [double]$x, [double]$y) {
 
 function Move-Pointer([double]$x, [double]$y, $monitorIndex = $script:selectedMonitor) {
   $m = Assert-PointInMonitor $monitorIndex $x $y
-  $localX = [int][Math]::Floor(($x * $m.logicalWidth) / $m.width)
-  $localY = [int][Math]::Floor(($y * $m.logicalHeight) / $m.height)
-  if ($localX -ge $m.logicalWidth) { $localX = $m.logicalWidth - 1 }
-  if ($localY -ge $m.logicalHeight) { $localY = $m.logicalHeight - 1 }
-  $globalX = [int]$m.position[0] + $localX
-  $globalY = [int]$m.position[1] + $localY
+  $localX = [int][Math]::Floor(($x * [double]$m['logicalWidth']) / [double]$m['width'])
+  $localY = [int][Math]::Floor(($y * [double]$m['logicalHeight']) / [double]$m['height'])
+  if ($localX -ge [int]$m['logicalWidth']) { $localX = [int]$m['logicalWidth'] - 1 }
+  if ($localY -ge [int]$m['logicalHeight']) { $localY = [int]$m['logicalHeight'] - 1 }
+  $globalX = [int]$m['position'][0] + $localX
+  $globalY = [int]$m['position'][1] + $localY
   $moved = Invoke-SetCursorPos $globalX $globalY
   if (-not $moved) {
     throw 'SetCursorPos failed to move pointer'
@@ -344,7 +344,7 @@ function Invoke-Action($a) {
     try {
       Invoke-Sleep 30
       $origMon = $script:monitors[$origin]
-      $nudge = if (([double]$a.x + 8) -lt $origMon.width) { 8 } else { -[Math]::Min(8, [double]$a.x) }
+      $nudge = if (([double]$a.x + 8) -lt [double]$origMon['width']) { 8 } else { -[Math]::Min(8, [double]$a.x) }
       Move-Pointer ([double]$a.x + $nudge) ([double]$a.y) $origin
       Invoke-Sleep 50
       Move-Pointer ([double]$a.toX) ([double]$a.toY) $target
