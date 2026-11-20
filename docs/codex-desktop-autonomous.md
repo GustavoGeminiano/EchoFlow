@@ -59,3 +59,7 @@ Planeja 10 rodadas independentes com consentimento humano por rodada e controles
 Veja [a revisão técnica](revisao-desktop.md), incluindo correções de concorrência/persistência e pendências específicas do Windows. Esta revisão não substitui revisão independente da equipe.
 
 A bateria de 18/11/2026 terminou com **10/10 sucessos**, zero falhas e zero aberturas expiradas no código `accdf9b`. Os dez turnos/diretórios foram reavaliados com dados originais; a demonstração inicial permanece separada. Consulte [relatório e tabela por tentativa](evidence/codex-desktop-repeatability-ubuntu/README.md). A meta >=9/10 foi atingida somente para Codex/Ubuntu nesta fixture, escala 1:1 e monitor único. Isso não mede taxa geral em outras tarefas/ambientes.
+
+## Modelo nas duas telas
+
+`ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:autonomous` prepara uma fixture em cada monitor e exige confirmação/download/reset nos dois. Uma rodada real foi validada; veja [a avaliação independente e as evidências](codex-dual-monitor-autonomous.md). O modo de monitor único e sua bateria histórica continuam separados.
