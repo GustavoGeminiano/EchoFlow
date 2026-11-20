@@ -26,6 +26,7 @@ npm run metrics
 | desktop-repeat-08 | 2026-11-18 12:51:50 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 8.18 | 266 | 219743 / 382 | n/a |
 | desktop-repeat-09 | 2026-11-18 12:52:36 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 8 | 5.44 | 259 | 197939 / 368 | n/a |
 | desktop-repeat-10 | 2026-11-18 12:53:11 | codex-exec | xdg-desktop-portal (autônomo) | linux | Sim | 9 | 4.10 | 244 | 219828 / 400 | n/a |
+| codex-dual-autonomous-ubuntu | 2026-11-20 19:06:57 | codex-exec | xdg-desktop-portal (autônomo, 2 telas) | linux | Sim | 18 | 8.58 | 271 | 348342 / 681 | n/a |
 
 Notas:
 - `Tempo (s)` nas execuções `desktop-acceptance` inclui o tempo de aprovação humana do diálogo `open` (`6.04 s` em `1x` e `4.64 s` em `1.25x`); `Latência média (ms)` mede exclusivamente as 40 ações pós-`open`.
@@ -39,3 +40,5 @@ Notas:
 A linha `codex-desktop-autonomous-ubuntu` mede a rodada nativa do modelo. Os 9 registros incluem a primeira abertura expirada e 8 chamadas bem-sucedidas; latência média de 246 ms considera as 6 ações com captura após a abertura. O tempo soma chamadas do backend (inclusive consentimento/timeout), sem o tempo entre elas gasto pelo modelo. Não comparar essa duração diretamente com tempo total de uma tarefa humana. Uma única rodada aprovada com recuperação não mede repetibilidade.
 
 As linhas `desktop-repeat-01` a `desktop-repeat-10` formam uma bateria predefinida e independente: **10/10 sucessos**, zero falhas/timeouts de abertura, meta >=9/10 atingida para Codex desktop Ubuntu/monitor único/escala 1:1. A rodada inicial e as suítes guiadas não entram no denominador. [Detalhes por tentativa](evidence/codex-desktop-repeatability-ubuntu/README.md). Uso agregado: 2027897 tokens de entrada (1820288 em cache), 3794 de saída; custo monetário indisponível.
+
+A linha `codex-dual-autonomous-ubuntu` é uma única rodada com o modelo nos dois monitores, com 17 chamadas bem-sucedidas e 1 erro inicial de descoberta recuperado. Ela é separada da bateria 10/10 de um monitor. Foram verificados dois formulários, dois downloads e dois resets. [Evidências e limites](evidence/codex-dual-monitor-autonomous-ubuntu/README.md).

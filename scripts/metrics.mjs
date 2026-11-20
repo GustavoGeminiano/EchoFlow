@@ -13,7 +13,7 @@ export function summarizeReport(id, report, extra = {}) {
 
   let mode = 'playwright-browser (determinístico)';
   if (report.openState?.backend) {
-    mode = report.openState.backend + (report.autonomousModel ? ' (autônomo)' : '');
+    mode = report.openState.backend + (report.autonomousModel ? (report.dualMonitor ? ' (autônomo, 2 telas)' : ' (autônomo)') : '');
   } else if (report.autonomousModel) {
     mode = 'playwright-browser (autônomo)';
   }
@@ -115,6 +115,8 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     rows.push(summarizeReport(`desktop-repeat-${String(attempt.index).padStart(2, '0')}`,
       await readJson(`${base}/report.json`), { auditRecords: await readJsonl(`${base}/desktop.jsonl`) }));
   }
+  const dual = await readJson('docs/evidence/codex-dual-monitor-autonomous-ubuntu/report.json');
+  rows.push(summarizeReport('codex-dual-autonomous-ubuntu', dual, {auditRecords:await readJsonl('docs/evidence/codex-dual-monitor-autonomous-ubuntu/desktop.jsonl')}));
   return { rows, markdown: buildMetricsMarkdown(rows) };
 }
 
