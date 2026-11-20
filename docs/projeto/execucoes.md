@@ -1,0 +1,33 @@
+# Execuções de Teste Registradas no Notion (27 registros)
+
+*Registros individuais preservados do Notion; novas execuções devem ser versionadas em `docs/evidence/` + `docs/metricas.md` (`npm run metrics`) e vinculadas na Issue correspondente.*
+
+| Execução | Data | Harness | Sistema | Resultado | Passos | Tempo (s) | Evidências |
+| --- | --- | --- | --- | --- | ---: | ---: | --- |
+| Codex — duas telas Ubuntu — repetibilidade 03/10 | 2026-11-20T19:36:00.000Z | Codex | Ubuntu | Sucesso | 15 | 51.017 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-03 |
+| Codex — duas telas Ubuntu — repetibilidade 06/10 | 2026-11-20T19:40:00.000Z | Codex | Ubuntu | Sucesso | 16 | 9.447 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-06 |
+| Codex — duas telas Ubuntu — repetibilidade 10/10 | 2026-11-20T19:45:00.000Z | Codex | Ubuntu | Falha | 10 | 25.535 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-10 |
+| Codex — duas telas Ubuntu — repetibilidade 02/10 | 2026-11-20T19:35:00.000Z | Codex | Ubuntu | Sucesso | 19 | 16.329 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-02 |
+| Codex — duas telas Ubuntu — repetibilidade 05/10 | 2026-11-20T19:39:00.000Z | Codex | Ubuntu | Sucesso | 19 | 19.304 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-05 |
+| Codex — duas telas Ubuntu — repetibilidade 04/10 | 2026-11-20T19:38:00.000Z | Codex | Ubuntu | Sucesso | 22 | 26.163 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-04 |
+| Codex — duas telas Ubuntu — repetibilidade 07/10 | 2026-11-20T19:41:00.000Z | Codex | Ubuntu | Sucesso | 16 | 21.759 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-07 |
+| Codex — duas telas Ubuntu — repetibilidade 09/10 | 2026-11-20T19:44:00.000Z | Codex | Ubuntu | Sucesso | 21 | 27.86 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-09 |
+| Codex — duas telas Ubuntu — repetibilidade 01/10 | 2026-11-20T19:34:00.000Z | Codex | Ubuntu | Sucesso | 15 | 21.545 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-01 |
+| Codex — duas telas Ubuntu — repetibilidade 08/10 | 2026-11-20T19:42:00.000Z | Codex | Ubuntu | Sucesso | 16 | 10.55 | https://github.com/giuliagranado/EchoFlow/tree/110932b/docs/evidence/codex-dual-monitor-repeatability-ubuntu/attempt-08 |
+| Codex — modelo nas duas telas Ubuntu (rodada funcional) | 2026-11-20T19:06:00.000Z | Codex | Ubuntu | Sucesso | 18 | 8.583 | https://github.com/giuliagranado/EchoFlow/blob/3583566/docs/evidence/codex-dual-monitor-autonomous-ubuntu/report.json |
+| Codex desktop Ubuntu — repetibilidade 8/10 | 2026-11-18T12:51:00.000Z | Codex | Ubuntu | Sucesso | 9 | 8.183 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-08/report.json |
+| Codex desktop Ubuntu — repetibilidade 5/10 | 2026-11-18T12:49:00.000Z | Codex | Ubuntu | Sucesso | 9 | 27.337 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-05/report.json |
+| Codex desktop Ubuntu — repetibilidade 10/10 | 2026-11-18T12:53:00.000Z | Codex | Ubuntu | Sucesso | 9 | 4.103 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-10/report.json |
+| Codex desktop Ubuntu — repetibilidade 7/10 | 2026-11-18T12:51:00.000Z | Codex | Ubuntu | Sucesso | 9 | 5.476 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-07/report.json |
+| Codex desktop Ubuntu — repetibilidade 3/10 | 2026-11-18T12:47:00.000Z | Codex | Ubuntu | Sucesso | 7 | 4.247 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-03/report.json |
+| Codex desktop Ubuntu — repetibilidade 6/10 | 2026-11-18T12:50:00.000Z | Codex | Ubuntu | Sucesso | 7 | 31.216 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-06/report.json |
+| Codex desktop Ubuntu — repetibilidade 9/10 | 2026-11-18T12:52:00.000Z | Codex | Ubuntu | Sucesso | 8 | 5.44 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-09/report.json |
+| Codex desktop Ubuntu — repetibilidade 2/10 | 2026-11-18T12:46:00.000Z | Codex | Ubuntu | Sucesso | 7 | 5.716 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-02/report.json |
+| Codex desktop Ubuntu — repetibilidade 1/10 | 2026-11-18T12:46:00.000Z | Codex | Ubuntu | Sucesso | 9 | 4.722 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-01/report.json |
+| Codex desktop Ubuntu — repetibilidade 4/10 | 2026-11-18T12:48:00.000Z | Codex | Ubuntu | Sucesso | 9 | 6.857 | https://github.com/giuliagranado/EchoFlow/blob/972d848/docs/evidence/codex-desktop-repeatability-ubuntu/attempt-04/report.json |
+| Codex — desktop autônomo Ubuntu (1 rodada com recuperação) | 2026-11-18T12:31:00.000Z | Codex | Ubuntu | Sucesso | 9 | 68.354 | https://github.com/giuliagranado/EchoFlow/blob/9d5a77e/docs/evidence/codex-desktop-autonomous-ubuntu/report.json |
+| desktop-ubuntu-125 (portal 1.25x, 20 alvos) | - | - | Ubuntu | Sucesso | 42 | - | https://github.com/giuliagranado/EchoFlow/blob/feat/ubuntu-desktop-portal/docs/evidence/desktop-ubuntu/report-scale-125.json |
+| codex-autonomous-ubuntu (browser autônomo) | - | Codex | Ubuntu | Sucesso | 6 | - | https://github.com/giuliagranado/EchoFlow/blob/main/docs/evidence/codex-autonomous-ubuntu/report.json |
+| desktop-ubuntu-100 (portal 1:1, 20 alvos) | - | - | Ubuntu | Sucesso | 42 | - | https://github.com/giuliagranado/EchoFlow/blob/feat/ubuntu-desktop-portal/docs/evidence/desktop-ubuntu/report.json |
+| codex-autonomous-blocked (browser autônomo) | - | Codex | Ubuntu | Falha | 0 | - | https://github.com/giuliagranado/EchoFlow/blob/main/docs/evidence/codex-autonomous-ubuntu/blocked-attempt.json |
+| codex-ubuntu (browser determinístico) | - | Codex | Ubuntu | Sucesso | 7 | - | https://github.com/giuliagranado/EchoFlow/blob/main/docs/evidence/codex-ubuntu/report.json |
