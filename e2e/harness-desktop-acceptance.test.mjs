@@ -95,8 +95,15 @@ test('harness-desktop-acceptance passes headless E2E with simulated DesktopSessi
           const downloadPromise = page.waitForEvent('download');
           await page.click('#download-link');
           await downloadPromise;
+          for (let i = 0; i < 100; i++) {
+            const downloaded = await readFile(join(dir, 'echoflow-sample.csv'), 'utf8').catch(() => '');
+            if (downloaded === 'id,name\n1,EchoFlow\n') break;
+            await new Promise(r => setTimeout(r, 20));
+          }
+          await new Promise(r => setTimeout(r, 50));
           await session.execute({ action: 'click', x: 462, y: 232 });
           await page.click('#reset-btn');
+          await page.evaluate(() => new Promise(r => setTimeout(r, 50)));
           await session.execute({ action: 'stop' });
         } finally {
           session.stop();
