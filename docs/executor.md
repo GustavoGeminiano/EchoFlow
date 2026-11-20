@@ -86,11 +86,15 @@ Avalia `chooseMethod` sobre o conjunto rotulado [`test/fixtures/router-cases.jso
 
 O roteador deste documento implementa a camada de decisão do executor híbrido (**PDF-34**): o fallback `vision` consome diretamente o provedor padrão definido no **PDF-24** (`scripts/grounding/providers.mjs`), mantendo custo zero nos passos resolvidos por `code` ou `uia`.
 
-> **Tabela de referência PDF-24 (placeholder — preencher pelo orquestrador após a comparação final):**
+**Decisão proposta para o PDF-24** (20/11/2026; a equipe confirma em [decisoes.md](decisoes.md)):
+- O planejamento continua com o modelo do harness (Claude Code ou Antigravity).
+- Para localizar o alvo de um passo, o executor padrão segue a ordem `code` → `uia` → `vision`.
+- Na etapa `vision`, o modelo padrão é o **LFM3-VL-2B local** (`ollama`, modelo `lfm3-vl`). O Claude Haiku fica como fallback quando não há Ollama.
 
-| Método / Provedor (PDF-24) | Acurácia | Latência média (ms) | Custo médio / passo (USD) | Papel no executor padrão |
+| Método / Provedor (PDF-24) | Acurácia | Latência média | Custo médio / passo (USD) | Papel no executor padrão |
 | --- | --- | --- | --- | --- |
-| `code` (`download` / `readFile`) | _a preencher_ | _a preencher_ | `0` | Prioridade 1 (dados/arquivos/URLs sem UI) |
-| `uia` (Windows `elements` + `click_mark`) | _a preencher_ | _a preencher_ | `0` | Prioridade 2 (alvos textuais não ambíguos no Windows) |
-| `vision` — modelo pequeno (`<preencher>`) | _a preencher_ | _a preencher_ | _a preencher_ | Prioridade 3 / fallback visual padrão |
-| `vision` — modelo grande (`<preencher>`) | _a preencher_ | _a preencher_ | _a preencher_ | Referência / comparação PDF-23 |
+| `code` (`download` / `readFile`) | roteamento 9/9 (eval-router) | não medida | `0` | Prioridade 1 (dados, arquivos e URLs sem UI) |
+| `uia` (Windows `elements` + `click_mark`) | roteamento 13/13; `click_mark` real validado no teste gated | não medida | `0` | Prioridade 2 (alvos textuais não ambíguos no Windows) |
+| `vision` — LFM3-VL-2B local (`lfm3-vl`) | 50/50 no dataset de grounding | 0,73 s | `0` | Prioridade 3 / fallback visual padrão |
+| `vision` — Claude Haiku 5.5 | 47/50 | 3,6 s | ≈ 0,002 | Fallback sem GPU/Ollama |
+| `vision` — Claude Sonnet 5.5 | 50/50 | 3,3 s | ≈ 0,039 | Referência PDF-23 |

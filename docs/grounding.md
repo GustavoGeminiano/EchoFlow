@@ -73,3 +73,22 @@ O script `scripts/grounding/eval.mjs` executa `locate` para cada item, verifica 
    ```
 
 Com os dois `summary.json` gerados em `artifacts/`, compare `accuracy`, `meanLatencyMs` e `totalCostUsd` (e inspecione os erros por `layout`/`targetType` cruzando `results.jsonl` com `labels.jsonl`) para embasar a decisão do executor padrão (**PDF-24**).
+
+## Resultados PDF-23 (20/11/2026, Windows 11, RX 7600 8 GB)
+
+Dataset: 50 telas sintéticas de `datasets/grounding/` (pt-BR). Acerto = ponto dentro da caixa rotulada. Modelos locais via Ollama 0.40.16 na GPU, com a config de amostragem oficial embutida no Modelfile.
+
+| Modelo | Onde roda | Acerto | Latência média | Custo (50 itens) |
+| --- | --- | ---: | ---: | ---: |
+| Claude Sonnet 5.5 (`claude -p`) | API | **50/50** | 3,3 s | US$ 1,93 |
+| Claude Haiku 5.5 | API | 47/50 | 3,6 s | US$ 0,10 |
+| **LFM3-VL-2B** (`lfm3-vl`, Q4_K_M), prompt de caixa nativa 0–1000 | local | **50/50** | **0,73 s** | 0 |
+| LFM3-Omni-2B (`lfm3-omni`), prompt de caixa nativa | local | 45/50 | 0,78 s | 0 |
+| LFM3-VL-2B com o prompt genérico de ponto JSON | local | 37/50 (6 respostas mal formadas) | 0,73 s | 0 |
+| Qwen3-VL-2B (`qwen3-vl:2b`) | local | 45/50 | 5,9 s | 0 |
+| LFM2.5-VL 1.6B / 3B (Q8_0; removidos depois) | local | 1/50 / 3/50 | 6–7 s | 0 |
+
+Leituras:
+- O dataset é fácil para modelos grandes: o Sonnet satura em 100%. Para separar melhor os modelos, o próximo passo é um conjunto mais difícil, com ícones sem texto, rótulos duplicados e telas reais de apps.
+- O formato do prompt pesa mais que o tamanho do modelo. Com sua caixa nativa, o LFM3-VL sobe de 74% para 100%. O provider `ollama` usa o prompt de caixa para `lfm3*`; `ECHOFLOW_GROUNDING_PROMPT=point` força o prompt genérico.
+- O LFM3-VL roda 4,5× mais rápido que o Sonnet e sem custo. Ele é o padrão do provider `ollama`.

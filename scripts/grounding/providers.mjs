@@ -20,7 +20,7 @@ export function resolveModel(providerName, options = {}) {
   switch (providerName) {
     case 'claude': return 'sonnet';
     case 'agy': return null;
-    case 'ollama': return 'qwen2.5vl:7b';
+    case 'ollama': return 'lfm3-vl';
     case 'mock': return 'mock';
     default: return null;
   }
@@ -201,7 +201,14 @@ export function parseOllamaResponse(data) {
     throw new Error(`Ollama error: ${data.error}`);
   }
   const raw = data.response;
-  const { x, y } = parseCoordinateJson(raw);
+  let x, y;
+  try { ({ x, y } = parseCoordinateJson(raw)); } catch (error) {
+    // Small VLMs often answer in their native box format ([x1,y1,x2,y2], possibly nested in a field): use its center.
+    // shortcut: takes the first 4 numbers in the reply; upgrade to per-model parsers if a model mixes extra numbers in.
+    const n = (String(raw).match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    if (n.length < 4) throw error;
+    x = Math.round((n[0] + n[2]) / 2); y = Math.round((n[1] + n[3]) / 2);
+  }
   return {
     x,
     y,
@@ -361,7 +368,11 @@ export function createProvider(name, options = {}) {
         const t0 = performance.now();
         const absPath = resolve(imagePath);
         const base64Data = (await readFile(absPath)).toString('base64');
-        const prompt = buildGroundingPrompt({ width, height, instruction });
+        // LFM3 is trained on boxes normalized to 0..1000; asking for its native format beats a pixel-point JSON.
+        const nativeBox = /lfm3/i.test(model) && process.env.ECHOFLOW_GROUNDING_PROMPT !== 'point';
+        const prompt = nativeBox
+          ? `Locate the UI element for this instruction (pt-BR): ${instruction}\nAnswer only with its bounding box as [x1, y1, x2, y2], integers normalized to 0-1000.`
+          : buildGroundingPrompt({ width, height, instruction });
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -369,9 +380,11 @@ export function createProvider(name, options = {}) {
             model,
             prompt,
             images: [base64Data],
-            format: 'json',
+            ...(nativeBox ? {} : { format: 'json' }),
             stream: false,
             think: false, // Grounding needs one point; reasoning only adds latency.
+            // Official LFM2.5-VL generation config (model card); others (incl. lfm3-vl) ship theirs in the Modelfile.
+            ...(/lfm2/i.test(model) ? { options: { temperature: 0.1, min_p: 0.15, repeat_penalty: 1.05 } } : {}),
           }),
           signal: AbortSignal.timeout(timeoutMs),
         });
@@ -381,7 +394,7 @@ export function createProvider(name, options = {}) {
         const data = await res.json();
         const parsed = parseOllamaResponse(data);
         // Qwen-VL models answer in a normalized 0..1000 grid regardless of the pixel size in the prompt.
-        if (/qwen.*vl/i.test(model)) { parsed.x = Math.round(parsed.x * width / 1000); parsed.y = Math.round(parsed.y * height / 1000); }
+        if (/qwen.*vl|lfm/i.test(model)) { parsed.x = Math.round(parsed.x * width / 1000); parsed.y = Math.round(parsed.y * height / 1000); }
         return { ...parsed, latencyMs: Math.round(performance.now() - t0) };
       },
     };

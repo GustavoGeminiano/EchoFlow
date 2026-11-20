@@ -20,7 +20,7 @@ test('resolveModel respects explicit option, ECHOFLOW_GROUNDING_MODEL, and defau
     delete process.env.ECHOFLOW_GROUNDING_MODEL;
     assert.equal(resolveModel('claude'), 'sonnet');
     assert.equal(resolveModel('agy'), null);
-    assert.equal(resolveModel('ollama'), 'qwen2.5vl:7b');
+    assert.equal(resolveModel('ollama'), 'lfm3-vl');
     assert.equal(resolveModel('mock'), 'mock');
 
     process.env.ECHOFLOW_GROUNDING_MODEL = 'haiku';
@@ -175,4 +175,10 @@ test('mock provider returns bbox center and isHit checks bounding box inclusion'
   assert.equal(isHit(res, { x: 100, y: 200, width: 80, height: 40 }), true);
   assert.equal(isHit({ x: 99, y: 220 }, { x: 100, y: 200, width: 80, height: 40 }), false);
   assert.equal(isHit({ x: 180, y: 240 }, { x: 100, y: 200, width: 80, height: 40 }), true);
+});
+
+test('parseOllamaResponse accepts a native [x1,y1,x2,y2] box (LFM3-VL style) as its center', () => {
+  assert.deepEqual([parseOllamaResponse({ response: '{"x": [685, 620, 812, 679], "y": 650}' })].map(r => [r.x, r.y])[0], [749, 650]);
+  assert.deepEqual([parseOllamaResponse({ response: '{"x":10,"y":20}' })].map(r => [r.x, r.y])[0], [10, 20]);
+  assert.throws(() => parseOllamaResponse({ response: 'no idea' }));
 });
