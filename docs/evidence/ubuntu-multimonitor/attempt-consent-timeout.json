@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-11-20T18:42:20.373Z",
+  "platform": "linux",
+  "scenario": "native-ubuntu-multimonitor",
+  "topology": [
+    {
+      "x": 0,
+      "y": 0,
+      "scale": 1,
+      "connectors": [
+        "HDMI-1"
+      ],
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "x": 1440,
+      "y": 132,
+      "scale": 1,
+      "connectors": [
+        "DP-1"
+      ],
+      "width": 1360,
+      "height": 768
+    }
+  ],
+  "monitors": [],
+  "success": false,
+  "error": "Error: open: Portal consent timed out; open again and accept the Ubuntu dialog",
+  "steps": 2,
+  "successfulActions": 1,
+  "capturesByMonitor": {
+    "0": 0,
+    "1": 0
+  }
+}
