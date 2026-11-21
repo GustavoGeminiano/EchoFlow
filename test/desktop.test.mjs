@@ -126,11 +126,43 @@ test('collectEvidenceMetrics summarizes all versioned reports and builds markdow
  assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);
  assert.match(markdown, /\| desktop-ubuntu-100 \|/);
 });
-test('windows desktop worker script exists and passes PowerShell parser on Windows', async () => {
+test('windows desktop worker script exists and passes PowerShell parser and unit suite on Windows', async () => {
  await access('scripts/desktop/windows.ps1');
+ await access('test/windows-desktop.ps1');
  if (process.platform === 'win32') {
   const psCmd = "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('scripts/desktop/windows.ps1',[ref]$null,[ref]$e); if($e.Count){throw ($e -join '; ')}";
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], { stdio: 'pipe' });
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'test/windows-desktop.ps1'], { stdio: 'pipe' });
+ }
+});
+
+test('stop delivers graceful stop JSON on stdin so worker can release held inputs before termination', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-stop-graceful-'));
+ const marker = join(dir, 'released.txt');
+ const gracefulWorker = `
+  const fs = require('node:fs');
+  const r = require('node:readline').createInterface({ input: process.stdin });
+  r.on('line', l => {
+   const a = JSON.parse(l);
+   if (a.action === 'stop') { fs.writeFileSync(${JSON.stringify(marker)}, 'released'); process.exit(0); }
+   console.log(JSON.stringify({ ok: true, action: a.action }));
+  });
+ `;
+ const s = make({ steps: 100, sessionMs: 5000, requestMs: 1000 }, undefined, 'test-harness', gracefulWorker);
+ try {
+  assert.equal((await s.execute({ action: 'open' })).ok, true);
+  const stopRes = await s.execute({ action: 'stop' });
+  assert.equal(stopRes.ok, true);
+  let released = '';
+  for (let i = 0; i < 40; i++) {
+   released = await readFile(marker, 'utf8').catch(() => '');
+   if (released === 'released') break;
+   await new Promise(r => setTimeout(r, 15));
+  }
+  assert.equal(released, 'released');
+ } finally {
+  s.stop();
+  await rm(dir, { recursive: true, force: true });
  }
 });
 

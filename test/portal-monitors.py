@@ -89,5 +89,20 @@ class MonitorsTest(unittest.TestCase):
         self.assertTrue(all(p.states[-1]=='null' for p in self.pipelines))
         self.close_fd.assert_called_once_with(42)
         self.assertEqual(self.desktop.monitors,[])
+    def test_stop_and_truncated_png_frame_and_open_failure_cleanup(self):
+        stopped=self.desktop.action({'action':'stop'})
+        self.assertEqual(stopped,{'stopped':True,'closed':True})
+        self.assertEqual(self.desktop.monitors,[])
+        d=portal.Desktop()
+        d.request=Mock(side_effect=[{'session_handle':'/fail'},{}, {}, {'devices':3,'streams':[(101,{'size':(1440,900),'position':(0,0)})]}])
+        d.bus.call_with_unix_fd_list_sync.return_value=(Mock(unpack=lambda:(0,)),Mock(get=lambda _:99))
+        d.call=Mock(return_value=())
+        bad_pipe=Pipeline(100,100)
+        bad_pipe.sample.get_buffer.return_value.get_size.return_value=8
+        bad_pipe.sample.get_buffer.return_value.extract_dup.return_value=b'short'
+        with patch.object(portal.Gst,'parse_launch',return_value=bad_pipe,create=True):
+            with self.assertRaisesRegex(RuntimeError,'Invalid PNG'):d.open()
+        self.assertEqual(d.monitors,[])
+        self.close_fd.assert_any_call(99)
 
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,33 @@
+[
+  {
+    "kind": "confirmed",
+    "value": "EchoFlow OK",
+    "success": "true",
+    "result": "SUCESSO: EchoFlow OK",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T20:51:51.784Z"
+  },
+  {
+    "kind": "download",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T20:52:21.114Z",
+    "bytes": 19,
+    "sha256": "5600cb00793f64deb21c94ed630e3c61033c7ab5ef9198314d5d754b3bfcd13c"
+  },
+  {
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T20:52:55.230Z"
+  },
+  {
+    "kind": "reset",
+    "value": "",
+    "success": "false",
+    "result": "Aguardando confirmação",
+    "fixture": "HDMI-1",
+    "timestamp": "2026-11-20T20:53:29.401Z"
+  }
+]
