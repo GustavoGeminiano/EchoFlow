@@ -394,9 +394,10 @@ class Desktop:
 
         t_after_action = time.perf_counter()
         do_capture = a.get('capture', True)
+        read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait')
         settle_ms = a.get('settleMs')
         if settle_ms is None:
-            settle_ms = 150 if do_capture else 0
+            settle_ms = 0 if (not do_capture or read_only_action) else 150
         if settle_ms > 0:
             time.sleep(settle_ms / 1000.0)
         t_after_settle = time.perf_counter()

@@ -699,13 +699,11 @@ function Invoke-Action($a) {
       throw 'select_monitor requires monitor'
     }
     [void](Select-Monitor $a.monitor)
-    Start-Sleep -Milliseconds 150
     return Capture-Screen
   } elseif ($null -ne $a.monitor) {
     [void](Select-Monitor $a.monitor)
   }
   if ($act -eq 'list_monitors') {
-    Start-Sleep -Milliseconds 150
     return Capture-Screen
   }
   if ($act -eq 'elements') {
@@ -723,7 +721,6 @@ function Invoke-Action($a) {
     if ($drawMarks -and (-not $script:hasLastElements -or $script:lastElementsMonitor -ne $script:selected)) {
       [void](Extract-Elements $null)
     }
-    Start-Sleep -Milliseconds 150
     return Capture-Screen $drawMarks
   }
   $origin = $script:selected
@@ -793,7 +790,8 @@ function Invoke-Action($a) {
   $fmt = if ($null -ne $a.format -and [string]$a.format -eq 'jpeg') { 'jpeg' } else { 'png' }
   $quality = if ($null -ne $a.quality) { [int]$a.quality } else { 75 }
   $doCapture = ($null -eq $a.capture) -or [bool]$a.capture
-  $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif ($doCapture) { 150 } else { 0 }
+  $readOnlyAction = $act -in @('screenshot', 'list_monitors', 'select_monitor', 'elements', 'wait')
+  $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif (-not $doCapture -or $readOnlyAction) { 0 } else { 150 }
   if ($settleMs -gt 0) {
     Start-Sleep -Milliseconds $settleMs
   }

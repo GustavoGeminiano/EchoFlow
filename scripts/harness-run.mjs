@@ -99,6 +99,7 @@ export function parseCliArgs(argv) {
     fixtureUrl: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     effort: process.env.ECHOFLOW_AGY_EFFORT ?? 'low',
+    model: undefined,
     allowSteps: process.env.ECHOFLOW_ALLOW_STEPS === '1',
     captureFormat: process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png',
     captureQuality: process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75',
@@ -126,6 +127,8 @@ export function parseCliArgs(argv) {
       opts.timeoutMs = parsed;
     } else if (arg === '--effort') {
       opts.effort = next();
+    } else if (arg === '--model') {
+      opts.model = next();
     } else if (arg === '--allow-steps') {
       opts.allowSteps = true;
     } else if (arg === '--capture-format') {
@@ -353,7 +356,7 @@ export async function runHarnessGoal(options) {
     if (harness === 'claude') {
       const mcpConfig = resolve(outDir, 'mcp-config.json');
       await writeFile(mcpConfig, JSON.stringify({ mcpServers: { [NAME]: { ...server, env } } }, null, 2), 'utf8');
-      report.model = process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
+      report.model = options.model ?? process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
       const allowedTool = mode === 'browser' ? 'mcp__echoflow__browser' : 'mcp__echoflow__desktop';
       report.exitCode = await runChild([
         '-p', prompt,
@@ -368,9 +371,10 @@ export async function runHarnessGoal(options) {
         '--model', report.model,
       ]);
     } else {
-      report.model = process.env.ECHOFLOW_AGY_MODEL ?? null;
+      report.model = options.model ?? process.env.ECHOFLOW_AGY_MODEL ?? null;
       const envFlags = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
       const addInv = resolveBinInvocation(bin, ['mcp', 'add', ...envFlags, NAME, '--', server.command, ...server.args]);
+      const modelHasEffortSuffix = typeof report.model === 'string' && /-(low|medium|high|xhigh)$/i.test(report.model);
       report.exitCode = await withAgyEntry(
         agyConfigPath(),
         () => {
@@ -382,7 +386,7 @@ export async function runHarnessGoal(options) {
           '-p', prompt,
           '--output-format', 'stream-json',
           '--dangerously-skip-permissions',
-          ...(effort ? ['--effort', effort] : []),
+          ...(effort && !modelHasEffortSuffix ? ['--effort', effort] : []),
           ...(report.model ? ['--model', report.model] : []),
         ]),
       );
@@ -398,10 +402,9 @@ export async function runHarnessGoal(options) {
     await writeFile(resolve(outDir, 'events.jsonl'), output, 'utf8').catch(() => {});
     await writeFile(resolve(outDir, 'stderr.txt'), errors, 'utf8').catch(() => {});
     marks.runEndMs = Date.now();
-    if (mode === 'desktop') {
-      const auditText = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-      report.timing = summarizeHarnessTiming({ records: parseJsonlSafe(auditText), eventsOutput: output, marks });
-    }
+    const auditFile = mode === 'desktop' ? 'desktop.jsonl' : 'browser.jsonl';
+    const auditText = await readFile(resolve(auditDir, auditFile), 'utf8').catch(() => '');
+    report.timing = summarizeHarnessTiming({ records: parseJsonlSafe(auditText), eventsOutput: output, marks });
     await writeFile(resolve(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8').catch(() => {});
   }
 
