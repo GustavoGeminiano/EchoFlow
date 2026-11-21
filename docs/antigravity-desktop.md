@@ -1,6 +1,6 @@
-# Aceitação desktop Ubuntu no Antigravity
+# Aceitação desktop no Antigravity (Ubuntu e Windows)
 
-Este fluxo prepara a validação de desktop real no **Antigravity** (`MVP-12`) sobre o backend Ubuntu Wayland (`xdg-desktop-portal` + PipeWire). Ele também pode ser reutilizado em outros harnesses interativos via `ECHOFLOW_HARNESS_NAME`.
+Este fluxo prepara a validação de desktop real no **Antigravity** (`MVP-12`) sobre os backends **Ubuntu Wayland** (`xdg-desktop-portal` + PipeWire) e **Windows 10/11** (`win32-user32` + UI Automation; veja [windows-desktop.md](windows-desktop.md)). Ele também pode ser reutilizado em outros harnesses interativos via `ECHOFLOW_HARNESS_NAME`.
 
 ## Estado atual
 
@@ -9,10 +9,11 @@ Este fluxo prepara a validação de desktop real no **Antigravity** (`MVP-12`) s
   - Suporte a `ECHOFLOW_SESSION_MS` em `src/desktop.ts` para ajustar o teto da sessão quando necessário em duas telas.
   - Observador/runner externo `scripts/harness-desktop-acceptance.mjs` (`npm run acceptance:desktop:harness`) para monitor único (timeout padrão `240000 ms`) ou `ECHOFLOW_DUAL_MONITOR=1` (timeout padrão `420000 ms`), com aviso explícito sobre o pop-up de download do Chromium poder interceptar o 1º clique em `Reiniciar`.
   - Avaliador independente `scripts/grade-harness-desktop.mjs`, testes unitários/contrato em `test/grade-harness-desktop.test.mjs` e teste E2E headless com worker simulado em `e2e/harness-desktop-acceptance.test.mjs`.
-- **Evidências diagnósticas em 2 telas (timeout):**
-  - Duas tentativas físicas em duas telas no Ubuntu estão preservadas em [evidências diagnósticas em 2 telas](evidence/antigravity-dual-monitor-ubuntu/README.md) (`success: false`, `timedOut: true`).
-  - Embora o servidor MCP responda em `~245–255 ms` após `open`, cada turno no harness interativo leva `~19–21 s` (além de até `~39,5 s` no diálogo de consentimento do portal). Recomenda-se validar **1 tela primeiro** (`~140 s`, cabe com folga nos `240–300 s`) antes de rodar em **2 telas** com `ECHOFLOW_TIMEOUT_MS=420000` e `ECHOFLOW_SESSION_MS=420000`.
-- **Pendente:** habilitação manual do opt-in no Antigravity com usuário, conclusão da validação física ao vivo no Ubuntu (1 tela e 2 telas), execução Windows e revisão independente de outro integrante.
+- **Evidências registradas:**
+  - **Ubuntu (2 telas, timeout):** duas tentativas físicas no Ubuntu estão preservadas em [evidências diagnósticas em 2 telas](evidence/antigravity-dual-monitor-ubuntu/README.md) (`success: false`, `timedOut: true`). Embora o servidor MCP responda em `~245–255 ms` após `open`, cada turno no harness interativo leva `~19–21 s` (além de até `~39,5 s` no diálogo de consentimento do portal). Recomenda-se validar **1 tela primeiro** (`~140 s`, cabe com folga nos `240–300 s`) antes de rodar em **2 telas** com `ECHOFLOW_TIMEOUT_MS=420000` e `ECHOFLOW_SESSION_MS=420000`.
+  - **Windows 11 (navegador via Antigravity CLI, PR #31/#32):** bateria `agy` em navegador isolado atingiu **9/10 sucessos** (`90–112 ms`, tentativa 8 preservada; detalhes em [harness-autonomous.md](harness-autonomous.md) e [metricas.md](metricas.md)); backend `win32-user32` e UIA validados ao vivo em duas máquinas Windows (Arthur Galvão e Giulia Granado).
+- **Configurado (aguardando validação em sessão):** entrada `echoflow` adicionada em `%USERPROFILE%\.gemini\config\mcp_config.json` no Windows com `ECHOFLOW_DESKTOP="0"` por segurança.
+- **Pendente:** recarregar o servidor MCP no Antigravity IDE no Windows e confirmar chamada a `diagnostics`, habilitar `ECHOFLOW_DESKTOP="1"` apenas durante o ensaio controlado ao vivo, concluir validação física no desktop real (Ubuntu 1 e 2 telas; Windows) e revisão independente de outro integrante.
 
 ## Configuração opt-in no Antigravity
 
@@ -36,6 +37,38 @@ Por padrão, `~/.gemini/config/mcp_config.json` mantém apenas `diagnostics`. Pa
 ```
 
 Recarregue ou reinicie o servidor MCP `echoflow` após alterar a configuração, e remova `ECHOFLOW_DESKTOP` (ou volte para `"0"`) quando concluir os testes.
+
+### Configuração e execução no Windows (PowerShell interativo)
+
+No Windows, o arquivo equivalente fica em `%USERPROFILE%\.gemini\config\mcp_config.json`, mantendo `"ECHOFLOW_DESKTOP": "0"` como padrão seguro (apenas `diagnostics`) e alternando para `"1"` somente durante o teste ao vivo:
+
+```json
+{
+  "mcpServers": {
+    "echoflow": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": ["C:\\caminho\\para\\EchoFlow\\dist\\index.js"],
+      "env": {
+        "ECHOFLOW_DESKTOP": "0",
+        "ECHOFLOW_HARNESS": "antigravity-desktop",
+        "ECHOFLOW_AUDIT_DIR": "C:\\caminho\\para\\EchoFlow\\artifacts\\antigravity-audit",
+        "ECHOFLOW_SESSION_MS": "420000"
+      }
+    }
+  }
+}
+```
+
+Em um PowerShell **interativo** (caso a política de execução bloqueie `npm.ps1`, use `npm.cmd`; para runners via CLI `agy`, veja [harness-autonomous.md](harness-autonomous.md)):
+
+```powershell
+npm.cmd run build
+$env:ECHOFLOW_AUDIT_DIR = "C:\caminho\para\EchoFlow\artifacts\antigravity-audit"
+$env:ECHOFLOW_HARNESS = "antigravity-desktop"
+npm.cmd run acceptance:desktop:harness
+```
+
+Ao encerrar o ensaio, volte `"ECHOFLOW_DESKTOP"` para `"0"` e recarregue o MCP no Antigravity IDE.
 
 ## Executar o observador externo
 
