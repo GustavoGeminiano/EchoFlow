@@ -4,6 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+if (-not ([System.Management.Automation.PSTypeName]'EchoFlowWin.Native').Type) {
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -59,6 +60,7 @@ namespace EchoFlowWin {
   }
 }
 "@
+}
 
 function New-MouseInput([uint32]$flags, [int]$mouseData = 0) {
   return [EchoFlowWin.Native]::Mouse($flags, $mouseData)
@@ -68,9 +70,21 @@ function New-KeyInput([uint16]$vk, [uint16]$scan, [uint32]$flags) {
   return [EchoFlowWin.Native]::Key($vk, $scan, $flags)
 }
 
+function Invoke-SendInput([uint32]$count, [EchoFlowWin.INPUT[]]$inputs, [int]$size) {
+  return [EchoFlowWin.Native]::SendInput($count, $inputs, $size)
+}
+
+function Invoke-SetCursorPos([int]$x, [int]$y) {
+  return [EchoFlowWin.Native]::SetCursorPos($x, $y)
+}
+
+function Invoke-Sleep([int]$ms) {
+  Start-Sleep -Milliseconds $ms
+}
+
 function Send-Inputs([EchoFlowWin.INPUT[]]$inputs, [bool]$ignoreFailure = $false) {
   $size = [System.Runtime.InteropServices.Marshal]::SizeOf([type][EchoFlowWin.INPUT])
-  $sent = [EchoFlowWin.Native]::SendInput([uint32]$inputs.Length, $inputs, $size)
+  $sent = Invoke-SendInput ([uint32]$inputs.Length) $inputs $size
   if (-not $ignoreFailure -and $sent -ne $inputs.Length) {
     $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
     throw "SendInput sent $sent of $($inputs.Length) events (Win32 error $err)"
@@ -103,15 +117,17 @@ if ($ReleaseOnly -or $env:ECHOFLOW_RELEASE_ONLY -eq '1') {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $script:dpiAwareness = 'unaware'
-try {
-  if ([EchoFlowWin.Native]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))) {
-    $script:dpiAwareness = 'per-monitor-v2'
-  } elseif ([EchoFlowWin.Native]::SetProcessDPIAware()) {
-    $script:dpiAwareness = 'system'
-  }
-} catch {
-  if ([EchoFlowWin.Native]::SetProcessDPIAware()) {
-    $script:dpiAwareness = 'system'
+if ($env:ECHOFLOW_WIN32_LIB_ONLY -ne '1') {
+  try {
+    if ([EchoFlowWin.Native]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))) {
+      $script:dpiAwareness = 'per-monitor-v2'
+    } elseif ([EchoFlowWin.Native]::SetProcessDPIAware()) {
+      $script:dpiAwareness = 'system'
+    }
+  } catch {
+    if ([EchoFlowWin.Native]::SetProcessDPIAware()) {
+      $script:dpiAwareness = 'system'
+    }
   }
 }
 
@@ -127,6 +143,7 @@ $uiaRefs = @(
   [System.Windows.Rect].Assembly.Location
 )
 
+if (-not ([System.Management.Automation.PSTypeName]'EchoFlowWin.UiaHelper').Type) {
 Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -372,6 +389,7 @@ namespace EchoFlowWin {
   }
 }
 "@
+}
 
 $script:opened = $false
 $script:monitors = @()
@@ -380,8 +398,12 @@ $script:lastElements = @()
 $script:lastElementsMonitor = $null
 $script:hasLastElements = $false
 
+function Get-AllScreens {
+  return @([System.Windows.Forms.Screen]::AllScreens)
+}
+
 function Initialize-Monitors {
-  $screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object `
+  $screens = @(Get-AllScreens | Sort-Object `
     @{ Expression = { if ($_.Primary) { 0 } else { 1 } } }, `
     @{ Expression = { $_.Bounds.X } }, `
     @{ Expression = { $_.Bounds.Y } })
@@ -502,11 +524,7 @@ function Extract-Elements($windowFilter) {
   }
 }
 
-function Capture-Screen([bool]$DrawMarks = $false) {
-  if (-not $script:opened -or $script:monitors.Count -eq 0) {
-    throw 'Call open first'
-  }
-  $m = $script:monitors[$script:selected]
+function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false) {
   $bmp = New-Object System.Drawing.Bitmap($m.width, $m.height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   try {
@@ -525,6 +543,15 @@ function Capture-Screen([bool]$DrawMarks = $false) {
     $g.Dispose()
     $bmp.Dispose()
   }
+  return $b64
+}
+
+function Capture-Screen([bool]$DrawMarks = $false) {
+  if (-not $script:opened -or $script:monitors.Count -eq 0) {
+    throw 'Call open first'
+  }
+  $m = $script:monitors[$script:selected]
+  $b64 = Invoke-CaptureBitmap $m $DrawMarks
   return @{
     ok = $true
     image = $b64
@@ -549,7 +576,7 @@ function Move-Pointer([double]$x, [double]$y, $index = $null) {
   $py = [Math]::Min($m.height - 1, [Math]::Max(0, [int][Math]::Round($y)))
   $absX = $m.left + $px
   $absY = $m.top + $py
-  if (-not [EchoFlowWin.Native]::SetCursorPos($absX, $absY)) {
+  if (-not (Invoke-SetCursorPos $absX $absY)) {
     $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
     throw "SetCursorPos($absX, $absY) failed (Win32 error $err)"
   }
@@ -756,20 +783,22 @@ function Invoke-Action($a) {
   return Capture-Screen
 }
 
-while ($null -ne ($line = [Console]::In.ReadLine())) {
-  if ([string]::IsNullOrWhiteSpace($line)) { continue }
-  try {
-    $cmd = $line | ConvertFrom-Json
-    $reply = Invoke-Action $cmd
-    Write-Reply $reply
-    if ([string]$cmd.action -eq 'stop') { break }
-  } catch {
-    $script:opened = $false
-    $script:monitors = @()
-    $script:selected = 0
-    $script:lastElements = @()
-    $script:lastElementsMonitor = $null
-    $script:hasLastElements = $false
-    Write-Reply @{ ok = $false; error = $_.Exception.Message; dpiAwareness = $script:dpiAwareness }
+if ($MyInvocation.InvocationName -ne '.' -and $env:ECHOFLOW_WIN32_LIB_ONLY -ne '1') {
+  while ($null -ne ($line = [Console]::In.ReadLine())) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    try {
+      $cmd = $line | ConvertFrom-Json
+      $reply = Invoke-Action $cmd
+      Write-Reply $reply
+      if ([string]$cmd.action -eq 'stop') { break }
+    } catch {
+      $script:opened = $false
+      $script:monitors = @()
+      $script:selected = 0
+      $script:lastElements = @()
+      $script:lastElementsMonitor = $null
+      $script:hasLastElements = $false
+      Write-Reply @{ ok = $false; error = $_.Exception.Message; dpiAwareness = $script:dpiAwareness }
+    }
   }
 }

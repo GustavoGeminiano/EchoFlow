@@ -4,15 +4,24 @@ const EXPECTED_CSV = Buffer.from('id,name\n1,EchoFlow\n');
 const POST_STOP_OBSERVATION_GRACE_MS = 2000;
 const within = (b, p) => Boolean(b && p && b.left >= p.x && b.top >= p.y && b.left + b.width <= p.x + p.width && b.top + b.height <= p.y + p.height);
 
-/** Parses only audit JSONL entries appended after `baselineCount` lines. */
+/** Parses only audit JSONL entries appended after `baselineCount` lines, tolerating a truncated final line. */
 export function sliceNewAuditRecords(jsonlText, baselineCount = 0) {
   if (typeof jsonlText !== 'string' || !jsonlText.trim()) return [];
-  return jsonlText
+  const lines = jsonlText
     .trim()
     .split('\n')
     .filter(Boolean)
-    .slice(Math.max(0, baselineCount))
-    .map(line => JSON.parse(line));
+    .slice(Math.max(0, baselineCount));
+  const records = [];
+  for (let i = 0; i < lines.length; i++) {
+    try {
+      records.push(JSON.parse(lines[i]));
+    } catch (error) {
+      if (i === lines.length - 1) break;
+      throw error;
+    }
+  }
+  return records;
 }
 
 function summarizeLatency(input, openRec) {

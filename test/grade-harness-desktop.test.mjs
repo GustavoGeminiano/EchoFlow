@@ -61,12 +61,18 @@ function dualFixture() {
   return { fixtures, bytesByFixture: { 'HDMI-1': bytes, 'DP-1': bytes }, records, observations, screenshots, harness: 'antigravity-desktop' };
 }
 
-test('sliceNewAuditRecords ignores pre-existing lines from shared audit logs', () => {
+test('sliceNewAuditRecords ignores pre-existing lines and tolerates a truncated trailing line', () => {
   const existing = JSON.stringify({ action: 'open', ok: true }) + '\n' + JSON.stringify({ action: 'stop', ok: true }) + '\n';
   const fresh = JSON.stringify({ action: 'open', step: 1 }) + '\n' + JSON.stringify({ action: 'stop', step: 2 }) + '\n';
   const sliced = sliceNewAuditRecords(existing + fresh, 2);
   assert.deepEqual(sliced.map(r => [r.action, r.step]), [['open', 1], ['stop', 2]]);
   assert.deepEqual(sliceNewAuditRecords('  \n', 0), []);
+
+  const truncatedTrailing = fresh + '{"action":"click","ok":true';
+  assert.deepEqual(sliceNewAuditRecords(truncatedTrailing, 0).map(r => r.action), ['open', 'stop']);
+
+  const corruptedMiddle = JSON.stringify({ action: 'open' }) + '\n{"broken":\n' + JSON.stringify({ action: 'stop' }) + '\n';
+  assert.throws(() => sliceNewAuditRecords(corruptedMiddle, 0), SyntaxError);
 });
 
 test('gradeHarnessDesktop requires open with permission, valid session window, exact file, reset, PNGs and stop', () => {
