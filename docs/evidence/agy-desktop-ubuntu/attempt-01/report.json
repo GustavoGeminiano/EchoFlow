@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-11-21T17:33:35.421Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "harness": "agy",
+  "harnessVersion": "1.5.14",
+  "model": null,
+  "autonomousModel": true,
+  "desktopInput": true,
+  "success": true,
+  "exitCode": 0,
+  "usage": {
+    "input_tokens": 81762,
+    "output_tokens": 10418,
+    "thinking_tokens": 9259,
+    "cache_read_tokens": 416790,
+    "total_tokens": 92180
+  },
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "desktopMcpCalls": true,
+    "inputGranted": true,
+    "auditedModelActions": true,
+    "freshScreenshots": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "modelStoppedSession": true,
+    "onlyDesktopTools": true
+  },
+  "mcpCalls": 7,
+  "steps": 7,
+  "foreignTools": [],
+  "failedOpenAttempts": 0,
+  "latency": {
+    "count": 5,
+    "openDurationMs": 6222,
+    "minMs": 220,
+    "avgMs": 269,
+    "p95Ms": 294,
+    "maxMs": 322
+  },
+  "screenshots": [
+    {
+      "file": "001-open.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "6678d63f65aaf82707185ffd613b6d55a9eb11c3099e8dbc33b2c4a1ae2d9810"
+    },
+    {
+      "file": "002-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "039389363b05dca92a74a1b65a3b43558f52049e465a397ea397122fd7ba6c85"
+    },
+    {
+      "file": "003-type.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "c6183546c9df2d7ef21fa3cf2ad6fc22e5342283a88b48bbcfc4f2db6eb4e1d4"
+    },
+    {
+      "file": "004-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "2b0fbb0c3ebd5f43962b9d9f8f6e8cbf9c5b8872649e3a34818906335fc475d7"
+    },
+    {
+      "file": "005-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "202ee953da9259ab8e8efd55c1201da0c3484f84fe4dfa6a097de267ffbd797b"
+    },
+    {
+      "file": "006-click.png",
+      "validPng": true,
+      "width": 1440,
+      "height": 900,
+      "sha256": "ed8e7fe629e05d2d4f0ed0a7c691b5ed4a8f73605fd7ed2083fccf8704fcc7d6"
+    }
+  ]
+}

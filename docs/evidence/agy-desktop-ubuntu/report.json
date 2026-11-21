@@ -1,0 +1,307 @@
+{
+  "timestamp": "2026-11-21T17:33:34.692Z",
+  "platform": "linux",
+  "harness": "agy",
+  "backend": "xdg-desktop-portal",
+  "autonomousModel": true,
+  "attempts": [
+    {
+      "index": 1,
+      "directory": "attempt-01",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 81762,
+        "output_tokens": 10418,
+        "thinking_tokens": 9259,
+        "cache_read_tokens": 416790,
+        "total_tokens": 92180
+      }
+    },
+    {
+      "index": 2,
+      "directory": "attempt-02",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 82535,
+        "output_tokens": 9820,
+        "thinking_tokens": 8586,
+        "cache_read_tokens": 409847,
+        "total_tokens": 92355
+      }
+    },
+    {
+      "index": 3,
+      "directory": "attempt-03",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 61067,
+        "output_tokens": 10617,
+        "thinking_tokens": 9435,
+        "cache_read_tokens": 433180,
+        "total_tokens": 71684
+      }
+    },
+    {
+      "index": 4,
+      "directory": "attempt-04",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 82348,
+        "output_tokens": 10136,
+        "thinking_tokens": 8868,
+        "cache_read_tokens": 415631,
+        "total_tokens": 92484
+      }
+    },
+    {
+      "index": 5,
+      "directory": "attempt-05",
+      "exitCode": 1,
+      "success": false,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": false,
+        "desktopMcpCalls": false,
+        "inputGranted": false,
+        "auditedModelActions": false,
+        "freshScreenshots": false,
+        "formConfirmed": false,
+        "exactDownload": false,
+        "resetObserved": false,
+        "modelStoppedSession": false,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 0,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "cache_read_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    {
+      "index": 6,
+      "directory": "attempt-06",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 61103,
+        "output_tokens": 11341,
+        "thinking_tokens": 10138,
+        "cache_read_tokens": 446611,
+        "total_tokens": 72444
+      }
+    },
+    {
+      "index": 7,
+      "directory": "attempt-07",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 86203,
+        "output_tokens": 13302,
+        "thinking_tokens": 12048,
+        "cache_read_tokens": 443868,
+        "total_tokens": 99505
+      }
+    },
+    {
+      "index": 8,
+      "directory": "attempt-08",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 84202,
+        "output_tokens": 7896,
+        "thinking_tokens": 6713,
+        "cache_read_tokens": 386817,
+        "total_tokens": 92098
+      }
+    },
+    {
+      "index": 9,
+      "directory": "attempt-09",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 83993,
+        "output_tokens": 10026,
+        "thinking_tokens": 8809,
+        "cache_read_tokens": 409688,
+        "total_tokens": 94019
+      }
+    },
+    {
+      "index": 10,
+      "directory": "attempt-10",
+      "exitCode": 0,
+      "success": true,
+      "dualMonitor": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "desktopMcpCalls": true,
+        "inputGranted": true,
+        "auditedModelActions": true,
+        "freshScreenshots": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "resetObserved": true,
+        "modelStoppedSession": true,
+        "onlyDesktopTools": true
+      },
+      "mcpCalls": 7,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 42156,
+        "output_tokens": 10501,
+        "thinking_tokens": 9320,
+        "cache_read_tokens": 453482,
+        "total_tokens": 52657
+      }
+    }
+  ],
+  "cancelled": false,
+  "planned": 10,
+  "required": 9,
+  "attempted": 10,
+  "successes": 9,
+  "failures": 1,
+  "complete": true,
+  "meetsTarget": true
+}

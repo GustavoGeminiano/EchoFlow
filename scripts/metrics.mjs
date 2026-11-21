@@ -136,7 +136,11 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
     if (report) rows.push(summarizeReport(`desktop-windows-${tag}`, report));
   }
   // Claude Code / Antigravity real-desktop batteries.
-  for (const [prefix, base] of [['claude-desktop-win', 'docs/evidence/claude-desktop-windows'], ['agy-desktop-win', 'docs/evidence/agy-desktop-windows']]) {
+  for (const [prefix, base] of [
+    ['claude-desktop-win', 'docs/evidence/claude-desktop-windows'],
+    ['agy-desktop-win', 'docs/evidence/agy-desktop-windows'],
+    ['agy-desktop-ubuntu', 'docs/evidence/agy-desktop-ubuntu'],
+  ]) {
     const battery = await readJson(`${base}/report.json`).catch(() => null);
     for (const attempt of battery?.attempts ?? []) {
       const dir = `${base}/${attempt.directory}`;
