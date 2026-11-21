@@ -14,6 +14,8 @@ Planejamento, sprints, tarefas e estado atual: [docs/planejamento.md](docs/plane
 | UI Automation + set-of-marks (`elements`, `click_mark`) | — (AT-SPI pendente) | ✔ |
 | Modelo executa a aceitação pelo desktop real | Codex 10/10 (legado) | Claude Code **10/10** · Antigravity pendente |
 | Benchmark de 20 tarefas pelo desktop real | — | Claude Code **20/20** |
+| Multi-app (CSV → planilha no Calc) | — | Claude Code ✔ 48 ações, 5 totais conferem ([multiapp](docs/multiapp.md)) |
+| Benchmark Power BI em 6 níveis | — | Claude Code L1–L3 ✔ (L4–L6 pendentes por cota da API) ([Power BI](docs/powerbi-benchmark.md)) |
 | Grounding local (sem API) | — | LFM3-VL-2B 50/50 em 0,73 s ([grounding](docs/grounding.md)) |
 <!-- STATUS:END -->
 
@@ -89,7 +91,7 @@ SDK MCP oficial v1 (protocolo 2025-11-25); avaliar a v2 antes de exigir capacida
 
 ## Documentação
 
-[Planejamento](docs/planejamento.md) · [Arquitetura](docs/arquitetura-mvp.md) · [Cenário de aceitação](docs/cenario-aceitacao.md) · [Validação sprint 1](docs/validacao-sprint-1.md) · [Retomar em outra máquina](docs/retomar-em-outra-maquina.md) · [Ubuntu desktop](docs/ubuntu-desktop.md) · [Ubuntu duas telas](docs/ubuntu-multimonitor.md) · [Windows desktop](docs/windows-desktop.md) · [Claude Code/Antigravity autônomos](docs/harness-autonomous.md) · [Métricas](docs/metricas.md) · [Instalação](docs/instalacao.md) · [Decisões](docs/decisoes.md) · [UIA](docs/windows-uia.md) · [Executor](docs/executor.md) · [Grounding](docs/grounding.md) · [Tarefas](docs/tarefa-formato.md) · [Benchmark](docs/benchmark.md) · [Power BI](docs/powerbi-benchmark.md) · [Multi-app](docs/multiapp.md) · [App](docs/app.md) · Pesquisa: [concorrentes](docs/pesquisa-concorrentes.md), [VLM pequeno](docs/pesquisa-vlm-pequeno.md) · [Revisão desktop](docs/revisao-desktop.md) · [Visão original](docs/visao-original.md) (histórica) · Codex (legado): [CP2](docs/codex-acceptance.md), [autônomo](docs/codex-autonomous.md), [desktop autônomo](docs/codex-desktop-autonomous.md)
+[Planejamento](docs/planejamento.md) · [Processo da sessão de 20/11](docs/processo-2026-11-20-windows-claude.md) · [Arquitetura](docs/arquitetura-mvp.md) · [Cenário de aceitação](docs/cenario-aceitacao.md) · [Validação sprint 1](docs/validacao-sprint-1.md) · [Retomar em outra máquina](docs/retomar-em-outra-maquina.md) · [Ubuntu desktop](docs/ubuntu-desktop.md) · [Ubuntu duas telas](docs/ubuntu-multimonitor.md) · [Windows desktop](docs/windows-desktop.md) · [Claude Code/Antigravity autônomos](docs/harness-autonomous.md) · [Métricas](docs/metricas.md) · [Instalação](docs/instalacao.md) · [Decisões](docs/decisoes.md) · [UIA](docs/windows-uia.md) · [Executor](docs/executor.md) · [Grounding](docs/grounding.md) · [Tarefas](docs/tarefa-formato.md) · [Benchmark](docs/benchmark.md) · [Power BI](docs/powerbi-benchmark.md) · [Multi-app](docs/multiapp.md) · [App](docs/app.md) · Pesquisa: [concorrentes](docs/pesquisa-concorrentes.md), [VLM pequeno](docs/pesquisa-vlm-pequeno.md) · [Revisão desktop](docs/revisao-desktop.md) · [Visão original](docs/visao-original.md) (histórica) · Codex (legado): [CP2](docs/codex-acceptance.md), [autônomo](docs/codex-autonomous.md), [desktop autônomo](docs/codex-desktop-autonomous.md)
 
 ## Contribuição
 

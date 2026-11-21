@@ -228,6 +228,144 @@ function makePageFilter(field = 'regiao', value = 'Sudeste') {
   };
 }
 
+function makePbirPageFilter(field = 'regiao', value = 'Sudeste') {
+  return {
+    name: 'pbir-filter-1',
+    field: { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: field } },
+    type: 'Categorical',
+    filter: {
+      Version: 2,
+      From: [{ Name: 'v', Entity: 'vendas', Type: 0 }],
+      Where: [{
+        Condition: {
+          In: {
+            Expressions: [{ Column: { Expression: { SourceRef: { Source: 'v' } }, Property: field } }],
+            Values: [[{ Literal: { Value: `'${value}'` } }]],
+          },
+        },
+      }],
+    },
+  };
+}
+
+function makePbirVisual(queryState, { visualType, objects = {}, filters = [], sort = null } = {}) {
+  return {
+    visual: {
+      visualType,
+      query: {
+        queryState,
+        ...(sort ? { sortDefinition: { sort } } : {}),
+      },
+      ...(Object.keys(objects).length > 0 ? { objects } : {}),
+      ...(filters.length > 0 ? { filterConfig: { filters } } : {}),
+    },
+  };
+}
+
+function makePbirChart({ category = 'regiao', value = 'valor', descending = false } = {}) {
+  const sortField = descending
+    ? { Aggregation: { Expression: { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: value } }, Function: 0 } }
+    : { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: category } };
+  return makePbirVisual(
+    {
+      Category: {
+        projections: [{
+          field: { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: category } },
+          queryRef: `vendas.${category}`,
+          active: true,
+        }],
+      },
+      Y: {
+        projections: [{
+          field: { Aggregation: { Expression: { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: value } }, Function: 0 } },
+          queryRef: `Sum(vendas.${value})`,
+          active: true,
+        }],
+      },
+    },
+    {
+      visualType: 'clusteredColumnChart',
+      sort: [{ field: sortField, direction: descending ? 'Descending' : 'Ascending' }],
+    }
+  );
+}
+
+function makePbirSlicer({ field = 'produto', selectedValue = 'Notebook' } = {}) {
+  const objects = selectedValue
+    ? {
+        general: [{
+          properties: {
+            filter: {
+              filter: {
+                Version: 2,
+                From: [{ Name: 'v', Entity: 'vendas', Type: 0 }],
+                Where: [{
+                  Condition: {
+                    In: {
+                      Expressions: [{ Column: { Expression: { SourceRef: { Source: 'v' } }, Property: field } }],
+                      Values: [[{ Literal: { Value: `'${selectedValue}'` } }]],
+                    },
+                  },
+                }],
+              },
+            },
+          },
+        }],
+      }
+    : {};
+  return makePbirVisual(
+    {
+      Values: {
+        projections: [{
+          field: { Column: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: field } },
+          queryRef: `vendas.${field}`,
+          active: true,
+        }],
+      },
+    },
+    { visualType: 'slicer', objects }
+  );
+}
+
+function makePbirCard({ measureName = 'Ticket Medio' } = {}) {
+  return makePbirVisual(
+    {
+      Values: {
+        projections: [{
+          field: { Measure: { Expression: { SourceRef: { Entity: 'vendas' } }, Property: measureName } },
+          queryRef: `vendas.${measureName}`,
+          active: true,
+        }],
+      },
+    },
+    { visualType: 'card' }
+  );
+}
+
+function makePbirPbix({ pageName = 'Pagina 1', pageFilters = [], visuals = [], binaryModel = true } = {}) {
+  const pageId = 'p1';
+  const entries = [
+    { name: 'Version', data: Buffer.from('1.32', 'utf16le') },
+    { name: 'Report/definition/pages/pages.json', data: JSON.stringify({ pageOrder: [pageId], activePageName: pageId }) },
+    {
+      name: `Report/definition/pages/${pageId}/page.json`,
+      data: JSON.stringify({
+        name: pageId,
+        displayName: pageName,
+        ...(pageFilters.length > 0 ? { filterConfig: { filters: pageFilters } } : {}),
+      }),
+    },
+  ];
+  if (binaryModel) entries.push({ name: 'DataModel', data: Buffer.from('BINARY-ABF-XPRESS9') });
+  visuals.forEach((visual, idx) => {
+    entries.push({
+      name: `Report/definition/pages/${pageId}/visuals/v${idx}/visual.json`,
+      data: JSON.stringify({ name: `v${idx}`, ...visual }),
+    });
+  });
+  return buildZip(entries);
+}
+
 test('make-data generator is deterministic and matches committed fixtures/powerbi/vendas.csv', async () => {
   const rowsA = generateVendasRows({ seed: DEFAULT_SEED, rowCount: DEFAULT_ROW_COUNT });
   const rowsB = generateVendasRows({ seed: DEFAULT_SEED, rowCount: DEFAULT_ROW_COUNT });
@@ -427,6 +565,63 @@ test('L5 and L6 verify page filter, descending sort, page rename, and full L1..L
   assert.equal(verifyLevel2(parsedBad).pass, true);
   assert.equal(verifyLevel3(parsedBad).pass, false);
   assert.equal(verifyLevel4(parsedBad).pass, false);
+});
+
+test('PBIR .pbix (Report/definition, Power BI 2.159) verifies L1..L6 and reports the format', async () => {
+  const pbix = makePbirPbix({
+    pageName: 'Resumo Vendas',
+    pageFilters: [makePbirPageFilter('regiao', 'Sudeste')],
+    visuals: [
+      makePbirChart({ category: 'regiao', value: 'valor', descending: true }),
+      makePbirSlicer({ field: 'produto', selectedValue: 'Notebook' }),
+      makePbirCard({ measureName: 'Ticket Medio' }),
+    ],
+  });
+
+  const res = await verifyPbix(pbix, {
+    levels: [1, 2, 3, 4, 5, 6],
+    slicerValue: 'Notebook',
+    pageName: 'Resumo Vendas',
+  });
+  assert.equal(res.reportFormat, 'pbir');
+  assert.equal(res.pass, true);
+  for (let i = 1; i <= 6; i++) {
+    assert.equal(res.levels[`L${i}`].pass, true, `L${i} failed: ${res.levels[`L${i}`].details}`);
+  }
+  assert.match(res.levels.L1.details, /Report\/definition/);
+  assert.match(res.levels.L2.details, /Category=\["vendas\.regiao"\]/);
+  assert.deepEqual(res.levels.L3.evidence.evaluations[0].selectedValues, ['Notebook']);
+  assert.equal(res.levels.L4.evidence.dataModelReadable, false);
+
+  const parsed = await parsePbix(pbix);
+  assert.equal(parsed.reportFormat, 'pbir');
+  assert.equal(parsed.pages[0].displayName, 'Resumo Vendas');
+  assert.equal(parsed.pages[0].visuals.length, 3);
+});
+
+test('PBIR .pbix still fails when the page filter, descending sort, or slicer selection is missing', async () => {
+  const noFilterAscending = makePbirPbix({
+    pageName: 'Resumo Vendas',
+    visuals: [
+      makePbirChart({ descending: false }),
+      makePbirSlicer({ selectedValue: null }),
+    ],
+  });
+  const parsed = await parsePbix(noFilterAscending);
+  assert.equal(verifyLevel5(parsed).pass, false);
+  assert.equal(verifyLevel3(parsed, { slicerValue: 'Notebook' }).pass, false);
+  assert.equal(verifyLevel1(parsed).pass, true);
+  assert.equal(verifyLevel2(parsed).pass, true);
+  assert.equal(verifyLevel4(parsed).pass, false);
+
+  const wrongSlicer = makePbirPbix({ visuals: [makePbirSlicer({ selectedValue: 'Notebook' })] });
+  const parsedWrong = await parsePbix(wrongSlicer);
+  assert.equal(verifyLevel3(parsedWrong, { slicerValue: 'Monitor' }).pass, false);
+});
+
+test('a .pbix without Report/Layout or Report/definition is rejected with a clear error', async () => {
+  const emptyPbix = buildZip([{ name: 'Version', data: Buffer.from('1.32', 'utf16le') }]);
+  await assert.rejects(() => parsePbix(emptyPbix), /missing report definition \(Report\/Layout or Report\/definition\/pages, PBIR\)/);
 });
 
 test('UIA fallback analyzer processes mock elements reply without launching PowerShell', async () => {

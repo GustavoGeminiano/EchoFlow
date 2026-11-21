@@ -62,7 +62,7 @@ Estado de cada item do Notion, atualizado a cada onda. Itens que dependem de pes
 | PDF-32 | 20 tarefas de teste com gabarito | ✔ 20 tarefas + gabarito | — | — |
 | PDF-33 | Comparador automático | ✔ scripts/benchmark-compare.mjs | — | — |
 | PDF-34 | Escolha de método código/UIA/visão | ✔ roteador code/UIA/visão (32/32 casos) | — | — |
-| PDF-35 | Multi-app: CSV → planilha | pronto para rodar (LibreOffice instalado); execução física pendente | — | — |
+| PDF-35 | Multi-app: CSV → planilha | ✔ Claude Code no Windows: 48 ações, 5 totais por região batem (US$ 1,00) | — | — |
 | PDF-36 | Rodar 20 tarefas, taxa de sucesso | ✔ Claude desktop 20/20 (US$ 2,09); agy pendente | — | — |
 | PDF-37 | Analisar falhas | template em docs/benchmark.md; sem falhas Claude a analisar | — | — |
 | PDF-38 | Telas do app | ✔ docs/app.md | — | — |
@@ -73,25 +73,27 @@ Estado de cada item do Notion, atualizado a cada onda. Itens que dependem de pes
 | PDF-43 | Preview antes de alterar arquivos | ✔ preview com passos que alteram conteúdo | — | — |
 | PDF-44 | Instalador | ✔ scripts/install.ps1 / install.sh | — | — |
 | PDF-45 | Teste com 3 usuários não técnicos | bloqueado: precisa de pessoas | — | — |
-| PDF-46 | Benchmark Power BI 6 níveis | ✔ 6 níveis + verificador .pbix (docs/powerbi-benchmark.md) | — | — |
-| PDF-47 | Verificar resultado de arrastar e soltar | ✔ verificação do arrasto pelo Layout do .pbix | — | — |
-| PDF-48 | Rodar benchmark por nível | pronto; execução física pendente | — | — |
-| PDF-49 | Analisar falhas por nível | depende do PDF-48 | — | — |
+| PDF-46 | Benchmark Power BI 6 níveis | ✔ 6 níveis + verificador .pbix, agora com PBIR (docs/powerbi-benchmark.md) | — | — |
+| PDF-47 | Verificar resultado de arrastar e soltar | ✔ verificação pela definição do relatório (PBIR ou Report/Layout) | — | — |
+| PDF-48 | Rodar benchmark por nível | parcial: Claude Code L1–L3 aprovados no Windows (US$ 1,14); L4–L6 interrompidos pelo limite de 5 h da API | — | — |
+| PDF-49 | Analisar falhas por nível | parcial: única falha real foi o verificador (PBIR) — corrigida; falhas de execução L4–L6 ainda não existem | — | — |
 
 ## Próximas ações
 
-1. **Integrar PRs abertos:** PR #6 (arraste entre telas Ubuntu) e o PR desta branch; revisão por outro integrante (nenhuma revisão independente registrada até hoje).
-2. **Windows físico (MVP-06/07/08/10):** em máquina de teste, exercitar `click`…`drag` em cada monitor, 20 alvos por tela, escala mista e liberação de entradas após `stop` ([windows-desktop.md](windows-desktop.md)).
-3. **Fluxo pelo desktop real com Claude Code e Antigravity (MVP-12/13):** adaptar o runner desktop autônomo (hoje `codex-desktop-autonomous.mjs`) para `--harness claude|agy`, primeiro no Ubuntu (consentimento do portal) e depois no Windows.
-4. **Matriz MVP-15:** 10 rodadas por combinação harness × SO no desktop real. As baterias de navegador abaixo não contam para ela.
-5. **Decisões pendentes:** MVP-04 (modelo por harness, API/local/híbrido, orçamento) e MVP-05 (adoção formal da fixture). Registrar aqui, com quem decidiu.
-6. **PR #7** citado no Notion (3583566, autonomia nas duas telas) não existe no GitHub em 20/11; publicar a branch ou corrigir o registro.
-7. Instalação guiada < 15 min por SO (MVP-16) e demonstração (MVP-17).
+1. **Power BI L4–L6 com Claude Code** quando o limite de 5 h da API renovar (o L4 foi interrompido no meio; L5 e L6 nem começaram). Depois, repetir com Antigravity, hoje parado por cota.
+2. **Integrar PRs abertos:** PR #6 (arraste entre telas Ubuntu) e o PR desta branch; revisão por outro integrante (nenhuma revisão independente registrada até hoje).
+3. **Windows físico (MVP-06/07/08/10):** em máquina de teste, exercitar `click`…`drag` em cada monitor, 20 alvos por tela, escala mista e liberação de entradas após `stop` ([windows-desktop.md](windows-desktop.md)).
+4. **Fluxo pelo desktop real com Claude Code e Antigravity (MVP-12/13):** Claude Code já cobre desktop e navegador no Windows; falta a mesma bateria com Antigravity no desktop real (hoje só CLI e navegador).
+5. **Matriz MVP-15:** 10 rodadas por combinação harness × SO no desktop real. Claude/Windows está coberto (10/10); as baterias de navegador abaixo não contam para ela.
+6. **Decisões pendentes:** MVP-04 (modelo por harness, API/local/híbrido, orçamento) e MVP-05 (adoção formal da fixture). Registrar aqui, com quem decidiu.
+7. **PR #7** citado no Notion (3583566, autonomia nas duas telas) não existe no GitHub em 20/11; publicar a branch ou corrigir o registro.
+8. Instalação guiada < 15 min por SO (MVP-16) e demonstração (MVP-17).
 
 ## Histórico de avanços
 
 | Data | Pessoa / IA | O quê | Evidência |
 | --- | --- | --- | --- |
+| 20/11/2026 | Arthur / Claude Code (Opus 5.5 e Sonnet 5.5) com subagentes | Benchmarks executados no Windows 11: aceitação desktop 10/10 (US$ 1,37), 20 tarefas no desktop 20/20 (US$ 2,09), navegador 10/10 Claude (US$ 0,66) e 9/10 Antigravity; grounding LFM3-VL 50/50 e LFM3-Omni 45/50; multi-app CSV → Calc aprovado (48 ações, US$ 1,00); Power BI L1–L3 aprovados e L4–L6 interrompidos pelo limite de 5 h. Correções: verificador de `.pbix` com PBIR, LF nos fixtures, process group do runner e `win-raise -Once` | branch `docs/claude-agy-windows`; [processo](processo-2026-11-20-windows-claude.md); [Power BI](evidence/powerbi-claude-windows/README.md); [metricas.md](metricas.md) |
 | 20/11/2026 | Arthur / Claude Code (Opus 5.5) com subagentes Gemini 4 Hydrogen e Claude Sonnet 5.5 | Auditoria da documentação; migração do planejamento do Notion para este arquivo e `AGENTS.md`; `diagnostics` chamado por Claude Code e Antigravity CLI no Windows; runner autônomo `harness-autonomous.mjs` (Claude Code / agy) com grader por harness; baterias de navegador no Windows; worker Windows com DPI per-monitor-v2, múltiplos monitores, verificação Win32 e liberação de entradas; captura em duas telas validada | branch `docs/claude-agy-windows`; [harness-autonomous.md](harness-autonomous.md); [windows-desktop.md](windows-desktop.md) |
 | 20/11/2026 | Gustavo / Codex | Duas telas Ubuntu: 20/20 por tela, arraste entre telas | PR #5 (merge), PR #6 (aberto) |
 | 18/11/2026 | Gustavo / Codex (merge: Giulia) | Desktop Ubuntu 1x e 1,25x; worker Windows inicial; bateria Codex desktop 10/10 | PR #4 |

@@ -159,34 +159,178 @@ export function extractEmbeddedDataMashupSection1(buffer) {
   }
 }
 
+function readEntryText(entries, name) {
+  const entry = getZipEntry(entries, name);
+  if (!entry) return null;
+  return decodePowerBiText(entry.data).replace(/^\uFEFF/, '').replace(/\0+$/, '');
+}
+
+function readEntryJson(entries, name) {
+  const text = readEntryText(entries, name);
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+const PBIR_PAGES_META = 'Report/definition/pages/pages.json';
+
+function extractPbirField(field) {
+  const empty = { entity: null, property: null, aggregation: null, kind: null };
+  if (!field || typeof field !== 'object') return empty;
+  if (field.Column) {
+    return {
+      kind: 'Column',
+      entity: field.Column.Expression?.SourceRef?.Entity ?? field.Column.Expression?.SourceRef?.Source ?? null,
+      property: field.Column.Property ?? null,
+      aggregation: null,
+    };
+  }
+  if (field.Measure) {
+    return {
+      kind: 'Measure',
+      entity: field.Measure.Expression?.SourceRef?.Entity ?? field.Measure.Expression?.SourceRef?.Source ?? null,
+      property: field.Measure.Property ?? null,
+      aggregation: null,
+    };
+  }
+  if (field.Aggregation) {
+    const col = field.Aggregation.Expression?.Column ?? field.Aggregation.Expression?.Measure ?? {};
+    const fn = field.Aggregation.Function;
+    return {
+      kind: 'Aggregation',
+      entity: col.Expression?.SourceRef?.Entity ?? col.Expression?.SourceRef?.Source ?? null,
+      property: col.Property ?? null,
+      aggregation: fn == null ? null : String(fn),
+    };
+  }
+  return empty;
+}
+
+function normalizePbirVisual(visualJson) {
+  const visual = visualJson?.visual ?? {};
+  const queryState = visual?.query?.queryState ?? {};
+  const projections = {};
+  const selectFields = [];
+  for (const [role, state] of Object.entries(queryState)) {
+    if (!Array.isArray(state?.projections)) continue;
+    projections[role] = state.projections.map(entry => {
+      const info = extractPbirField(entry?.field);
+      return {
+        queryRef: entry?.queryRef ?? '',
+        active: entry?.active ?? true,
+        ...info,
+      };
+    });
+    selectFields.push(...projections[role]);
+  }
+
+  const sortEntries = Array.isArray(visual?.query?.sortDefinition?.sort)
+    ? visual.query.sortDefinition.sort
+    : [];
+  const orderBy = sortEntries.map(sort => ({
+    Direction: String(sort?.direction ?? '').toLowerCase() === 'descending' ? 2 : 1,
+    Expression: sort?.field ?? null,
+  }));
+
+  const visualFilters = Array.isArray(visual?.filterConfig?.filters) ? visual.filterConfig.filters : [];
+
+  return {
+    id: visualJson?.name ?? null,
+    visualType: visual?.visualType ?? null,
+    projections,
+    prototypeQuery: null,
+    aliasMap: {},
+    selectFields,
+    orderBy,
+    objects: visual?.objects ?? {},
+    vcObjects: visual?.visualContainerObjects ?? {},
+    filters: visualFilters,
+    dataTransforms: null,
+    rawConfig: visualJson,
+  };
+}
+
+function parsePbirPages(entries) {
+  const meta = readEntryJson(entries, PBIR_PAGES_META);
+  const ordered = Array.isArray(meta?.pageOrder) && meta.pageOrder.length > 0 ? meta.pageOrder : [];
+  const discovered = [...entries.keys()]
+    .map(name => /^Report\/definition\/pages\/([^/]+)\/page\.json$/.exec(name)?.[1])
+    .filter(Boolean);
+  const pageNames = ordered.length > 0 ? ordered : [...new Set(discovered)];
+
+  const pages = [];
+  for (const [index, pageName] of pageNames.entries()) {
+    const pageJson = readEntryJson(entries, `Report/definition/pages/${pageName}/page.json`);
+    if (!pageJson) continue;
+    const visualPrefix = `Report/definition/pages/${pageName}/visuals/`;
+    const visualIds = [...new Set(
+      [...entries.keys()]
+        .filter(name => name.startsWith(visualPrefix))
+        .map(name => name.slice(visualPrefix.length).split('/')[0])
+        .filter(Boolean)
+    )];
+    const visuals = visualIds
+      .map(id => readEntryJson(entries, `${visualPrefix}${id}/visual.json`))
+      .filter(Boolean)
+      .map(normalizePbirVisual);
+    const pageFilters = Array.isArray(pageJson?.filterConfig?.filters) ? pageJson.filterConfig.filters : [];
+    pages.push({
+      index,
+      name: pageJson?.name ?? pageName,
+      displayName: pageJson?.displayName ?? pageJson?.name ?? pageName,
+      ordinal: index,
+      filters: pageFilters,
+      config: pageJson && typeof pageJson === 'object' ? pageJson : {},
+      visuals,
+    });
+  }
+  return pages;
+}
+
 export async function parsePbix(input) {
   const buffer = Buffer.isBuffer(input) ? input : await readFile(input);
   const entries = readZipEntries(buffer);
   const entryNames = [...entries.keys()];
 
   const layoutEntry = getZipEntry(entries, 'Report/Layout');
-  if (!layoutEntry) {
-    throw new Error('Invalid .pbix: missing Report/Layout entry');
+  const hasPbirDefinition = entries.has(PBIR_PAGES_META) || [...entries.keys()].some(name => name.startsWith('Report/definition/pages/'));
+  if (!layoutEntry && !hasPbirDefinition) {
+    throw new Error('Invalid .pbix: missing report definition (Report/Layout or Report/definition/pages, PBIR)');
   }
-  const layoutText = decodePowerBiText(layoutEntry.data).replace(/^\uFEFF/, '').replace(/\0+$/, '');
-  const layout = JSON.parse(layoutText);
 
-  const pages = (Array.isArray(layout?.sections) ? layout.sections : []).map((sec, index) => {
-    const secFilters = maybeParseJson(sec?.filters);
-    const secConfig = maybeParseJson(sec?.config);
-    const visuals = (Array.isArray(sec?.visualContainers) ? sec.visualContainers : []).map(normalizeVisualContainer);
-    return {
-      index,
-      name: sec?.name ?? null,
-      displayName: sec?.displayName ?? sec?.name ?? null,
-      ordinal: sec?.ordinal ?? index,
-      filters: Array.isArray(secFilters) ? secFilters : [],
-      config: secConfig && typeof secConfig === 'object' ? secConfig : {},
-      visuals,
-    };
-  });
+  let pages;
+  let reportFormat;
+  let reportFilters = [];
+  if (layoutEntry) {
+    const layoutText = decodePowerBiText(layoutEntry.data).replace(/^\uFEFF/, '').replace(/\0+$/, '');
+    const layout = JSON.parse(layoutText);
+    reportFormat = 'legacy-layout';
 
-  const reportFilters = maybeParseJson(layout?.filters);
+    pages = (Array.isArray(layout?.sections) ? layout.sections : []).map((sec, index) => {
+      const secFilters = maybeParseJson(sec?.filters);
+      const secConfig = maybeParseJson(sec?.config);
+      const visuals = (Array.isArray(sec?.visualContainers) ? sec.visualContainers : []).map(normalizeVisualContainer);
+      return {
+        index,
+        name: sec?.name ?? null,
+        displayName: sec?.displayName ?? sec?.name ?? null,
+        ordinal: sec?.ordinal ?? index,
+        filters: Array.isArray(secFilters) ? secFilters : [],
+        config: secConfig && typeof secConfig === 'object' ? secConfig : {},
+        visuals,
+      };
+    });
+
+    reportFilters = maybeParseJson(layout?.filters);
+  } else {
+    reportFormat = 'pbir';
+    pages = parsePbirPages(entries);
+  }
+
+  const reportDefinitionLabel = reportFormat === 'pbir' ? 'Report/definition' : 'Report/Layout';
 
   let dataModelSchema = null;
   const schemaEntry = getZipEntry(entries, 'DataModelSchema');
@@ -238,6 +382,8 @@ export async function parsePbix(input) {
   return {
     entryNames,
     version,
+    reportFormat,
+    reportDefinitionLabel,
     pages,
     reportFilters: Array.isArray(reportFilters) ? reportFilters : [],
     dataModelSchema,
@@ -325,12 +471,13 @@ export function verifyLevel1(parsed) {
     )
   );
 
+  const reportDefinitionLabel = parsed.reportDefinitionLabel ?? 'Report/Layout';
   const sources = [];
   if (schemaTable) sources.push(`DataModelSchema.table:${schemaTable.name}`);
   if (mashupHasVendas) sources.push('DataMashup:Section1.m');
   if (metadataHasVendas) sources.push('Metadata');
   if (diagramHasVendas) sources.push('DiagramLayout');
-  if (layoutReferencesVendas) sources.push('Report/Layout');
+  if (layoutReferencesVendas) sources.push(reportDefinitionLabel);
 
   const pass = sources.length > 0;
   return {
@@ -339,7 +486,7 @@ export function verifyLevel1(parsed) {
     pass,
     details: pass
       ? `Found vendas dataset references in: ${sources.join(', ')}`
-      : 'No vendas table/query found in DataModelSchema, DataMashup, Metadata, DiagramLayout, or Report/Layout',
+      : `No vendas table/query found in DataModelSchema, DataMashup, Metadata, DiagramLayout, or ${reportDefinitionLabel}`,
     evidence: {
       sources,
       dataModelPresent: parsed.dataModel.present,
@@ -360,7 +507,7 @@ export function verifyLevel2(parsed) {
       level: 2,
       name: 'L2: Clustered Column Chart (valor by regiao — PDF-47)',
       pass: false,
-      details: 'No clusteredColumnChart visual found in Report/Layout',
+      details: `No clusteredColumnChart visual found in ${parsed.reportDefinitionLabel ?? 'Report/Layout'}`,
       evidence: { visualTypes: parsed.pages.flatMap(p => p.visuals.map(v => v.visualType)) },
     };
   }
@@ -422,7 +569,7 @@ export function verifyLevel3(parsed, { slicerValue = null } = {}) {
       level: 3,
       name: 'L3: Slicer by produto with active selection',
       pass: false,
-      details: 'No slicer visual found in Report/Layout',
+      details: `No slicer visual found in ${parsed.reportDefinitionLabel ?? 'Report/Layout'}`,
       evidence: {},
     };
   }
@@ -511,9 +658,10 @@ export function verifyLevel4(parsed) {
 
   let pass = false;
   let details = '';
+  const reportDefinitionLabel = parsed.reportDefinitionLabel ?? 'Report/Layout';
   if (!matchingCard) {
     details = cards.length === 0
-      ? 'No Card visual found in Report/Layout'
+      ? `No Card visual found in ${reportDefinitionLabel}`
       : 'Card visual found, but none projects the "Ticket Medio" measure';
   } else if (schemaMeasure) {
     pass = Boolean(daxValidInSchema);
@@ -522,10 +670,10 @@ export function verifyLevel4(parsed) {
       : `Card projects Ticket Medio, but DataModelSchema DAX expression did not match DIVIDE(SUM(valor), SUM(quantidade)): ${schemaMeasure.expression}`;
   } else if (parsed.dataModel.present && !parsed.dataModel.readable) {
     pass = true;
-    details = `Verified Card projecting "Ticket Medio" in Report/Layout. Note: ${parsed.dataModel.reason}; DAX formula text could not be read directly from binary DataModel.`;
+    details = `Verified Card projecting "Ticket Medio" in ${reportDefinitionLabel}. Note: ${parsed.dataModel.reason}; DAX formula text could not be read directly from binary DataModel.`;
   } else {
     pass = true;
-    details = 'Verified Card projecting "Ticket Medio" in Report/Layout (no DataModelSchema present to inspect DAX text).';
+    details = `Verified Card projecting "Ticket Medio" in ${reportDefinitionLabel} (no DataModelSchema present to inspect DAX text).`;
   }
 
   return {
@@ -549,6 +697,12 @@ function hasFilterCondition(filterObj) {
   if (Array.isArray(filterObj.filter?.Where) && filterObj.filter.Where.length > 0) return true;
   if (Array.isArray(filterObj.Where) && filterObj.Where.length > 0) return true;
   if (filterObj.howCreated !== undefined && filterObj.expression && filterObj.filter) return true;
+  // PBIR stores the applied filter condition inside filterConfig.filters[].filter (From/Where).
+  if (filterObj.filter && typeof filterObj.filter === 'object') {
+    if (Array.isArray(filterObj.filter.From) && filterObj.filter.From.length > 0) return true;
+  }
+  if (Array.isArray(filterObj.filter?.values) && filterObj.filter.values.length > 0) return true;
+  if (Array.isArray(filterObj.values) && filterObj.values.length > 0) return true;
   return false;
 }
 
@@ -666,6 +820,7 @@ export async function verifyPbix(pbixInput, options = {}) {
     pass: allPass,
     fileSizeBytes,
     version: parsed.version,
+    reportFormat: parsed.reportFormat,
     dataModel: parsed.dataModel,
     pagesCount: parsed.pages.length,
     levels: results,
