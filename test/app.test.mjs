@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion } from '../app/server.mjs';
-import { buildFreeformPrompt } from '../scripts/harness-run.mjs';
+import { buildFreeformPrompt, parseCliArgs } from '../scripts/harness-run.mjs';
 import { computePngAhash, validateTask } from '../scripts/task.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -545,4 +545,11 @@ test('installer scripts pass syntax checks without executing', () => {
   } else {
     execFileSync('bash', ['-n', shPath], { stdio: 'pipe' });
   }
+});
+
+test('parseCliArgs defaults agy effort to low and accepts explicit --effort', () => {
+  const defaults = parseCliArgs(['--harness', 'agy', '--goal', 'Abrir Chrome']);
+  assert.equal(defaults.effort, 'low');
+  const explicit = parseCliArgs(['--harness', 'agy', '--goal', 'Abrir Chrome', '--effort', 'high']);
+  assert.equal(explicit.effort, 'high');
 });

@@ -94,6 +94,7 @@ export function parseCliArgs(argv) {
     auditDir: undefined,
     fixtureUrl: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    effort: process.env.ECHOFLOW_AGY_EFFORT ?? 'low',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -116,6 +117,8 @@ export function parseCliArgs(argv) {
       const parsed = Number.parseInt(next(), 10);
       if (!Number.isInteger(parsed) || parsed <= 0) throw new Error('--timeout-ms must be a positive integer');
       opts.timeoutMs = parsed;
+    } else if (arg === '--effort') {
+      opts.effort = next();
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -130,6 +133,7 @@ export async function runHarnessGoal(options) {
   const criterion = String(options.criterion ?? '').trim();
   const monitor = Number.isInteger(options.monitor) && options.monitor >= 0 ? options.monitor : undefined;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const effort = options.effort !== undefined ? String(options.effort ?? '').trim() : (process.env.ECHOFLOW_AGY_EFFORT ?? 'low').trim();
 
   if (!['claude', 'agy'].includes(harness)) {
     throw new Error('harness must be "claude" or "agy"');
@@ -284,6 +288,7 @@ export async function runHarnessGoal(options) {
           '-p', prompt,
           '--output-format', 'stream-json',
           '--dangerously-skip-permissions',
+          ...(effort ? ['--effort', effort] : []),
           ...(report.model ? ['--model', report.model] : []),
         ]),
       );
