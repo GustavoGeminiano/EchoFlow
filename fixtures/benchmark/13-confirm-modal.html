@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Modal de confirmação</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  .backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; }
+  .backdrop[hidden] { display: none; }
+  .modal { background: #fff; border-radius: 8px; padding: 20px; max-width: 420px; width: 90%; box-shadow: 0 12px 30px rgba(0,0,0,.25); }
+  .modal h2 { margin: 0 0 8px; font-size: 20px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+</style>
+<h1>Modal de confirmação</h1>
+<p class="lead">Inicie a exclusão do backup e confirme no modal exibido.</p>
+<div class="card">
+  <button id="delete-backup-btn" class="danger" type="button">Excluir backup</button>
+  <p id="status" class="status" aria-live="polite">Backup ativo</p>
+</div>
+<div id="modal-backdrop" class="backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">Confirmar ação</h2>
+    <p>Tem certeza que deseja excluir o backup selecionado?</p>
+    <div class="modal-actions">
+      <button id="cancel-modal-btn" type="button">Cancelar</button>
+      <button id="confirm-modal-btn" class="danger" type="button">Confirmar exclusão</button>
+    </div>
+  </div>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '13-confirm-modal', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '13-confirm-modal';
+}
+let modalOpened = false;
+setState({ modalOpened: false, confirmed: false, backupStatus: 'active' });
+const backdrop = document.getElementById('modal-backdrop');
+document.getElementById('delete-backup-btn').addEventListener('click', () => {
+  modalOpened = true;
+  backdrop.hidden = false;
+  setState({ modalOpened: true, confirmed: false, backupStatus: 'active' });
+});
+document.getElementById('cancel-modal-btn').addEventListener('click', () => {
+  backdrop.hidden = true;
+});
+document.getElementById('confirm-modal-btn').addEventListener('click', () => {
+  backdrop.hidden = true;
+  setState({ modalOpened, confirmed: true, backupStatus: 'deleted' });
+  document.getElementById('status').textContent = 'Backup excluído';
+});
+</script>
+</html>

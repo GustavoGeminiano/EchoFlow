@@ -1,0 +1,53 @@
+{
+  "level": "L2",
+  "reportFormat": "pbir",
+  "fileSizeBytes": 49027,
+  "pass": false,
+  "levels": {
+    "L1": {
+      "level": 1,
+      "name": "L1: Get Data (vendas.csv) and Load",
+      "pass": true,
+      "details": "Found vendas dataset references in: DiagramLayout, Report/definition",
+      "evidence": {
+        "sources": [
+          "DiagramLayout",
+          "Report/definition"
+        ],
+        "dataModelPresent": true,
+        "dataModelReadable": false
+      }
+    },
+    "L2": {
+      "level": 2,
+      "name": "L2: Clustered Column Chart (valor by regiao — PDF-47)",
+      "pass": true,
+      "details": "Verified drag-drop roles on page \"Página 1\": Category=[\"vendas.regiao\"], Y=[\"Sum(vendas.valor)\"]",
+      "evidence": {
+        "evaluations": [
+          {
+            "page": "Página 1",
+            "visualId": "0ff6c1180c76007d88b7",
+            "pass": true,
+            "swapped": false,
+            "roleAssignments": {
+              "Category": [
+                "vendas.regiao"
+              ],
+              "Y": [
+                "Sum(vendas.valor)"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "L3": {
+      "level": 3,
+      "name": "L3: Slicer by produto with active selection",
+      "pass": false,
+      "details": "No slicer visual found in Report/definition",
+      "evidence": {}
+    }
+  }
+}

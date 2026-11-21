@@ -15,8 +15,12 @@ As regressões usam gravação bloqueada por uma barreira explícita, interrupç
 
 - O backend Windows usa eventos globais Win32 e o servidor interrompe o worker com `SIGKILL`. Ao terminar um worker durante um modificador/arraste, não há caminho de limpeza executado pelo servidor para liberar as teclas/botões mantidos pelo worker. A revogação automática do portal Ubuntu não se aplica ao Win32. É necessário implementar a liberação na interrupção e validá-la fisicamente no Windows antes de considerar a parada Windows pronta.
 - Chamadas Win32 `SetCursorPos` e `SendInput` precisam tratar seus retornos de falha. A avaliação externa detecta objetivo não cumprido, mas o worker atual pode reportar uma ação como enviada mesmo quando o Windows a rejeita. Isso exige correção/verificação específica no Windows.
-- Múltiplos monitores físicos não foram exercitados; o backend Ubuntu seleciona um monitor por sessão e o Windows usa o principal.
+- Na revisão (18/11) múltiplos monitores não tinham sido exercitados. Depois: duas telas Ubuntu validadas (PR #5/#6) e o worker Windows passou a suportar vários monitores (captura validada; entrada pendente).
 - Consumo de tokens e tempo de inferência são diferentes da latência das chamadas MCP. A bateria de repetibilidade registra todas as tentativas e mantém os dados separados da rodada inicial.
+
+## Situação dos pontos Windows (20/11/2026)
+
+Implementados na branch `docs/claude-agy-windows`, ainda sem validação física de entrada: liberação de modificadores/botões por `windows.ps1 -ReleaseOnly` após qualquer `stop`; verificação de retorno de `SetCursorPos`/`SendInput`; múltiplos monitores com DPI per-monitor-v2 (captura em duas telas validada). Detalhes em [windows-desktop.md](windows-desktop.md).
 
 ## Repetibilidade Ubuntu
 

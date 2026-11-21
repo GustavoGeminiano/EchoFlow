@@ -31,4 +31,6 @@ Registrar SO/sessão/escala/monitores, navegador e versão, harness/modelo, mét
 
 ## Verificado e pendente
 
-Os testes automatizados cobrem HTTP, bytes do CSV, rotas, HEAD e rejeição de escrita. A presença do formulário no HTML não prova funcionamento visual. Validação do formulário em navegador, controle por harness, Ubuntu gráfico e Windows continuam pendentes.
+Os testes automatizados cobrem HTTP, bytes do CSV, rotas, HEAD e rejeição de escrita; `npm run test:browser` exercita o formulário no Chromium (CI Ubuntu e Windows). O fluxo completo já foi executado por modelo no Ubuntu (navegador e desktop real; ver [métricas](metricas.md)) e, no modo navegador, por Claude Code e Antigravity no Windows ([evidências](harness-autonomous.md)). Ainda pendentes: o fluxo pelo desktop real no Windows e a matriz 10×(harness × SO) da MVP-15.
+
+A variante `/desktop` da fixture (`fixtures/acceptance/desktop.html`) acrescenta os 20 alvos de calibração usados por `npm run acceptance:desktop`.

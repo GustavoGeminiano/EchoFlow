@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Ação via menu de contexto</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  #items { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  .ctx-item { padding: 14px 16px; background: #fff; border: 1px solid #94a3b8; border-radius: 6px; cursor: context-menu; font-weight: 500; }
+  #ctx-menu { position: fixed; z-index: 20; min-width: 150px; background: #fff; border: 1px solid #475569; border-radius: 6px; padding: 4px; box-shadow: 0 8px 20px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 2px; }
+  #ctx-menu[hidden] { display: none; }
+  .ctx-act { text-align: left; border: none; min-height: 36px; }
+  .ctx-act:hover { background: #e2e8f0; }
+</style>
+<h1>Ação via menu de contexto</h1>
+<p class="lead">Clique com o botão direito sobre o item desejado e escolha uma ação.</p>
+<div class="card">
+  <ul id="items">
+    <li class="ctx-item" data-item="Relatório Q3">Relatório Q3</li>
+    <li class="ctx-item" data-item="Relatório Q4">Relatório Q4</li>
+    <li class="ctx-item" data-item="Resumo Anual">Resumo Anual</li>
+  </ul>
+  <p id="status" class="status" aria-live="polite">Aguardando ação</p>
+</div>
+<div id="ctx-menu" role="menu" hidden>
+  <button type="button" class="ctx-act" data-action="Abrir">Abrir</button>
+  <button type="button" class="ctx-act" data-action="Arquivar">Arquivar</button>
+  <button type="button" class="ctx-act" data-action="Excluir">Excluir</button>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '06-context-menu', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '06-context-menu';
+}
+let activeItem = '';
+setState({ item: '', action: '', archived: false });
+const menu = document.getElementById('ctx-menu');
+for (const li of document.querySelectorAll('.ctx-item')) {
+  li.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    activeItem = li.dataset.item;
+    menu.hidden = false;
+    const x = Math.min(e.clientX, window.innerWidth - 170);
+    const y = Math.min(e.clientY, window.innerHeight - 150);
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+  });
+}
+for (const btn of document.querySelectorAll('.ctx-act')) {
+  btn.addEventListener('click', () => {
+    const action = btn.dataset.action;
+    menu.hidden = true;
+    setState({ item: activeItem, action, archived: action === 'Arquivar' });
+    document.getElementById('status').textContent = `${activeItem}: ${action}`;
+  });
+}
+window.addEventListener('click', e => {
+  if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true;
+});
+</script>
+</html>

@@ -1,0 +1,115 @@
+{
+  "timestamp": "2026-11-20T22:38:06.417Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "harness": "claude",
+  "harnessVersion": "2.1.329 (Claude Code)",
+  "model": "claude-sonnet-5-5",
+  "autonomousModel": true,
+  "desktopInput": true,
+  "success": true,
+  "exitCode": 0,
+  "usage": {
+    "input_tokens": 14,
+    "cache_creation_input_tokens": 21490,
+    "cache_read_input_tokens": 145674,
+    "output_tokens": 1239,
+    "output_tokens_details": {
+      "thinking_tokens": 156
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 21490,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 397,
+        "cache_read_input_tokens": 31852,
+        "cache_creation_input_tokens": 136,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 136
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "costUsd": 0.11310909999999998,
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "desktopMcpCalls": true,
+    "inputGranted": true,
+    "auditedModelActions": true,
+    "freshScreenshots": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "resetObserved": true,
+    "modelStoppedSession": true,
+    "onlyDesktopTools": true
+  },
+  "mcpCalls": 7,
+  "steps": 7,
+  "foreignTools": [],
+  "failedOpenAttempts": 0,
+  "latency": {
+    "count": 5,
+    "openDurationMs": 620,
+    "minMs": 260,
+    "avgMs": 300,
+    "p95Ms": 300,
+    "maxMs": 360
+  },
+  "screenshots": [
+    {
+      "file": "001-open.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "dfeb0fc981b6ab3b09e88dd7a6d24f5834e4d4bae4c638f1491b32c44c7eff8a"
+    },
+    {
+      "file": "002-click.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "8cdab31bc59e8724f37a9fc2f132ba1d225a8ccfefc8ae47914eeb90e398cc25"
+    },
+    {
+      "file": "003-type.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "42ca26f92df2197e46a603bd8ee3720cd4671549f962939a173fbc494e131dad"
+    },
+    {
+      "file": "004-click.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "4de909f7af68fa3a9777d3d93c2333993233ee8bb6252ed34e1a2aa9849eb7aa"
+    },
+    {
+      "file": "005-click.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "af5fb9f6f9fd1ac44ea60b910cebeef205138cad6fd91d893b6648a23568552c"
+    },
+    {
+      "file": "006-click.png",
+      "validPng": true,
+      "width": 1920,
+      "height": 1080,
+      "sha256": "4f82527710afc23d67b85c147143317a94d11d4fcb5524182c3a052673d82ff8"
+    }
+  ]
+}

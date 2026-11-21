@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>EchoFlow Grounding Fixture</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #d8dee6;
+      --text: #16202a;
+      --muted: #5a6776;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --radius: 8px;
+      --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .topbar {
+      height: 52px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .brand-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 12px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .main-area {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius);
+      color: var(--muted);
+      text-decoration: none;
+      cursor: pointer;
+      font-weight: 500;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      font-size: 13.5px;
+    }
+    .nav-item.active {
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .content {
+      flex: 1;
+      padding: 24px 28px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+    }
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .page-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .page-subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+    }
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 12.5px; }
+    .btn-md { padding: 8px 14px; font-size: 13.5px; }
+    .btn-lg { padding: 10px 18px; font-size: 14.5px; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .btn-danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      padding: 0;
+    }
+    .icon-btn-sm { width: 30px; height: 30px; }
+    .icon-btn-md { width: 36px; height: 36px; }
+    .icon-btn svg, .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 18px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field.full { grid-column: 1 / -1; }
+    .field label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .input, .select {
+      width: 100%;
+      padding: 8px 11px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13.5px;
+    }
+    .input-sm { padding: 6px 10px; font-size: 13px; }
+    .link {
+      color: var(--accent);
+      text-decoration: underline;
+      cursor: pointer;
+      font-size: 13px;
+      display: inline-block;
+    }
+    .form-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .table th, .table td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .table th {
+      color: var(--muted);
+      font-weight: 600;
+      background: var(--surface-alt);
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    .dialog {
+      width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      overflow: hidden;
+    }
+    .dialog-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .dialog-body {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .dialog-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 18px;
+      background: var(--surface-alt);
+      border-top: 1px solid var(--border);
+    }
+    .menu-anchor {
+      position: relative;
+      display: inline-block;
+    }
+    .dropdown-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      width: 230px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14);
+      padding: 6px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .menu-item.active {
+      background: var(--surface-alt);
+    }
+    .menu-shortcut {
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .split-settings {
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      gap: 18px;
+      flex: 1;
+      min-height: 0;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div id="root" class="app-shell"></div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const seedNum = Number.parseInt(params.get('seed') ?? '1', 10) || 1;
+
+    // Deterministic PRNG (Mulberry32)
+    function makeRng(seed) {
+      let a = (seed >>> 0) || 1;
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const rng = makeRng(seedNum * 2654435761);
+    const pick = arr => arr[Math.floor(rng() * arr.length)];
+    const shuffle = arr => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    const THEMES = [
+      { bg: '#f4f6f9', surface: '#ffffff', alt: '#f8fafc', border: '#d8dee6', text: '#16202a', accent: '#2563eb' },
+      { bg: '#f5f5f4', surface: '#ffffff', alt: '#fafaf9', border: '#d6d3d1', text: '#1c1917', accent: '#0f766e' },
+      { bg: '#f1f5f9', surface: '#ffffff', alt: '#f8fafc', border: '#cbd5e1', text: '#0f172a', accent: '#4f46e5' },
+      { bg: '#f3f4f6', surface: '#ffffff', alt: '#f9fafb', border: '#d1d5db', text: '#111827', accent: '#0284c7' },
+    ];
+    const theme = THEMES[seedNum % THEMES.length];
+    const r = document.documentElement.style;
+    r.setProperty('--bg', theme.bg);
+    r.setProperty('--surface', theme.surface);
+    r.setProperty('--surface-alt', theme.alt);
+    r.setProperty('--border', theme.border);
+    r.setProperty('--text', theme.text);
+    r.setProperty('--accent', theme.accent);
+
+    const ICONS = {
+      search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+      filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
+      download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+      refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+      settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+      trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+      edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+      close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+      bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+      more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
+    };
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'html') node.innerHTML = v;
+        else if (k === 'text') node.textContent = v;
+        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+        else node.setAttribute(k, v);
+      }
+      for (const c of children) {
+        if (c != null) node.append(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+      return node;
+    }
+
+    const sidebarWidth = pick([185, 205, 225]);
+    const btnSize = pick(['btn-sm', 'btn-md', 'btn-lg']);
+    const iconSize = pick(['icon-btn-sm', 'icon-btn-md']);
+    const navLabels = ['Painel', 'Pedidos', 'Clientes', 'Relatórios', 'Integrações', 'Configurações'];
+    const activeNav = pick(navLabels);
+
+    const targets = [];
+    const registerTarget = (node, instruction, targetType) => {
+      targets.push({ node, instruction, targetType });
+      return node;
+    };
+
+    const topSaveBtn = el('button', { class: `btn ${btnSize}` }, ['Salvar rascunho']);
+    const topHelpLink = el('a', { class: 'link', href: '#' }, ['Ajuda']);
+    const topBellBtn = el('button', { class: `icon-btn ${iconSize}`, title: 'Notificações', html: ICONS.bell });
+    const topSettingsBtn = el('button', { class: `icon-btn ${iconSize}`, title: 'Configurações', html: ICONS.settings });
+
+    const topbar = el('header', { class: 'topbar' }, [
+      el('div', { class: 'brand' }, [
+        el('span', { class: 'brand-dot', text: 'E' }),
+        el('span', { text: pick(['Gestão Nova', 'Portal Operacional', 'Painel Financeiro', 'Central de Equipe']) })
+      ]),
+      el('div', { class: 'topbar-actions' }, [
+        topHelpLink,
+        topSaveBtn,
+        topBellBtn,
+        topSettingsBtn
+      ])
+    ]);
+
+    const sidebarNodes = navLabels.map(label => {
+      const b = el('button', { class: `nav-item${label === activeNav ? ' active' : ''}`, text: label });
+      return b;
+    });
+    const sidebar = el('aside', { class: 'sidebar', style: { width: `${sidebarWidth}px` } }, sidebarNodes);
+
+    const content = el('main', { class: 'content' });
+    const layouts = ['form', 'toolbar-list', 'dialog', 'menu', 'settings'];
+    const layout = layouts[(seedNum - 1) % layouts.length];
+
+    if (layout === 'form') {
+      const formTitle = pick(['Cadastro de Cliente', 'Novo Fornecedor', 'Dados da Fatura', 'Editar Usuário']);
+      const primaryLabel = pick(['Salvar alterações', 'Enviar cadastro', 'Confirmar dados']);
+      const secondaryLabel = pick(['Cancelar', 'Limpar campos', 'Salvar e continuar']);
+
+      const nameInput = el('input', { class: 'input', type: 'text', placeholder: 'Digite o nome completo' });
+      const emailPersonalInput = el('input', { class: 'input', type: 'email', placeholder: 'nome@gmail.com' });
+      const emailCorpInput = el('input', { class: 'input', type: 'email', placeholder: 'nome@empresa.com.br' });
+      const phoneInput = el('input', { class: 'input', type: 'text', placeholder: '(11) 99999-0000' });
+      const roleSelect = el('select', { class: 'select' }, [
+        el('option', { text: 'Analista' }),
+        el('option', { text: 'Gestor' }),
+        el('option', { text: 'Administrador' })
+      ]);
+      const notesInput = el('input', { class: 'input', type: 'text', placeholder: 'Observações internas' });
+
+      const forgotLink = el('a', { class: 'link', href: '#' }, ['Alterar política de acesso']);
+      const historyLink = el('a', { class: 'link', href: '#' }, ['Ver histórico de alterações']);
+      const cancelBtn = el('button', { class: `btn ${btnSize}`, text: secondaryLabel });
+      const saveBtn = el('button', { class: `btn btn-primary ${btnSize}`, text: primaryLabel });
+
+      registerTarget(emailCorpInput, "clique no campo de texto 'E-mail corporativo' do formulário", 'input');
+      registerTarget(emailPersonalInput, "clique no campo de texto 'E-mail pessoal' do formulário", 'input');
+      registerTarget(phoneInput, "clique no campo de texto 'Telefone' do formulário", 'input');
+      registerTarget(saveBtn, `clique no botão '${primaryLabel}' no rodapé do formulário`, 'button');
+      registerTarget(cancelBtn, `clique no botão '${secondaryLabel}' no rodapé do formulário`, 'button');
+      registerTarget(historyLink, "clique no link 'Ver histórico de alterações'", 'link');
+      registerTarget(topSettingsBtn, "clique no botão de ícone 'Configurações' (engrenagem) no topo direito", 'icon-button');
+
+      content.append(
+        el('div', { class: 'page-header' }, [
+          el('div', {}, [
+            el('h1', { class: 'page-title', text: formTitle }),
+            el('p', { class: 'page-subtitle', text: 'Preencha os campos obrigatórios antes de salvar.' })
+          ]),
+          el('div', { class: 'toolbar-group' }, [
+            el('button', { class: `btn ${btnSize}`, text: 'Importar' }),
+            el('button', { class: `btn ${btnSize}`, text: 'Duplicar' })
+          ])
+        ]),
+        el('section', { class: 'card' }, [
+          el('div', { class: 'form-grid' }, [
+            el('div', { class: 'field' }, [el('label', { text: 'Nome completo' }), nameInput]),
+            el('div', { class: 'field' }, [el('label', { text: 'Perfil de acesso' }), roleSelect]),
+            el('div', { class: 'field' }, [el('label', { text: 'E-mail pessoal' }), emailPersonalInput]),
+            el('div', { class: 'field' }, [el('label', { text: 'E-mail corporativo' }), emailCorpInput]),
+            el('div', { class: 'field' }, [el('label', { text: 'Telefone' }), phoneInput]),
+            el('div', { class: 'field' }, [el('label', { text: 'Observações' }), notesInput]),
+          ]),
+          el('div', { class: 'form-footer' }, [
+            el('div', { class: 'toolbar-group' }, [forgotLink, el('span', { text: '·' }), historyLink]),
+            el('div', { class: 'toolbar-group' }, [cancelBtn, saveBtn])
+          ])
+        ])
+      );
+    } else if (layout === 'toolbar-list') {
+      const searchInput = el('input', { class: 'input input-sm', style: { width: '240px' }, type: 'text', placeholder: 'Buscar por código ou cliente...' });
+      const filterBtn = el('button', { class: `btn ${btnSize}`, html: ICONS.filter + '<span>Filtrar</span>' });
+      const exportBtn = el('button', { class: `btn ${btnSize}`, html: ICONS.download + '<span>Exportar CSV</span>' });
+      const refreshIconBtn = el('button', { class: `icon-btn ${iconSize}`, title: 'Atualizar lista', html: ICONS.refresh });
+      const newOrderBtn = el('button', { class: `btn btn-primary ${btnSize}`, html: ICONS.plus + '<span>Novo pedido</span>' });
+
+      const rowsData = shuffle([
+        { id: 'PED-1042', client: 'Mercado Atlântico', status: 'Aprovado', badge: 'badge-ok', total: 'R$ 4.280,00' },
+        { id: 'PED-1043', client: 'Oficina Horizonte', status: 'Pendente', badge: 'badge-warn', total: 'R$ 1.190,00' },
+        { id: 'PED-1044', client: 'Distribuidora Sul', status: 'Aprovado', badge: 'badge-ok', total: 'R$ 8.640,00' },
+        { id: 'PED-1045', client: 'Padaria Central', status: 'Em análise', badge: '', total: 'R$ 620,00' },
+      ]);
+
+      const tbody = el('tbody');
+      rowsData.forEach((row, idx) => {
+        const editBtn = el('button', { class: 'icon-btn icon-btn-sm', title: `Editar ${row.id}`, html: ICONS.edit });
+        const delBtn = el('button', { class: 'icon-btn icon-btn-sm', title: `Excluir ${row.id}`, html: ICONS.trash });
+        const detailLink = el('a', { class: 'link', href: '#' }, [row.id]);
+        if (idx === 1) {
+          registerTarget(delBtn, `clique no botão de ícone 'Lixeira' (Excluir) da linha '${row.client}'`, 'icon-button');
+          registerTarget(detailLink, `clique no link '${row.id}' na tabela`, 'link');
+        }
+        if (idx === 2) {
+          registerTarget(editBtn, `clique no botão de ícone 'Editar' (lápis) da linha '${row.client}'`, 'icon-button');
+        }
+        tbody.append(el('tr', {}, [
+          el('td', {}, [detailLink]),
+          el('td', { text: row.client }),
+          el('td', {}, [el('span', { class: `badge ${row.badge}`, text: row.status })]),
+          el('td', { text: row.total }),
+          el('td', {}, [el('div', { class: 'toolbar-group' }, [editBtn, delBtn])])
+        ]));
+      });
+
+      registerTarget(searchInput, "clique no campo de busca 'Buscar por código ou cliente...' da barra de ferramentas", 'input');
+      registerTarget(filterBtn, "clique no botão 'Filtrar' da barra de ferramentas", 'button');
+      registerTarget(exportBtn, "clique no botão 'Exportar CSV' da barra de ferramentas", 'button');
+      registerTarget(refreshIconBtn, "clique no botão de ícone 'Atualizar' na barra de ferramentas", 'icon-button');
+      registerTarget(newOrderBtn, "clique no botão 'Novo pedido' da barra de ferramentas", 'button');
+
+      content.append(
+        el('div', { class: 'page-header' }, [
+          el('div', {}, [
+            el('h1', { class: 'page-title', text: 'Pedidos Recentes' }),
+            el('p', { class: 'page-subtitle', text: 'Acompanhe os pedidos emitidos nesta semana.' })
+          ]),
+          el('button', { class: `btn ${btnSize}`, text: 'Exportar resumo' })
+        ]),
+        el('div', { class: 'toolbar' }, [
+          el('div', { class: 'toolbar-group' }, [searchInput, filterBtn]),
+          el('div', { class: 'toolbar-group' }, [refreshIconBtn, exportBtn, newOrderBtn])
+        ]),
+        el('section', { class: 'card', style: { padding: 0, overflow: 'hidden' } }, [
+          el('table', { class: 'table' }, [
+            el('thead', {}, [el('tr', {}, [
+              el('th', { text: 'Código' }),
+              el('th', { text: 'Cliente' }),
+              el('th', { text: 'Situação' }),
+              el('th', { text: 'Valor' }),
+              el('th', { text: 'Ações' })
+            ])]),
+            tbody
+          ])
+        ])
+      );
+    } else if (layout === 'dialog') {
+      // Background distractors intentionally share names like Salvar / Cancelar / Fechar
+      const bgSave = el('button', { class: `btn ${btnSize}`, text: 'Salvar' });
+      const bgCancel = el('button', { class: `btn ${btnSize}`, text: 'Cancelar' });
+      content.append(
+        el('div', { class: 'page-header' }, [
+          el('h1', { class: 'page-title', text: 'Configuração de Faturamento' }),
+          el('div', { class: 'toolbar-group' }, [bgCancel, bgSave])
+        ]),
+        el('section', { class: 'card' }, [
+          el('p', { text: 'Ajuste os parâmetros de emissão automática e cobrança.' }),
+          el('div', { class: 'form-grid' }, [
+            el('div', { class: 'field' }, [el('label', { text: 'Dia de vencimento' }), el('input', { class: 'input', value: '10' })]),
+            el('div', { class: 'field' }, [el('label', { text: 'Moeda padrão' }), el('input', { class: 'input', value: 'BRL' })])
+          ])
+        ])
+      );
+
+      const dialogTitle = pick(['Confirmar alterações', 'Salvar regra de cobrança', 'Excluir integração', 'Editar endereço']);
+      const isDanger = dialogTitle.startsWith('Excluir');
+      const primaryText = isDanger ? 'Excluir' : pick(['Salvar', 'Confirmar']);
+      const secondaryText = 'Cancelar';
+
+      const closeXBtn = el('button', { class: 'icon-btn icon-btn-sm', title: 'Fechar diálogo', html: ICONS.close });
+      const dialogInput = el('input', { class: 'input', type: 'text', placeholder: 'Digite o motivo ou apelido' });
+      const dialogTermsLink = el('a', { class: 'link', href: '#' }, ['Ler detalhes da operação']);
+      const dialogCancelBtn = el('button', { class: `btn ${btnSize}`, text: secondaryText });
+      const dialogPrimaryBtn = el('button', { class: `btn ${isDanger ? 'btn-danger' : 'btn-primary'} ${btnSize}`, text: primaryText });
+
+      const offsetX = Math.round((rng() - 0.5) * 140);
+      const offsetY = Math.round((rng() - 0.5) * 90);
+      const dialog = el('div', {
+        class: 'dialog',
+        style: { transform: `translate(${offsetX}px, ${offsetY}px)` }
+      }, [
+        el('div', { class: 'dialog-header' }, [
+          el('span', { text: dialogTitle }),
+          closeXBtn
+        ]),
+        el('div', { class: 'dialog-body' }, [
+          el('p', { style: { margin: 0, color: 'var(--muted)' }, text: 'Esta ação será aplicada imediatamente ao ambiente selecionado.' }),
+          el('div', { class: 'field' }, [
+            el('label', { text: 'Descrição da alteração' }),
+            dialogInput
+          ]),
+          dialogTermsLink
+        ]),
+        el('div', { class: 'dialog-footer' }, [
+          dialogCancelBtn,
+          dialogPrimaryBtn
+        ])
+      ]);
+
+      registerTarget(dialogPrimaryBtn, `clique no botão '${primaryText}' do diálogo`, 'button');
+      registerTarget(dialogCancelBtn, `clique no botão '${secondaryText}' do diálogo`, 'button');
+      registerTarget(closeXBtn, "clique no botão de ícone 'Fechar' (X) do diálogo", 'icon-button');
+      registerTarget(dialogInput, "clique no campo de texto 'Descrição da alteração' do diálogo", 'input');
+      registerTarget(dialogTermsLink, "clique no link 'Ler detalhes da operação' do diálogo", 'link');
+
+      content.append(el('div', { class: 'backdrop' }, [dialog]));
+    } else if (layout === 'menu') {
+      const moreBtn = el('button', { class: `btn ${btnSize}`, html: '<span>Ações</span>' + ICONS.more });
+      const menuItemsSpec = [
+        { label: 'Novo documento', shortcut: 'Ctrl+N' },
+        { label: 'Duplicar registro', shortcut: 'Ctrl+D' },
+        { label: 'Mover para arquivo', shortcut: '' },
+        { label: 'Renomear item', shortcut: 'F2' },
+        { label: 'Exportar PDF', shortcut: 'Ctrl+E' },
+        { label: 'Remover permanentemente', shortcut: 'Del' },
+      ];
+      const menuNodes = menuItemsSpec.map(item => {
+        const node = el('button', { class: 'menu-item' }, [
+          el('span', { text: item.label }),
+          el('span', { class: 'menu-shortcut', text: item.shortcut })
+        ]);
+        if (['Duplicar registro', 'Exportar PDF', 'Renomear item', 'Remover permanentemente'].includes(item.label)) {
+          registerTarget(node, `clique no item de menu '${item.label}'`, 'menu-item');
+        }
+        return node;
+      });
+      const menu = el('div', { class: 'dropdown-menu' }, menuNodes);
+      const anchor = el('div', { class: 'menu-anchor' }, [moreBtn, menu]);
+
+      const searchTop = el('input', { class: 'input input-sm', style: { width: '210px' }, placeholder: 'Filtrar documentos...' });
+      registerTarget(searchTop, "clique no campo de busca 'Filtrar documentos...'", 'input');
+      registerTarget(topBellBtn, "clique no botão de ícone 'Notificações' (sino) no topo", 'icon-button');
+
+      content.append(
+        el('div', { class: 'page-header' }, [
+          el('div', {}, [
+            el('h1', { class: 'page-title', text: 'Documentos Compartilhados' }),
+            el('p', { class: 'page-subtitle', text: 'Selecione um item ou abra o menu de ações.' })
+          ]),
+          el('div', { class: 'toolbar-group' }, [
+            searchTop,
+            el('button', { class: `btn ${btnSize}`, text: 'Exportar' }),
+            anchor
+          ])
+        ]),
+        el('section', { class: 'card' }, [
+          el('p', { text: 'Relatório Trimestral Q3.pdf — atualizado hoje às 14:20' }),
+          el('p', { style: { color: 'var(--muted)' }, text: 'Planilha de Custos 2026.xlsx — atualizado ontem' })
+        ])
+      );
+    } else {
+      // settings split panel
+      const cats = ['Conta e Perfil', 'Segurança', 'Notificações', 'Chaves de API', 'Faturamento'];
+      const catNodes = cats.map((c, idx) => {
+        const b = el('button', { class: `nav-item${idx === 1 ? ' active' : ''}`, text: c });
+        if (c === 'Notificações' || c === 'Chaves de API') {
+          registerTarget(b, `clique no item '${c}' do menu de categorias de configurações`, 'menu-item');
+        }
+        return b;
+      });
+      const apiInput = el('input', { class: 'input', type: 'text', placeholder: 'Cole o webhook de destino' });
+      const privacyLink = el('a', { class: 'link', href: '#' }, ['Saiba mais sobre criptografia']);
+      const restoreBtn = el('button', { class: `btn ${btnSize}`, text: 'Restaurar padrão' });
+      const applyBtn = el('button', { class: `btn btn-primary ${btnSize}`, text: 'Aplicar preferências' });
+
+      registerTarget(apiInput, "clique no campo de texto 'Webhook de notificações'", 'input');
+      registerTarget(privacyLink, "clique no link 'Saiba mais sobre criptografia'", 'link');
+      registerTarget(restoreBtn, "clique no botão 'Restaurar padrão'", 'button');
+      registerTarget(applyBtn, "clique no botão 'Aplicar preferências'", 'button');
+
+      content.append(
+        el('div', { class: 'page-header' }, [
+          el('div', {}, [
+            el('h1', { class: 'page-title', text: 'Preferências do Sistema' }),
+            el('p', { class: 'page-subtitle', text: 'Gerencie alertas, tokens e parâmetros de segurança.' })
+          ])
+        ]),
+        el('div', { class: 'split-settings' }, [
+          el('aside', { class: 'card', style: { padding: '10px' } }, catNodes),
+          el('section', { class: 'card' }, [
+            el('div', { class: 'toggle-row' }, [
+              el('div', {}, [el('strong', { text: 'Autenticação em duas etapas' }), el('div', { style: { color: 'var(--muted)', fontSize: '12.5px' }, text: 'Exigir código ao entrar em novos dispositivos.' })]),
+              el('span', { class: 'badge badge-ok', text: 'Ativo' })
+            ]),
+            el('div', { class: 'field', style: { marginTop: '14px' } }, [
+              el('label', { text: 'Webhook de notificações' }),
+              apiInput
+            ]),
+            el('div', { style: { marginTop: '12px' } }, [privacyLink]),
+            el('div', { class: 'form-footer' }, [
+              restoreBtn,
+              applyBtn
+            ])
+          ])
+        ])
+      );
+    }
+
+    const root = document.getElementById('root');
+    root.append(topbar, el('div', { class: 'main-area' }, [sidebar, content]));
+
+    // Pick one target deterministically for this seed
+    const chosen = targets[Math.floor(rng() * targets.length)];
+    requestAnimationFrame(() => {
+      const rect = chosen.node.getBoundingClientRect();
+      window.__GROUNDING_META__ = {
+        seed: seedNum,
+        layout,
+        targetType: chosen.targetType,
+        instruction: chosen.instruction,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        bbox: {
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height)
+        }
+      };
+    });
+  </script>
+</body>
+</html>

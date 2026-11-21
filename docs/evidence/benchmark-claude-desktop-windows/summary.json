@@ -1,0 +1,424 @@
+{
+  "timestamp": "2026-11-20T22:56:31.068Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "harness": "claude",
+  "mode": "desktop",
+  "total": 20,
+  "executed": 20,
+  "skipped": 0,
+  "passed": 20,
+  "failed": 0,
+  "successRate": 1,
+  "totalSteps": 103,
+  "totalDurationMs": 37397,
+  "avgActionMs": 473,
+  "totalTokens": {
+    "input": 2193236,
+    "output": 11619,
+    "total": 2204855
+  },
+  "totalCostUsd": 2.086516,
+  "tasks": [
+    {
+      "id": "01-form-multi",
+      "title": "Formulário multicampos",
+      "skipped": false,
+      "pass": true,
+      "steps": 9,
+      "latency": {
+        "count": 8,
+        "totalDurationMs": 4191,
+        "avgActionMs": 524,
+        "p95ActionMs": 395
+      },
+      "tokens": {
+        "input": 140882,
+        "output": 878,
+        "total": 141760
+      },
+      "costUsd": 0.13000150000000002,
+      "reason": null
+    },
+    {
+      "id": "02-dropdown",
+      "title": "Seleção em dropdown",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1833,
+        "avgActionMs": 458,
+        "p95ActionMs": 349
+      },
+      "tokens": {
+        "input": 123206,
+        "output": 543,
+        "total": 123749
+      },
+      "costUsd": 0.1044313,
+      "reason": null
+    },
+    {
+      "id": "03-checkboxes",
+      "title": "Seleção múltipla com checkboxes",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1880,
+        "avgActionMs": 470,
+        "p95ActionMs": 396
+      },
+      "tokens": {
+        "input": 103884,
+        "output": 513,
+        "total": 104397
+      },
+      "costUsd": 0.1022938,
+      "reason": null
+    },
+    {
+      "id": "04-radio",
+      "title": "Escolha única com botões de rádio",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1490,
+        "avgActionMs": 497,
+        "p95ActionMs": 370
+      },
+      "tokens": {
+        "input": 75052,
+        "output": 407,
+        "total": 75459
+      },
+      "costUsd": 0.0863619,
+      "reason": null
+    },
+    {
+      "id": "05-dblclick-edit",
+      "title": "Duplo clique para editar célula",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1824,
+        "avgActionMs": 456,
+        "p95ActionMs": 442
+      },
+      "tokens": {
+        "input": 100814,
+        "output": 514,
+        "total": 101328
+      },
+      "costUsd": 0.1020942,
+      "reason": null
+    },
+    {
+      "id": "06-context-menu",
+      "title": "Ação via menu de contexto",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1512,
+        "avgActionMs": 504,
+        "p95ActionMs": 347
+      },
+      "tokens": {
+        "input": 94537,
+        "output": 412,
+        "total": 94949
+      },
+      "costUsd": 0.08819910000000002,
+      "reason": null
+    },
+    {
+      "id": "07-drag-drop",
+      "title": "Arrastar item para zona",
+      "skipped": false,
+      "pass": true,
+      "steps": 3,
+      "latency": {
+        "count": 2,
+        "totalDurationMs": 1342,
+        "avgActionMs": 671,
+        "p95ActionMs": 464
+      },
+      "tokens": {
+        "input": 68978,
+        "output": 404,
+        "total": 69382
+      },
+      "costUsd": 0.0738998,
+      "reason": null
+    },
+    {
+      "id": "08-scroll-find",
+      "title": "Rolar lista longa para selecionar item",
+      "skipped": false,
+      "pass": true,
+      "steps": 6,
+      "latency": {
+        "count": 5,
+        "totalDurationMs": 2043,
+        "avgActionMs": 409,
+        "p95ActionMs": 400
+      },
+      "tokens": {
+        "input": 156971,
+        "output": 1160,
+        "total": 158131
+      },
+      "costUsd": 0.1280073,
+      "reason": null
+    },
+    {
+      "id": "09-ctrl-a-replace",
+      "title": "Selecionar tudo (Ctrl+A) e substituir texto",
+      "skipped": false,
+      "pass": true,
+      "steps": 7,
+      "latency": {
+        "count": 6,
+        "totalDurationMs": 2218,
+        "avgActionMs": 370,
+        "p95ActionMs": 356
+      },
+      "tokens": {
+        "input": 171794,
+        "output": 981,
+        "total": 172775
+      },
+      "costUsd": 0.1388053,
+      "reason": null
+    },
+    {
+      "id": "10-tab-nav",
+      "title": "Navegação por teclado com Tab",
+      "skipped": false,
+      "pass": true,
+      "steps": 9,
+      "latency": {
+        "count": 8,
+        "totalDurationMs": 2604,
+        "avgActionMs": 326,
+        "p95ActionMs": 340
+      },
+      "tokens": {
+        "input": 141196,
+        "output": 875,
+        "total": 142071
+      },
+      "costUsd": 0.1578989,
+      "reason": null
+    },
+    {
+      "id": "11-numeric-input",
+      "title": "Entrada numérica",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1700,
+        "avgActionMs": 425,
+        "p95ActionMs": 356
+      },
+      "tokens": {
+        "input": 104077,
+        "output": 478,
+        "total": 104555
+      },
+      "costUsd": 0.10208030000000001,
+      "reason": null
+    },
+    {
+      "id": "12-table-sort",
+      "title": "Ordenar tabela pelo cabeçalho",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1482,
+        "avgActionMs": 494,
+        "p95ActionMs": 353
+      },
+      "tokens": {
+        "input": 94905,
+        "output": 480,
+        "total": 95385
+      },
+      "costUsd": 0.0893524,
+      "reason": null
+    },
+    {
+      "id": "13-confirm-modal",
+      "title": "Modal de confirmação",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1499,
+        "avgActionMs": 500,
+        "p95ActionMs": 362
+      },
+      "tokens": {
+        "input": 94857,
+        "output": 424,
+        "total": 95281
+      },
+      "costUsd": 0.08859750000000001,
+      "reason": null
+    },
+    {
+      "id": "14-copy-paste",
+      "title": "Copiar texto entre campos",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1728,
+        "avgActionMs": 432,
+        "p95ActionMs": 349
+      },
+      "tokens": {
+        "input": 104227,
+        "output": 508,
+        "total": 104735
+      },
+      "costUsd": 0.1026502,
+      "reason": null
+    },
+    {
+      "id": "15-search-pick",
+      "title": "Buscar e escolher resultado",
+      "skipped": false,
+      "pass": true,
+      "steps": 5,
+      "latency": {
+        "count": 4,
+        "totalDurationMs": 1740,
+        "avgActionMs": 435,
+        "p95ActionMs": 360
+      },
+      "tokens": {
+        "input": 104201,
+        "output": 495,
+        "total": 104696
+      },
+      "costUsd": 0.10236789999999998,
+      "reason": null
+    },
+    {
+      "id": "16-slider",
+      "title": "Ajustar controle deslizante (slider)",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1508,
+        "avgActionMs": 503,
+        "p95ActionMs": 374
+      },
+      "tokens": {
+        "input": 95359,
+        "output": 508,
+        "total": 95867
+      },
+      "costUsd": 0.0900677,
+      "reason": null
+    },
+    {
+      "id": "17-wizard",
+      "title": "Assistente multi-etapas (wizard)",
+      "skipped": false,
+      "pass": true,
+      "steps": 8,
+      "latency": {
+        "count": 7,
+        "totalDurationMs": 2592,
+        "avgActionMs": 370,
+        "p95ActionMs": 356
+      },
+      "tokens": {
+        "input": 158362,
+        "output": 851,
+        "total": 159213
+      },
+      "costUsd": 0.14801160000000002,
+      "reason": null
+    },
+    {
+      "id": "18-download-gen",
+      "title": "Download de arquivo gerado",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1510,
+        "avgActionMs": 503,
+        "p95ActionMs": 360
+      },
+      "tokens": {
+        "input": 95135,
+        "output": 406,
+        "total": 95541
+      },
+      "costUsd": 0.0886608,
+      "reason": null
+    },
+    {
+      "id": "19-delete-row",
+      "title": "Excluir uma linha específica",
+      "skipped": false,
+      "pass": true,
+      "steps": 3,
+      "latency": {
+        "count": 2,
+        "totalDurationMs": 1211,
+        "avgActionMs": 606,
+        "p95ActionMs": 359
+      },
+      "tokens": {
+        "input": 69494,
+        "output": 325,
+        "total": 69819
+      },
+      "costUsd": 0.0734129,
+      "reason": null
+    },
+    {
+      "id": "20-undo",
+      "title": "Botão de desfazer (Undo)",
+      "skipped": false,
+      "pass": true,
+      "steps": 4,
+      "latency": {
+        "count": 3,
+        "totalDurationMs": 1490,
+        "avgActionMs": 497,
+        "p95ActionMs": 366
+      },
+      "tokens": {
+        "input": 95305,
+        "output": 457,
+        "total": 95762
+      },
+      "costUsd": 0.0893213,
+      "reason": null
+    }
+  ]
+}

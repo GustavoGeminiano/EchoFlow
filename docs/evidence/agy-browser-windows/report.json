@@ -1,0 +1,277 @@
+{
+  "timestamp": "2026-11-20T19:31:33.970Z",
+  "platform": "win32",
+  "harness": "agy",
+  "backend": "playwright-browser",
+  "autonomousModel": true,
+  "attempts": [
+    {
+      "index": 1,
+      "directory": "attempt-01",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 36303,
+        "output_tokens": 3152,
+        "thinking_tokens": 2349,
+        "cache_read_tokens": 120279,
+        "total_tokens": 39455
+      }
+    },
+    {
+      "index": 2,
+      "directory": "attempt-02",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 37474,
+        "output_tokens": 5261,
+        "thinking_tokens": 4415,
+        "cache_read_tokens": 127296,
+        "total_tokens": 42735
+      }
+    },
+    {
+      "index": 3,
+      "directory": "attempt-03",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 36108,
+        "output_tokens": 5311,
+        "thinking_tokens": 4301,
+        "cache_read_tokens": 130774,
+        "total_tokens": 41419
+      }
+    },
+    {
+      "index": 4,
+      "directory": "attempt-04",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 36698,
+        "output_tokens": 5701,
+        "thinking_tokens": 4853,
+        "cache_read_tokens": 133816,
+        "total_tokens": 42399
+      }
+    },
+    {
+      "index": 5,
+      "directory": "attempt-05",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 35450,
+        "output_tokens": 4914,
+        "thinking_tokens": 3980,
+        "cache_read_tokens": 129375,
+        "total_tokens": 40364
+      }
+    },
+    {
+      "index": 6,
+      "directory": "attempt-06",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 35235,
+        "output_tokens": 6108,
+        "thinking_tokens": 5146,
+        "cache_read_tokens": 136001,
+        "total_tokens": 41343
+      }
+    },
+    {
+      "index": 7,
+      "directory": "attempt-07",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 35892,
+        "output_tokens": 4873,
+        "thinking_tokens": 4071,
+        "cache_read_tokens": 128780,
+        "total_tokens": 40765
+      }
+    },
+    {
+      "index": 8,
+      "directory": "attempt-08",
+      "exitCode": 1,
+      "success": false,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": false
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 39768,
+        "output_tokens": 5937,
+        "thinking_tokens": 4913,
+        "cache_read_tokens": 166051,
+        "total_tokens": 45705
+      }
+    },
+    {
+      "index": 9,
+      "directory": "attempt-09",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 52634,
+        "output_tokens": 5200,
+        "thinking_tokens": 4355,
+        "cache_read_tokens": 114357,
+        "total_tokens": 57834
+      }
+    },
+    {
+      "index": 10,
+      "directory": "attempt-10",
+      "exitCode": 0,
+      "success": true,
+      "error": null,
+      "criteria": {
+        "modelExitedSuccessfully": true,
+        "turnCompleted": true,
+        "actualMcpCalls": true,
+        "formConfirmed": true,
+        "exactDownload": true,
+        "downloadHashMatches": true,
+        "resetObserved": true,
+        "noForeignTools": true
+      },
+      "mcpCalls": 8,
+      "failedOpenAttempts": 0,
+      "usage": {
+        "input_tokens": 36537,
+        "output_tokens": 5231,
+        "thinking_tokens": 4449,
+        "cache_read_tokens": 130345,
+        "total_tokens": 41768
+      }
+    }
+  ],
+  "cancelled": false,
+  "planned": 10,
+  "required": 9,
+  "attempted": 10,
+  "successes": 9,
+  "failures": 1,
+  "complete": true,
+  "meetsTarget": true
+}

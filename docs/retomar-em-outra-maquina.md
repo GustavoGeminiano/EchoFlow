@@ -1,6 +1,6 @@
 # Retomar e validar a sprint 1
 
-Ler o resumo atual da sprint no Notion antes de começar. Conferir branch e alterações locais antes de atualizar código. A cada avanço, atualizar resumo, histórico e tarefa no Notion com autoria, evidências, bloqueios e próximo passo.
+Ler [o planejamento e estado atual](planejamento.md) antes de começar (o Notion está em transição e fica só para leitura; o repositório passa a ser a memória compartilhada). Conferir branch e alterações locais antes de atualizar código. A cada avanço, atualizar `docs/planejamento.md` no mesmo PR com autoria, evidências, bloqueios e próximo passo.
 
 ## Preparação Ubuntu e Windows
 
@@ -14,17 +14,17 @@ npm run diagnose
 npm run harness:config
 ```
 
-Os comandos não exigem Python ou utilitários Linux. Inventário usa APIs Node e lê /etc/os-release apenas no Linux. Não publica dados automaticamente. Registrar saída relevante no Notion; manter nomes de máquina, tokens e configurações completas privados.
+Os comandos não exigem Python ou utilitários Linux. Inventário usa APIs Node e lê /etc/os-release apenas no Linux. Não publica dados automaticamente. Registrar saída relevante no PR ou em `docs/planejamento.md`; manter nomes de máquina, tokens e configurações completas privados.
 
 ## Configuração local dos harnesses
 
-harness:config gera JSON com caminhos absolutos calculados nesta máquina. Mesclar apenas a entrada echoflow no arquivo do cliente; preservar outros servidores e credenciais. Não copiar os caminhos de Gustavo. Após mover o projeto ou trocar Node, gerar novamente. Compilar antes de conectar.
+Compilar antes de conectar (`npm run build`). `npm run harness:config` imprime em stdout o JSON da entrada `echoflow` com caminhos absolutos desta máquina e, em stderr, os comandos prontos de Claude Code e Antigravity. Com `npm run harness:config -- --desktop`, a entrada inclui `ECHOFLOW_DESKTOP=1` (controle real de mouse/teclado; só habilite quando for testar). Não copiar os caminhos de outra pessoa. Após mover o projeto ou trocar o Node, gerar novamente.
 
-- Codex: usar `codex mcp add echoflow -- <executável-node> <arquivo-dist/index.js>`, substituindo pelos valores gerados. Não duplicar uma entrada existente. Conferir com `codex mcp get echoflow`.
-- Claude Code: usar `claude mcp add --scope local --transport stdio echoflow -- <executável-node> <arquivo-dist/index.js>`. Conferir com `claude mcp list`. Health check não comprova chamada da ferramenta numa conversa.
-- Antigravity: mesclar a entrada gerada na configuração MCP; recarregar pelo gerenciador do app e conferir diagnostics. Configuração gravada não comprova conexão.
+- **Claude Code:** `claude mcp add --scope local --transport stdio echoflow [-e ECHOFLOW_DESKTOP=1] -- <node> <dist/index.js>` (o `-e` vem depois do nome; antes ele consome o nome como variável). Conferir com `claude mcp list` e, numa conversa, pedir a chamada de `diagnostics`. Health check (`Connected`) não comprova chamada da ferramenta. Para uma execução isolada sem alterar a configuração: `claude -p "..." --mcp-config <arquivo.json> --strict-mcp-config`.
+- **Antigravity (app e CLI `agy`):** `agy mcp add [-e ECHOFLOW_DESKTOP=1] echoflow <node> <dist/index.js>` (flags antes do nome). A entrada vai para `~/.gemini/config/mcp_config.json`, o mesmo arquivo lido pelo app desktop; conferir com `agy mcp list` e remover com `agy mcp remove echoflow`. O `agy` não aceita MCP por sessão (`--settings` rejeita `mcpServers`), então qualquer runner precisa salvar e restaurar esse arquivo. Configuração gravada não comprova conexão: pedir a chamada de `diagnostics`.
+- **Codex (legado, não usado pela equipe):** `codex mcp add echoflow -- <node> <dist/index.js>`; as evidências antigas continuam em `docs/codex-*.md`.
 
-Referências: https://developers.openai.com/learn/docs-mcp ; https://antigravity.google/docs/mcp ; https://code.claude.com/docs/en/mcp
+Referências: https://code.claude.com/docs/en/mcp ; https://antigravity.google/docs/mcp
 
 ## Checklist de ambiente real
 
@@ -36,8 +36,8 @@ Usar inicialmente o harness como planejador e intérprete visual; o servidor MCP
 
 ## Proposta de cenário — MVP-05
 
-Depois de revisar MVP-04, usar um navegador com perfil de teste para abrir uma página estática de fixture fornecida pelo próprio projeto, preencher um campo e confirmar um marcador verificável. Fixar texto, URL e estado inicial; redefinir formulário entre tentativas. Não depende de conta YouTube nem altera inscrição real. A fixture local já foi implementada; consultar docs/cenario-aceitacao.md. A adoção como cenário principal ainda depende de revisão da equipe. O cenário de download original poderá ser mantido como teste adicional após definir um artefato estável comum aos dois sistemas.
+Depois de revisar MVP-04, usar um navegador com perfil de teste para abrir uma página estática de fixture fornecida pelo próprio projeto, preencher um campo e confirmar um marcador verificável. Fixar texto, URL e estado inicial; redefinir formulário entre tentativas. Não depende de conta YouTube nem altera inscrição real. A fixture local já foi implementada; consultar docs/cenario-aceitacao.md. A fixture já inclui o download de um artefato estável (`echoflow-sample.csv`, bytes fixos) comum aos dois sistemas, sem executar instalador. A adoção formal como cenário principal ainda depende de registro da equipe.
 
 ## Critério para concluir a sprint
 
-Cada harness precisa descobrir e chamar diagnostics; capturar e executar ação mínima nos dois sistemas conforme critério do Notion. Registrar evidências e revisão por outra pessoa, publicar commits/PR e atualizar a memória. Enquanto algum item não for verificado, manter a sprint em andamento.
+Cada harness precisa descobrir e chamar diagnostics; capturar e executar ação mínima nos dois sistemas conforme critério de saída da sprint em `docs/planejamento.md`. Registrar evidências e revisão por outra pessoa, publicar commits/PR e atualizar `docs/planejamento.md`. Enquanto algum item não for verificado, manter a sprint em andamento.

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Rolar lista longa para selecionar item</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  #scroll-list { height: 260px; overflow-y: auto; border: 1px solid #64748b; border-radius: 6px; background: #fff; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .list-item { text-align: left; width: 100%; flex-shrink: 0; }
+  .list-item.selected { background: #dbeafe; border-color: #1565c0; }
+</style>
+<h1>Rolar lista longa para selecionar item</h1>
+<p class="lead">Role a lista abaixo para encontrar e clicar no registro solicitado.</p>
+<div class="card">
+  <div id="scroll-list" tabindex="0" aria-label="Lista de registros"></div>
+  <p id="status" class="status" aria-live="polite">Nenhum registro selecionado</p>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '08-scroll-find', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '08-scroll-find';
+}
+setState({ selectedId: '', selectedLabel: '' });
+const list = document.getElementById('scroll-list');
+const tags = ['Chave Beta', 'Chave Gama', 'Chave Delta', 'Chave Ômega'];
+for (let i = 1; i <= 60; i++) {
+  const id = String(i).padStart(3, '0');
+  const tag = i === 42 ? 'Chave Alfa' : tags[i % tags.length];
+  const label = `Registro #${id} — ${tag}`;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'list-item';
+  btn.dataset.id = id;
+  btn.textContent = label;
+  btn.addEventListener('click', () => {
+    for (const b of list.querySelectorAll('.list-item')) b.classList.remove('selected');
+    btn.classList.add('selected');
+    setState({ selectedId: id, selectedLabel: label });
+    document.getElementById('status').textContent = `Selecionado: ${label}`;
+  });
+  list.append(btn);
+}
+</script>
+</html>

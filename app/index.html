@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>EchoFlow — Controle Observável do Computador</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Pular para o conteúdo principal</a>
+
+  <!-- Fundo animado sutil (aurora + camada ASCII) -->
+  <div class="backdrop" aria-hidden="true">
+    <div class="backdrop-orb orb-1"></div>
+    <div class="backdrop-orb orb-2"></div>
+    <div class="backdrop-orb orb-3"></div>
+    <pre class="backdrop-ascii" id="backdrop-ascii"></pre>
+  </div>
+
+  <div class="app-shell">
+    <header class="top-bar glass-panel">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">EF</div>
+        <div>
+          <h1 class="brand-title">EchoFlow</h1>
+          <p class="brand-subtitle">Controle local observável · 127.0.0.1</p>
+        </div>
+      </div>
+
+      <nav class="screen-nav" role="tablist" aria-label="Telas do EchoFlow">
+        <button type="button" role="tab" class="nav-tab is-active" id="tab-new" data-screen="new" aria-selected="true" aria-controls="screen-new">
+          <span class="tab-index">1</span> Nova tarefa
+        </button>
+        <button type="button" role="tab" class="nav-tab" id="tab-confirm" data-screen="confirm" aria-selected="false" aria-controls="screen-confirm">
+          <span class="tab-index">2</span> Critério
+        </button>
+        <button type="button" role="tab" class="nav-tab" id="tab-live" data-screen="live" aria-selected="false" aria-controls="screen-live">
+          <span class="tab-index">3</span> Ao vivo
+        </button>
+        <button type="button" role="tab" class="nav-tab" id="tab-saved" data-screen="saved" aria-selected="false" aria-controls="screen-saved">
+          <span class="tab-index">4</span> Tarefas salvas
+        </button>
+        <button type="button" role="tab" class="nav-tab" id="tab-preview" data-screen="preview" aria-selected="false" aria-controls="screen-preview">
+          <span class="tab-index">5</span> Preview
+        </button>
+      </nav>
+
+      <div class="status-cluster">
+        <span class="pill pill-neutral" id="global-status-pill" aria-live="polite">Pronto</span>
+      </div>
+    </header>
+
+    <div id="toast-banner" class="toast glass-card" role="status" aria-live="polite" hidden></div>
+
+    <main id="main-content" class="screens-container">
+      <!-- TELA 1: NOVA TAREFA (PDF-38 / PDF-40) -->
+      <section id="screen-new" class="screen glass-panel is-active" role="tabpanel" aria-labelledby="tab-new" data-screen-panel="new">
+        <div class="screen-header">
+          <div>
+            <span class="eyebrow">Tela 1 · Nova tarefa</span>
+            <h2>Digite o que o agente deve fazer</h2>
+            <p class="muted">Antes de iniciar, o EchoFlow propõe um critério de pronto para você confirmar.</p>
+          </div>
+        </div>
+
+        <form id="new-task-form" class="form-grid" novalidate>
+          <div class="field field-full">
+            <label for="goal-input">Objetivo da tarefa</label>
+            <textarea
+              id="goal-input"
+              name="goal"
+              rows="4"
+              required
+              placeholder="Ex.: Preencher o campo de confirmação com EchoFlow OK, confirmar o envio, baixar o CSV e verificar o estado final."
+            ></textarea>
+            <div class="quick-prompts" aria-label="Exemplos rápidos">
+              <button type="button" class="chip" data-example="Preencher o campo de confirmação com EchoFlow OK, confirmar, baixar o CSV de teste e reiniciar o formulário.">Exemplo: Fixture EchoFlow</button>
+              <button type="button" class="chip" data-example="Abrir a janela visível no monitor selecionado, verificar os dados exibidos e encerrar a sessão sem alterar arquivos.">Exemplo: Inspeção somente leitura</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="harness-select">Harness de IA</label>
+            <select id="harness-select" name="harness">
+              <option value="claude">Claude Code</option>
+              <option value="agy">Antigravity (agy)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="mode-select">Modo de execução</label>
+            <select id="mode-select" name="mode">
+              <option value="desktop">Desktop real</option>
+              <option value="browser">Navegador fixture</option>
+            </select>
+          </div>
+
+          <div class="field field-monitor" id="monitor-field">
+            <div class="label-row">
+              <label for="monitor-select">Monitor (<code>list_monitors</code>)</label>
+              <button type="button" class="btn-link" id="refresh-monitors-btn">Detectar monitores</button>
+            </div>
+            <select id="monitor-select" name="monitor">
+              <option value="0">Monitor 0 (padrão)</option>
+            </select>
+            <p class="field-hint" id="monitor-hint">Carregando monitores disponíveis…</p>
+          </div>
+
+          <div class="form-actions field-full">
+            <button type="submit" class="btn btn-primary btn-lg" id="start-task-btn">
+              Iniciar — revisar critério de pronto
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- TELA 2: CONFIRMAR CRITÉRIO DE PRONTO (PDF-42) -->
+      <section id="screen-confirm" class="screen glass-panel" role="tabpanel" aria-labelledby="tab-confirm" data-screen-panel="confirm" hidden>
+        <div class="screen-header">
+          <div>
+            <span class="eyebrow">Tela 2 · Critério de pronto (PDF-42)</span>
+            <h2>Confirme quando o agente deve considerar a tarefa pronta</h2>
+            <p class="muted">Revise ou edite o critério derivado do seu objetivo. Nada será executado até a confirmação explícita.</p>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="glass-card summary-item">
+            <span class="summary-label">Objetivo</span>
+            <p id="confirm-goal-text" class="summary-value">Nenhum objetivo selecionado ainda. Volte para "Nova tarefa".</p>
+          </div>
+          <div class="glass-card summary-item">
+            <span class="summary-label">Configuração</span>
+            <p id="confirm-config-text" class="summary-value">Claude Code · Desktop real · Monitor 0</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="criterion-input">Critério de pronto proposto (editável)</label>
+          <textarea id="criterion-input" rows="4" placeholder="Descreva o estado final verificável que comprova a conclusão da tarefa."></textarea>
+        </div>
+
+        <div class="glass-card checklist-box">
+          <h3>Verificações sugeridas</h3>
+          <ul id="criterion-checklist" class="checklist">
+            <li>Preencha o objetivo na tela "Nova tarefa" para gerar o critério proposto.</li>
+          </ul>
+        </div>
+
+        <label class="confirm-check glass-card" for="criterion-confirm-checkbox">
+          <input type="checkbox" id="criterion-confirm-checkbox">
+          <span>Confirmo este critério de pronto e autorizo o agente a iniciar a execução observável.</span>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" id="confirm-back-btn">Voltar e editar</button>
+          <button type="button" class="btn btn-primary btn-lg" id="confirm-start-btn" disabled>Confirmar e executar</button>
+        </div>
+      </section>
+
+      <!-- TELA 3: EXECUÇÃO AO VIVO (PDF-40) -->
+      <section id="screen-live" class="screen glass-panel" role="tabpanel" aria-labelledby="tab-live" data-screen-panel="live" hidden>
+        <div class="live-topbar">
+          <div>
+            <span class="eyebrow">Tela 3 · Execução ao vivo (PDF-40)</span>
+            <h2 id="live-title">Nenhuma execução em andamento</h2>
+            <p class="muted" id="live-criterion-display">Inicie uma nova tarefa ou reexecute uma tarefa salva para acompanhar capturas e passos em tempo real.</p>
+          </div>
+          <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar agente e encerrar controle do desktop imediatamente" disabled>
+            ■ PARAR AGORA (STOP)
+          </button>
+        </div>
+
+        <div class="live-meta-bar">
+          <span class="pill pill-neutral" id="live-status-badge">Aguardando</span>
+          <span class="pill pill-subtle" id="live-mode-badge">—</span>
+          <span class="pill pill-subtle" id="live-steps-badge">0 passos</span>
+          <span class="pill pill-subtle" id="live-sse-badge">SSE inativo</span>
+        </div>
+
+        <div class="live-grid">
+          <div class="glass-card viewport-card">
+            <div class="card-head">
+              <h3>Captura ao vivo</h3>
+              <label class="inline-toggle">
+                <input type="checkbox" id="follow-live-checkbox" checked>
+                <span>Seguir última captura</span>
+              </label>
+            </div>
+            <div class="screenshot-stage" id="screenshot-stage">
+              <img id="live-screenshot-img" alt="Captura mais recente da execução do agente" hidden>
+              <div id="screenshot-placeholder" class="screenshot-placeholder">
+                <span>Aguardando a primeira captura da auditoria (<code>desktop.jsonl</code> / <code>browser.jsonl</code>)…</span>
+              </div>
+            </div>
+            <p class="screenshot-caption" id="screenshot-caption">Nenhuma captura recebida ainda.</p>
+          </div>
+
+          <div class="glass-card steps-card">
+            <div class="card-head">
+              <h3>Passos recebidos (SSE)</h3>
+              <span class="muted small" id="live-run-id-label"></span>
+            </div>
+            <ol id="live-steps-list" class="steps-list" aria-live="polite">
+              <li class="empty-item">Os passos do agente aparecerão aqui em tempo real.</li>
+            </ol>
+
+            <details class="logs-drawer">
+              <summary>Saída do harness (stdout / stderr)</summary>
+              <pre id="live-logs-pre" class="logs-pre">Sem saída ainda.</pre>
+            </details>
+          </div>
+        </div>
+
+        <div class="glass-card save-run-bar" id="save-run-bar" hidden>
+          <div class="save-run-copy">
+            <h3>Salvar trajetória como tarefa reutilizável (PDF-41)</h3>
+            <p class="muted small">Gera um arquivo <code>task.json</code> usando <code>scripts/task.mjs</code> a partir dos passos auditados.</p>
+          </div>
+          <div class="save-run-controls">
+            <label class="sr-only" for="save-task-name">Nome da tarefa salva</label>
+            <input type="text" id="save-task-name" placeholder="Nome curto da tarefa (opcional)">
+            <button type="button" class="btn btn-primary" id="save-run-btn">Salvar tarefa</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 4: TAREFAS SALVAS (PDF-41) -->
+      <section id="screen-saved" class="screen glass-panel" role="tabpanel" aria-labelledby="tab-saved" data-screen-panel="saved" hidden>
+        <div class="screen-header">
+          <div>
+            <span class="eyebrow">Tela 4 · Tarefas salvas (PDF-41)</span>
+            <h2>Procedimentos gravados (<code>task.json</code>)</h2>
+            <p class="muted">Selecione uma tarefa salva para abrir o preview completo antes de reexecutar.</p>
+          </div>
+          <button type="button" class="btn btn-ghost" id="refresh-tasks-btn">Atualizar lista</button>
+        </div>
+
+        <div id="saved-tasks-list" class="tasks-grid" aria-live="polite">
+          <div class="glass-card empty-card">
+            <p>Nenhuma tarefa salva encontrada.</p>
+            <button type="button" class="btn btn-primary" data-jump-screen="new">Criar nova tarefa</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TELA 5: PREVIEW ANTES DE ALTERAR (PDF-43) -->
+      <section id="screen-preview" class="screen glass-panel" role="tabpanel" aria-labelledby="tab-preview" data-screen-panel="preview" hidden>
+        <div class="screen-header">
+          <div>
+            <span class="eyebrow">Tela 5 · Preview antes de alterar (PDF-43)</span>
+            <h2 id="preview-title">Selecione uma tarefa salva para visualizar o preview</h2>
+            <p class="muted" id="preview-goal">Passos que digitam texto ou pressionam Enter/Delete aparecem destacados como "altera conteúdo".</p>
+          </div>
+          <div class="preview-badges" id="preview-badges"></div>
+        </div>
+
+        <div class="glass-card preview-done-card" id="preview-done-card" hidden>
+          <span class="summary-label">Critério de pronto registrado</span>
+          <p id="preview-done-criterion" class="summary-value"></p>
+        </div>
+
+        <ol id="preview-steps-list" class="preview-steps">
+          <li class="glass-card empty-card">Abra uma tarefa em "Tarefas salvas" para inspecionar os passos gravados e suas capturas/expectativas.</li>
+        </ol>
+
+        <div class="glass-card preview-controls" id="preview-controls" hidden>
+          <div class="field">
+            <label for="replay-fallback-select">Fallback em caso de desvio</label>
+            <select id="replay-fallback-select">
+              <option value="">Sem fallback (apenas passos gravados)</option>
+              <option value="claude">Fallback com Claude Code</option>
+              <option value="agy">Fallback com Antigravity (agy)</option>
+            </select>
+          </div>
+
+          <label class="confirm-check" for="preview-confirm-checkbox">
+            <input type="checkbox" id="preview-confirm-checkbox">
+            <span>Revisei todos os passos acima — incluindo os marcados como <strong>altera conteúdo</strong> — e confirmo a reexecução.</span>
+          </label>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" id="preview-back-btn">Voltar às tarefas salvas</button>
+            <button type="button" class="btn btn-primary btn-lg" id="preview-replay-btn" disabled>Confirmar e reexecutar</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

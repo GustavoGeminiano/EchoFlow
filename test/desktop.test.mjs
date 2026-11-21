@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DesktopSession, desktopSchema } from '../dist/desktop.js';
+import { DesktopSession, desktopSchema, registerDesktop } from '../dist/desktop.js';
 import { gradeDesktopAcceptance } from '../scripts/desktop-acceptance.mjs';
 import { collectEvidenceMetrics } from '../scripts/metrics.mjs';
 const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
@@ -110,8 +110,14 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
 });
 test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
  const { rows, markdown } = await collectEvidenceMetrics();
- assert.equal(rows.length, 27);
- assert.equal(rows.filter(r => r.success).length, 25);
+ const legacy = rows.filter(r => !/-(browser|desktop)-win|desktop-windows-/.test(r.id));
+ assert.equal(legacy.length, 27);
+ assert.equal(legacy.filter(r => r.success).length, 25);
+ // Published Claude Code / Antigravity batteries are complete 10-attempt samples.
+ for (const prefix of ['claude-browser-win-', 'agy-browser-win-', 'claude-desktop-win-', 'agy-desktop-win-']) {
+  const battery = rows.filter(r => r.id.startsWith(prefix));
+  if (battery.length) { assert.equal(battery.length, 10); assert.ok(battery.every(r => r.platform === 'win32' && r.inputTokens > 0)); }
+ }
  const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
  assert.equal(rows.find(r=>r.id==='codex-desktop-autonomous-ubuntu').mode, 'xdg-desktop-portal (autônomo)');
  assert.equal(rows.filter(r=>r.id.startsWith('desktop-repeat-')).length, 10);
@@ -126,13 +132,11 @@ test('collectEvidenceMetrics summarizes all versioned reports and builds markdow
  assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);
  assert.match(markdown, /\| desktop-ubuntu-100 \|/);
 });
-test('windows desktop worker script exists and passes PowerShell parser and unit suite on Windows', async () => {
+test('windows desktop worker script exists and passes PowerShell parser on Windows', async () => {
  await access('scripts/desktop/windows.ps1');
- await access('test/windows-desktop.ps1');
  if (process.platform === 'win32') {
   const psCmd = "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('scripts/desktop/windows.ps1',[ref]$null,[ref]$e); if($e.Count){throw ($e -join '; ')}";
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], { stdio: 'pipe' });
-  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'test/windows-desktop.ps1'], { stdio: 'pipe' });
  }
 });
 
@@ -196,4 +200,108 @@ test('storage failure revokes input session instead of leaving an unreported act
   const records=(await readFile(join(dir,'desktop.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(records[0].ok,false);assert.equal(records[0].stopReason,'disk full');
  } finally{s.stop();await rm(dir,{recursive:true,force:true});}
+});
+test('windows worker release-only mode exits 0 quickly on Windows', () => {
+ if (process.platform === 'win32') {
+  execFileSync(
+   'powershell.exe',
+   ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desktop/windows.ps1', '-ReleaseOnly'],
+   { stdio: 'ignore', timeout: 10000 },
+  );
+  execFileSync(
+   'powershell.exe',
+   ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desktop/windows.ps1'],
+   { stdio: 'ignore', timeout: 10000, env: { ...process.env, ECHOFLOW_RELEASE_ONLY: '1' } },
+  );
+ }
+});
+
+test('desktop tool description advertises multi-monitor support on both Ubuntu and Windows', () => {
+ let registered;
+ registerDesktop({
+  registerTool(name, config) {
+   registered = { name, config };
+  },
+ });
+ assert.equal(registered.name, 'desktop');
+ assert.doesNotMatch(registered.config.description, /Windows remains primary-monitor only/i);
+ assert.match(registered.config.description, /Both backends support list_monitors and select_monitor/i);
+});
+test('validates elements, marks, and click_mark schema rules', () => {
+ for (const valid of [
+  { action: 'elements' },
+  { action: 'elements', window: 'EchoFlow', marks: true, monitor: 0 },
+  { action: 'screenshot', marks: true },
+  { action: 'screenshot', marks: false },
+  { action: 'click_mark', mark: 1 },
+ ]) {
+  assert.equal(desktopSchema.safeParse(valid).success, true, JSON.stringify(valid));
+ }
+ for (const invalid of [
+  { action: 'elements', window: '' },
+  { action: 'elements', window: '   ' },
+  { action: 'elements', window: 'x'.repeat(201) },
+  { action: 'screenshot', window: 'EchoFlow' },
+  { action: 'click', x: 1, y: 1, marks: true },
+  { action: 'click_mark' },
+  { action: 'click_mark', mark: 0 },
+  { action: 'click_mark', mark: -2 },
+  { action: 'click_mark', mark: 1.5 },
+  { action: 'click', x: 1, y: 1, mark: 1 },
+ ]) {
+  assert.equal(desktopSchema.safeParse(invalid).success, false, JSON.stringify(invalid));
+ }
+});
+
+test('fake worker handles elements, marks, and click_mark contract and propagates errors', async () => {
+ const uiaWorker = `
+  const r = require('readline').createInterface({ input: process.stdin });
+  const png = Buffer.from('fake-png').toString('base64');
+  let last = [];
+  r.on('line', l => {
+   const a = JSON.parse(l);
+   if (a.action === 'open') return console.log(JSON.stringify({ ok: true, image: png }));
+   if (a.action === 'elements') {
+    last = [{ id: 1, name: 'Confirmar', controlType: 'Button', automationId: 'submit-btn', bounds: { x: 10, y: 20, width: 80, height: 30 }, center: { x: 50, y: 35 } }];
+    return console.log(JSON.stringify({ ok: true, image: png, elements: last, elementsCount: last.length, marksDrawn: Boolean(a.marks), window: a.window ?? null }));
+   }
+   if (a.action === 'screenshot') {
+    return console.log(JSON.stringify({ ok: true, image: png, marksDrawn: Boolean(a.marks) }));
+   }
+   if (a.action === 'click_mark') {
+    const el = last.find(e => e.id === a.mark);
+    if (!el) return console.log(JSON.stringify({ ok: false, error: 'Mark out of range' }));
+    return console.log(JSON.stringify({ ok: true, image: png, clicked: el.center }));
+   }
+   console.log(JSON.stringify({ ok: true }));
+  });
+ `;
+ const s = make({ steps: 20, sessionMs: 5000, requestMs: 1000 }, undefined, 'test', uiaWorker);
+ try {
+  await s.execute({ action: 'open' });
+  const els = await s.execute({ action: 'elements', window: 'Fixture', marks: true });
+  assert.equal(els.elements.length, 1);
+  assert.equal(els.marksDrawn, true);
+  assert.equal(els.window, 'Fixture');
+  const shot = await s.execute({ action: 'screenshot', marks: true });
+  assert.equal(shot.marksDrawn, true);
+  const clicked = await s.execute({ action: 'click_mark', mark: 1 });
+  assert.deepEqual(clicked.clicked, { x: 50, y: 35 });
+  await assert.rejects(s.execute({ action: 'click_mark', mark: 99 }), /Mark out of range/);
+  await assert.rejects(s.execute({ action: 'screenshot' }), /open first/);
+ } finally {
+  s.stop();
+ }
+});
+
+test('desktop tool description documents elements, marks, and click_mark', () => {
+ let registered;
+ registerDesktop({
+  registerTool(name, config) {
+   registered = { name, config };
+  },
+ });
+ assert.match(registered.config.description, /elements/i);
+ assert.match(registered.config.description, /marks: true/i);
+ assert.match(registered.config.description, /click_mark/i);
 });

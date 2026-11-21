@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EchoFlow Multi-App — Exportação de Vendas</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 32px; background: #f4f6f9; color: #18202c; }
+    main { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #d9e1ec; border-radius: 12px; padding: 28px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); }
+    h1 { margin-top: 0; font-size: 1.5rem; }
+    p { line-height: 1.5; color: #3d4b5c; }
+    .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0; }
+    .btn { display: inline-block; padding: 12px 20px; background: #0f62fe; color: #fff; text-decoration: none; font-weight: 600; border-radius: 8px; font-size: 1rem; }
+    .btn:hover { background: #0353e9; }
+    code { background: #edf2f7; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+    #status { margin-top: 14px; font-size: 0.95rem; color: #0f5132; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Exportação de Dados de Vendas</h1>
+    <p>Baixe o arquivo CSV abaixo e abra-o no LibreOffice Calc para consolidar o total de <code>valor</code> por <code>regiao</code> em uma aba chamada <code>Resumo</code>.</p>
+    <div class="card">
+      <p><strong>Arquivo:</strong> <code>vendas.csv</code> (200 registros)</p>
+      <p><strong>Colunas:</strong> <code>data</code>, <code>regiao</code>, <code>produto</code>, <code>quantidade</code>, <code>valor</code></p>
+      <a id="download-csv" class="btn" href="/vendas.csv" download="vendas.csv">Baixar vendas.csv</a>
+      <div id="status" aria-live="polite"></div>
+    </div>
+  </main>
+  <script>
+    document.getElementById('download-csv').addEventListener('click', () => {
+      document.getElementById('status').textContent = 'Download de vendas.csv iniciado.';
+    });
+  </script>
+</body>
+</html>

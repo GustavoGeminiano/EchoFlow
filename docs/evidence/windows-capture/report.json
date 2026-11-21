@@ -1,0 +1,106 @@
+{
+  "timestamp": "2026-11-20T19:52:55.331Z",
+  "platform": "win32",
+  "captureOnly": true,
+  "desktopInput": false,
+  "steps": [
+    {
+      "action": {
+        "action": "open"
+      },
+      "ok": true,
+      "durationMs": 1179,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080,
+        "sha256": "3da8fe795daebbed"
+      }
+    },
+    {
+      "action": {
+        "action": "list_monitors"
+      },
+      "ok": true,
+      "durationMs": 247,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080,
+        "sha256": "c093d15f8ccefd6c"
+      }
+    },
+    {
+      "action": {
+        "action": "screenshot",
+        "monitor": 0
+      },
+      "ok": true,
+      "durationMs": 227,
+      "monitor": 0,
+      "image": {
+        "width": 1920,
+        "height": 1080,
+        "sha256": "3da8fe795daebbed"
+      }
+    },
+    {
+      "action": {
+        "action": "select_monitor",
+        "monitor": 1
+      },
+      "ok": true,
+      "durationMs": 324,
+      "monitor": 1,
+      "image": {
+        "width": 1920,
+        "height": 1080,
+        "sha256": "c44e05c6253f8a67"
+      }
+    },
+    {
+      "action": {
+        "action": "screenshot"
+      },
+      "ok": true,
+      "durationMs": 319,
+      "monitor": 1,
+      "image": {
+        "width": 1920,
+        "height": 1080,
+        "sha256": "5c33620ad724487c"
+      }
+    },
+    {
+      "action": {
+        "action": "stop"
+      },
+      "ok": true,
+      "durationMs": 13,
+      "monitor": null,
+      "image": null
+    }
+  ],
+  "monitors": [
+    {
+      "id": 0,
+      "left": 0,
+      "deviceName": "\\\\.\\DISPLAY1",
+      "top": 0,
+      "width": 1920,
+      "height": 1080,
+      "primary": true
+    },
+    {
+      "id": 1,
+      "left": 1920,
+      "deviceName": "\\\\.\\DISPLAY2",
+      "top": 102,
+      "width": 1920,
+      "height": 1080,
+      "primary": false
+    }
+  ],
+  "dpiAwareness": "per-monitor-v2",
+  "postStopRejected": true
+}
