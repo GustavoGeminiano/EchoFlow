@@ -1,14 +1,18 @@
 # Validação da sprint 1
 
 ## Ambiente observado
+Windows (20/11/2026): Windows 11 Pro 10.0.26300, Node 26.13.0, npm 11.20.0, dois monitores (1920x1080 principal + secundário). `npm test`: 18/18.
+
 Ubuntu 26.04 LTS, kernel Linux 7.0.0-43-generic x86_64, Node 20.18.0, npm 10.8.2. Terminal com XDG_SESSION_TYPE=wayland, DISPLAY=:0 e WAYLAND_DISPLAY=wayland-0. São dados do ambiente desta execução, não uma declaração de suporte universal.
 
 ## Evidências por harness
-| Harness | Configuração | Resultado observado | Pendente |
-| --- | --- | --- | --- |
-| Codex 0.167.0-alpha.3.2 | Entrada echoflow criada com codex mcp add | app-server: initialize, mcpServerStatus/list descobriu diagnostics; mcpServer/tool/call executou diagnostics com sucesso | Teste desktop e Windows |
-| Claude Code 2.1.197 | CLI executado via npx; configuração local do projeto | mcp list iniciou health check e informou Connected | Descoberta e chamada da ferramenta numa sessão do Claude; Windows |
-| Antigravity desktop (Snap) | Entrada echoflow em ~/.gemini/config/mcp_config.json; arquivo anterior vazio preservado em backup | Runtime confirmou descoberta e execução de `diagnostics` no Ubuntu (`platform=linux`, `transport=stdio`, `graphicalSession=wayland`) | Fluxo completo (MVP-12) e Windows |
+| Harness | SO | Configuração | Resultado observado | Pendente |
+| --- | --- | --- | --- | --- |
+| Claude Code 2.1.197 | Ubuntu | CLI via npx; configuração local do projeto | `mcp list` iniciou health check e informou Connected | Chamada numa sessão do Claude no Ubuntu |
+| Claude Code 2.1.329 | Windows 11 | `claude -p --mcp-config <json> --strict-mcp-config` (sessão isolada, sem alterar config) | Init `echoflow: connected`; modelo carregou e chamou `mcp__echoflow__diagnostics`; retorno `platform=win32`, `desktopControl.backend=win32-user32` (20/11/2026, máquina do Arthur, execução por agente Claude Code) | Desktop real |
+| Antigravity desktop (Snap) | Ubuntu | Entrada echoflow em ~/.gemini/config/mcp_config.json; arquivo anterior vazio preservado em backup | Runtime confirmou descoberta e execução de `diagnostics` (`platform=linux`, `transport=stdio`, `graphicalSession=wayland`) | Fluxo completo (MVP-12) |
+| Antigravity CLI `agy` 1.5.9 | Windows 11 | `agy mcp add echoflow <node> <dist>` temporário, removido após o teste | `agy -p` leu o schema e executou `call_mcp_tool` (`ServerName=echoflow`, `ToolName=diagnostics`); resposta `win32` (20/11/2026, máquina do Arthur, execução por agente Claude Code) | Desktop real |
+| Codex 0.167.0-alpha.3.2 (legado) | Ubuntu | Entrada echoflow criada com codex mcp add | app-server descobriu e executou diagnostics | Não priorizado |
 
 O app-server do Codex foi usado sem iniciar turno de modelo. A sessão temporária foi efêmera. A chamada retornou platform=linux, transport=stdio, desktopControl.implemented=false. graphicalSession=unknown no processo lançado pelo Codex: o harness não repassou XDG_SESSION_TYPE. Isso não significa que a sessão do terminal deixou de ser Wayland.
 
@@ -27,12 +31,12 @@ O comando diagnose usa o cliente SDK e verifica handshake, descoberta e chamada.
 CI do scaffold: https://github.com/giuliagranado/EchoFlow/actions/runs/43249545031 (sucesso em Ubuntu e Windows). Esse resultado cobre protocolo/build; não há sessão gráfica no teste.
 
 ## Próximas verificações
-- Confirmar o servidor no gerenciador MCP do Antigravity e chamar diagnostics.
-- Confirmar chamada de diagnostics no Claude Code, além do health check.
-- Preparar ambientes Windows reais, escala/monitores e estratégia restaurável.
-- Implementar captura e ação mínima; testar as permissões de Wayland antes de declarar suporte desktop.
-- Registrar medições por SO/harness no Notion. Nenhuma tarefa deve ser concluída só por configuração gravada.
+- Chamada de `diagnostics` pelo Claude Code numa sessão no Ubuntu (no Windows já confirmada).
+- Ação mínima física no Windows (captura já coberta; ver [windows-desktop.md](windows-desktop.md)).
+- Estratégia restaurável (VM/snapshot ou conta de teste) nos dois sistemas.
+- Registrar medições por SO/harness em `docs/metricas.md` e `docs/planejamento.md`. Nenhuma tarefa deve ser concluída só por configuração gravada.
 
 ## Referências
-- Codex: https://developers.openai.com/learn/docs-mcp
+- Claude Code: https://code.claude.com/docs/en/mcp
 - Antigravity: https://antigravity.google/docs/mcp
+- Codex (legado): https://developers.openai.com/learn/docs-mcp

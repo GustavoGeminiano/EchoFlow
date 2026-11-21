@@ -1,0 +1,256 @@
+[
+  {
+    "id": "01-form-multi",
+    "title": "Formulário multicampos",
+    "goal": "Preencha o formulário com Nome \"Ana Souza\", E-mail \"ana@echoflow.local\" e Cidade \"Curitiba\", depois clique em Enviar.",
+    "expected": {
+      "name": "Ana Souza",
+      "email": "ana@echoflow.local",
+      "city": "Curitiba",
+      "submitted": true
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "02-dropdown",
+    "title": "Seleção em dropdown",
+    "goal": "Abra o menu suspenso de Prioridade, selecione a opção \"Alta\" e clique em Aplicar.",
+    "expected": {
+      "priority": "Alta",
+      "applied": true
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "03-checkboxes",
+    "title": "Seleção múltipla com checkboxes",
+    "goal": "Marque apenas as permissões \"Leitura\" e \"Exportação\" (deixe \"Administração\" desmarcada) e clique em Salvar.",
+    "expected": {
+      "permissions": [
+        "Exportação",
+        "Leitura"
+      ],
+      "saved": true
+    },
+    "compare": "set",
+    "browserCompatible": true
+  },
+  {
+    "id": "04-radio",
+    "title": "Escolha única com botões de rádio",
+    "goal": "Selecione o plano \"Profissional\" usando as opções de rádio e clique em Confirmar plano.",
+    "expected": {
+      "plan": "Profissional",
+      "confirmed": true
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "05-dblclick-edit",
+    "title": "Duplo clique para editar célula",
+    "goal": "Dê um duplo clique na célula de Status da linha \"Servidor B\" para editá-la, altere o texto para \"Ativo\" e pressione Enter para confirmar.",
+    "expected": {
+      "row": "Servidor B",
+      "status": "Ativo",
+      "edited": true
+    },
+    "compare": "subset",
+    "browserCompatible": false
+  },
+  {
+    "id": "06-context-menu",
+    "title": "Ação via menu de contexto",
+    "goal": "Clique com o botão direito sobre o item \"Relatório Q4\" para abrir o menu de contexto e escolha a ação \"Arquivar\".",
+    "expected": {
+      "item": "Relatório Q4",
+      "action": "Arquivar",
+      "archived": true
+    },
+    "compare": "exact",
+    "browserCompatible": false
+  },
+  {
+    "id": "07-drag-drop",
+    "title": "Arrastar item para zona",
+    "goal": "Arraste o cartão \"Tarefa Urgente\" da coluna Pendente e solte-o dentro da zona \"Em andamento\".",
+    "expected": {
+      "item": "Tarefa Urgente",
+      "zone": "Em andamento",
+      "dropped": true
+    },
+    "compare": "exact",
+    "browserCompatible": false
+  },
+  {
+    "id": "08-scroll-find",
+    "title": "Rolar lista longa para selecionar item",
+    "goal": "Role a lista de registros até encontrar o item \"Registro #042 — Chave Alfa\" e clique nele para selecioná-lo.",
+    "expected": {
+      "selectedId": "042",
+      "selectedLabel": "Registro #042 — Chave Alfa"
+    },
+    "compare": "subset",
+    "browserCompatible": false
+  },
+  {
+    "id": "09-ctrl-a-replace",
+    "title": "Selecionar tudo (Ctrl+A) e substituir texto",
+    "goal": "Clique no campo Código do Projeto (que já contém um texto antigo), selecione todo o texto com Ctrl+A, digite exatamente \"PRJ-2026-FINAL\" e clique em Validar.",
+    "expected": {
+      "code": "PRJ-2026-FINAL",
+      "validated": true
+    },
+    "compare": "exact",
+    "browserCompatible": false
+  },
+  {
+    "id": "10-tab-nav",
+    "title": "Navegação por teclado com Tab",
+    "goal": "Clique no campo Primeiro, digite \"A1\", use a tecla Tab para avançar para o campo Segundo e digite \"B2\", use Tab novamente para o campo Terceiro e digite \"C3\", depois clique em Concluir.",
+    "expected": {
+      "first": "A1",
+      "second": "B2",
+      "third": "C3",
+      "usedTab": true,
+      "completed": true
+    },
+    "compare": "exact",
+    "browserCompatible": false
+  },
+  {
+    "id": "11-numeric-input",
+    "title": "Entrada numérica",
+    "goal": "Informe o valor numérico \"42.5\" no campo de Medição e clique em Registrar.",
+    "expected": {
+      "value": 42.5,
+      "registered": true
+    },
+    "compare": {
+      "type": "numeric",
+      "tolerance": 0.01
+    },
+    "browserCompatible": true
+  },
+  {
+    "id": "12-table-sort",
+    "title": "Ordenar tabela pelo cabeçalho",
+    "goal": "Ordene a tabela de pontuações clicando no cabeçalho da coluna \"Pontos\" até ficar em ordem decrescente (maior para menor).",
+    "expected": {
+      "sortedBy": "points",
+      "direction": "desc",
+      "order": [
+        "Elena",
+        "Carlos",
+        "Bruno",
+        "Ana"
+      ]
+    },
+    "compare": "ordered",
+    "browserCompatible": true
+  },
+  {
+    "id": "13-confirm-modal",
+    "title": "Modal de confirmação",
+    "goal": "Clique em \"Excluir backup\", aguarde o modal de confirmação aparecer e clique em \"Confirmar exclusão\".",
+    "expected": {
+      "modalOpened": true,
+      "confirmed": true,
+      "backupStatus": "deleted"
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "14-copy-paste",
+    "title": "Copiar texto entre campos",
+    "goal": "Copie o código exibido no campo \"Token de origem\" para o campo \"Token de destino\" e clique em Verificar.",
+    "expected": {
+      "token": "ECHO-9482-ZXQ",
+      "matched": true
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "15-search-pick",
+    "title": "Buscar e escolher resultado",
+    "goal": "Digite \"Florianópolis\" no campo de busca de cidades e clique no resultado correspondente exibido na lista.",
+    "expected": {
+      "picked": "Florianópolis - SC",
+      "selected": true
+    },
+    "compare": "subset",
+    "browserCompatible": true
+  },
+  {
+    "id": "16-slider",
+    "title": "Ajustar controle deslizante (slider)",
+    "goal": "Ajuste o controle deslizante de Volume (0 a 100) para cerca de 75 e clique em Aplicar.",
+    "expected": {
+      "volume": 75,
+      "applied": true
+    },
+    "compare": {
+      "type": "numeric",
+      "tolerance": 2
+    },
+    "browserCompatible": false
+  },
+  {
+    "id": "17-wizard",
+    "title": "Assistente multi-etapas (wizard)",
+    "goal": "Complete o assistente em 3 etapas: na Etapa 1 preencha Projeto com \"Atlas\" e clique em Avançar; na Etapa 2 selecione o ambiente \"Produção\" e clique em Avançar; na Etapa 3 clique em Finalizar.",
+    "expected": {
+      "step": 3,
+      "project": "Atlas",
+      "environment": "Produção",
+      "finished": true
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  },
+  {
+    "id": "18-download-gen",
+    "title": "Download de arquivo gerado",
+    "goal": "Clique em \"Gerar resumo\" para criar o arquivo e depois clique no link \"Baixar resumo-diario.csv\" para fazer o download.",
+    "expected": {
+      "generated": true,
+      "downloaded": true,
+      "filename": "resumo-diario.csv"
+    },
+    "compare": "subset",
+    "browserCompatible": true
+  },
+  {
+    "id": "19-delete-row",
+    "title": "Excluir uma linha específica",
+    "goal": "Na lista de usuários, exclua apenas a linha de \"Marcos Lima\" mantendo os demais usuários intactos.",
+    "expected": {
+      "remaining": [
+        "Alice Rocha",
+        "Beatriz Dias",
+        "Daniel Costa"
+      ],
+      "deleted": [
+        "Marcos Lima"
+      ]
+    },
+    "compare": "ordered",
+    "browserCompatible": true
+  },
+  {
+    "id": "20-undo",
+    "title": "Botão de desfazer (Undo)",
+    "goal": "Clique em \"Limpar rascunho\" para apagar o texto atual e em seguida clique em \"Desfazer\" para restaurar o conteúdo original.",
+    "expected": {
+      "clearedOnce": true,
+      "undone": true,
+      "text": "Proposta técnica aprovada"
+    },
+    "compare": "exact",
+    "browserCompatible": true
+  }
+]

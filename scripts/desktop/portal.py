@@ -168,6 +168,8 @@ class Desktop:
         if action == 'stop':
             self.close()
             return {'stopped': True, 'closed': True}
+        if action in ('elements', 'click_mark') or a.get('marks'):
+            raise RuntimeError('elements/marks are implemented only on Windows (UI Automation); AT-SPI pending')
         if not self.monitors:
             raise RuntimeError('Call open first')
         self.select(a.get('monitor', self.selected))

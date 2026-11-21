@@ -1,0 +1,165 @@
+{
+  "run": "powerbi-claude-1795218612",
+  "harness": "claude",
+  "harnessVersion": "2.1.329 (Claude Code)",
+  "model": "claude-sonnet-5-5",
+  "platform": "win32 (Windows 11, Power BI Desktop 2.159.1206.0, Store package)",
+  "startedAt": "2026-11-20T23:53:02.026Z",
+  "totalCostUsd": 1.334498,
+  "note": "Verificação original usava apenas Report/Layout; o .pbix do Power BI 2.159 grava em PBIR (Report/definition). Reverificado com scripts/powerbi/verify.mjs após suporte a PBIR.",
+  "levels": [
+    {
+      "level": "L1",
+      "title": "Abrir Power BI Desktop e carregar vendas.csv",
+      "exitCode": 0,
+      "timedOut": false,
+      "costUsd": 0.5081375,
+      "steps": 28,
+      "screenshotsCount": 27,
+      "startedAt": "2026-11-20T23:50:12.714Z",
+      "durationSeconds": 73,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: Invalid .pbix: missing Report/Layout entry"
+      },
+      "reverification": {
+        "reportFormat": "pbir",
+        "fileSizeBytes": 48220,
+        "levels": {
+          "L1": {
+            "pass": true,
+            "details": "Found vendas dataset references in: DiagramLayout"
+          },
+          "L2": {
+            "pass": false,
+            "details": "No clusteredColumnChart visual found in Report/definition"
+          },
+          "L3": {
+            "pass": false,
+            "details": "No slicer visual found in Report/definition"
+          }
+        }
+      }
+    },
+    {
+      "level": "L2",
+      "title": "Criar gráfico de colunas clusterizado (valor por regiao — PDF-47)",
+      "exitCode": 0,
+      "timedOut": false,
+      "costUsd": 0.3261534,
+      "steps": 17,
+      "screenshotsCount": 16,
+      "startedAt": "2026-11-20T23:51:26.127Z",
+      "durationSeconds": 35,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: Invalid .pbix: missing Report/Layout entry"
+      },
+      "reverification": {
+        "reportFormat": "pbir",
+        "fileSizeBytes": 49027,
+        "levels": {
+          "L1": {
+            "pass": true,
+            "details": "Found vendas dataset references in: DiagramLayout, Report/definition"
+          },
+          "L2": {
+            "pass": true,
+            "details": "Verified drag-drop roles on page \"Página 1\": Category=[\"vendas.regiao\"], Y=[\"Sum(vendas.valor)\"]"
+          },
+          "L3": {
+            "pass": false,
+            "details": "No slicer visual found in Report/definition"
+          }
+        }
+      }
+    },
+    {
+      "level": "L3",
+      "title": "Adicionar segmentação por produto e selecionar um item",
+      "exitCode": 0,
+      "timedOut": false,
+      "costUsd": 0.30178150000000004,
+      "steps": 16,
+      "screenshotsCount": 15,
+      "startedAt": "2026-11-20T23:52:00.634Z",
+      "durationSeconds": 34,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: Invalid .pbix: missing Report/Layout entry"
+      },
+      "reverification": {
+        "reportFormat": "pbir",
+        "fileSizeBytes": 49832,
+        "levels": {
+          "L1": {
+            "pass": true,
+            "details": "Found vendas dataset references in: DiagramLayout, Report/definition"
+          },
+          "L2": {
+            "pass": true,
+            "details": "Verified drag-drop roles on page \"Página 1\": Category=[\"vendas.regiao\"], Y=[\"Sum(vendas.valor)\"]"
+          },
+          "L3": {
+            "pass": true,
+            "details": "Slicer on produto with selected value(s): [\"Notebook\"]"
+          }
+        }
+      }
+    },
+    {
+      "level": "L4",
+      "title": "Criar medida DAX Ticket Medio e exibir em um Cartão",
+      "exitCode": 1,
+      "timedOut": false,
+      "costUsd": 0.198426,
+      "steps": 12,
+      "screenshotsCount": 12,
+      "startedAt": "2026-11-20T23:52:34.600Z",
+      "durationSeconds": 22,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-4\\vendas-l4.pbix'"
+      },
+      "reverification": {
+        "error": "ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-4\\vendas-l4.pbix'"
+      }
+    },
+    {
+      "level": "L5",
+      "title": "Adicionar filtro de página e ordenar o gráfico decrescentemente",
+      "exitCode": 1,
+      "timedOut": false,
+      "costUsd": 0,
+      "steps": 0,
+      "screenshotsCount": 0,
+      "startedAt": "2026-11-20T23:52:56.413Z",
+      "durationSeconds": 3,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-5\\vendas-l5.pbix'"
+      },
+      "reverification": {
+        "error": "ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-5\\vendas-l5.pbix'"
+      }
+    },
+    {
+      "level": "L6",
+      "title": "Renomear a página e salvar o .pbix final",
+      "exitCode": 1,
+      "timedOut": false,
+      "costUsd": 0,
+      "steps": 0,
+      "screenshotsCount": 0,
+      "startedAt": "2026-11-20T23:52:59.247Z",
+      "durationSeconds": 3,
+      "runVerification": {
+        "pass": false,
+        "details": "Error: ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-6\\vendas-l6.pbix'"
+      },
+      "reverification": {
+        "error": "ENOENT: no such file or directory, access '<repo>\\artifacts\\powerbi-claude-1795218612\\level-6\\vendas-l6.pbix'"
+      }
+    }
+  ]
+}

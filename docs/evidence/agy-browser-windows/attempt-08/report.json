@@ -1,0 +1,37 @@
+{
+  "timestamp": "2026-11-20T19:42:50.790Z",
+  "platform": "win32",
+  "node": "v26.13.0",
+  "harness": "agy",
+  "harnessVersion": "1.5.13",
+  "model": "gemini-3.8-flash-low",
+  "autonomousModel": true,
+  "desktopInput": false,
+  "mode": "playwright-browser",
+  "success": false,
+  "exitCode": 0,
+  "criteria": {
+    "modelExitedSuccessfully": true,
+    "turnCompleted": true,
+    "actualMcpCalls": true,
+    "formConfirmed": true,
+    "exactDownload": true,
+    "downloadHashMatches": true,
+    "resetObserved": true,
+    "noForeignTools": false
+  },
+  "mcpCalls": 8,
+  "foreignTools": [
+    "read_file",
+    "read_file",
+    "read_file"
+  ],
+  "usage": {
+    "input_tokens": 39768,
+    "output_tokens": 5937,
+    "thinking_tokens": 4913,
+    "cache_read_tokens": 166051,
+    "total_tokens": 45705
+  },
+  "steps": 7
+}

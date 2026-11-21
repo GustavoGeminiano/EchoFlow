@@ -1,0 +1,37 @@
+{
+  "level": "L1",
+  "reportFormat": "pbir",
+  "fileSizeBytes": 48220,
+  "pass": false,
+  "levels": {
+    "L1": {
+      "level": 1,
+      "name": "L1: Get Data (vendas.csv) and Load",
+      "pass": true,
+      "details": "Found vendas dataset references in: DiagramLayout",
+      "evidence": {
+        "sources": [
+          "DiagramLayout"
+        ],
+        "dataModelPresent": true,
+        "dataModelReadable": false
+      }
+    },
+    "L2": {
+      "level": 2,
+      "name": "L2: Clustered Column Chart (valor by regiao — PDF-47)",
+      "pass": false,
+      "details": "No clusteredColumnChart visual found in Report/definition",
+      "evidence": {
+        "visualTypes": []
+      }
+    },
+    "L3": {
+      "level": 3,
+      "name": "L3: Slicer by produto with active selection",
+      "pass": false,
+      "details": "No slicer visual found in Report/definition",
+      "evidence": {}
+    }
+  }
+}

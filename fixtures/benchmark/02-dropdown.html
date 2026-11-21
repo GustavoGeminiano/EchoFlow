@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EchoFlow Bench — Seleção em dropdown</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, -apple-system, sans-serif; color: #111; background: #fff; margin: 28px auto; max-width: 780px; padding: 20px; }
+  h1 { margin: 0 0 8px; font-size: 24px; }
+  p.lead { margin: 0 0 18px; color: #333; }
+  .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px; background: #f8fafc; }
+  .field { margin-bottom: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="text"], input[type="email"], input[type="number"], input[type="search"], textarea {
+    width: 100%; min-height: 40px; padding: 8px 12px; font: inherit; border: 1px solid #64748b; border-radius: 6px; background: #fff;
+  }
+  button {
+    min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; border: 1px solid #475569;
+    border-radius: 6px; background: #fff; color: #111; cursor: pointer;
+  }
+  button.primary { background: #1565c0; border-color: #0d47a1; color: #fff; }
+  button.danger { background: #c62828; border-color: #8e0000; color: #fff; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { margin-top: 14px; font-weight: 600; color: #0f172a; min-height: 24px; }
+  .dd-wrap { position: relative; display: inline-block; min-width: 260px; }
+  #dd-trigger { width: 100%; text-align: left; }
+  #dd-menu { list-style: none; margin: 4px 0 0; padding: 4px; border: 1px solid #475569; border-radius: 6px; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+  .dd-opt { width: 100%; text-align: left; border: none; border-radius: 4px; margin: 2px 0; }
+  .dd-opt:hover { background: #e2e8f0; }
+</style>
+<h1>Seleção em dropdown</h1>
+<p class="lead">Escolha uma prioridade no menu suspenso e clique em Aplicar.</p>
+<div class="card">
+  <div class="field">
+    <label id="prio-label">Prioridade</label>
+    <div class="dd-wrap">
+      <button id="dd-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">Selecione uma prioridade</button>
+      <ul id="dd-menu" role="listbox" hidden>
+        <li><button type="button" class="dd-opt" role="option" data-value="Baixa">Baixa</button></li>
+        <li><button type="button" class="dd-opt" role="option" data-value="Média">Média</button></li>
+        <li><button type="button" class="dd-opt" role="option" data-value="Alta">Alta</button></li>
+        <li><button type="button" class="dd-opt" role="option" data-value="Crítica">Crítica</button></li>
+      </ul>
+    </div>
+  </div>
+  <button id="apply-btn" class="primary" type="button">Aplicar</button>
+  <p id="status" class="status" aria-live="polite">Nenhuma prioridade aplicada</p>
+</div>
+<div hidden aria-hidden="true"><input id="message" tabindex="-1"><output id="result" data-success="false"></output></div>
+<script type="module">
+const __resultEl = document.getElementById('result');
+const __messageEl = document.getElementById('message');
+const __bench = window.__bench = { id: '02-dropdown', state: {} };
+function setState(next) {
+  __bench.state = next;
+  __resultEl.textContent = JSON.stringify(next);
+  __resultEl.dataset.success = 'true';
+  __messageEl.value = '02-dropdown';
+}
+let priority = '';
+setState({ priority: '', applied: false });
+const trigger = document.getElementById('dd-trigger');
+const menu = document.getElementById('dd-menu');
+trigger.addEventListener('click', () => {
+  const open = menu.hidden;
+  menu.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+});
+for (const opt of document.querySelectorAll('.dd-opt')) {
+  opt.addEventListener('click', () => {
+    priority = opt.dataset.value;
+    trigger.textContent = priority;
+    menu.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    setState({ priority, applied: false });
+  });
+}
+document.getElementById('apply-btn').addEventListener('click', () => {
+  setState({ priority, applied: true });
+  document.getElementById('status').textContent = `Prioridade aplicada: ${priority || '(vazia)'}`;
+});
+</script>
+</html>

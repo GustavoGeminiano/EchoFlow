@@ -15,13 +15,22 @@ export function gradeRepeatability(attempts, {dualMonitor=false}={}) {
 }
 
 async function run() {
- if(process.platform!=='linux')throw Error('Native repeatability runner requires Ubuntu');
- const dualMonitor=process.env.ECHOFLOW_DUAL_MONITOR==='1';
+ const args=process.argv.slice(2);
+ const hi=args.indexOf('--harness');
+ // --harness claude|agy: browser-fixture battery via harness-autonomous.mjs; default: Codex desktop Ubuntu (legacy).
+ const harness=hi>=0?args.splice(hi,2)[1]:null;
+ const di=args.indexOf('--desktop');const desktop=di>=0&&Boolean(args.splice(di,1));
+ if(harness && !['claude','agy'].includes(harness))throw Error('--harness must be claude or agy');
+ if(!harness && process.platform!=='linux')throw Error('Native repeatability runner requires Ubuntu');
+ const dualMonitor=!harness && process.env.ECHOFLOW_DUAL_MONITOR==='1';
  const root=fileURLToPath(new URL('../',import.meta.url));
- const dir=resolve(process.argv[2]??`artifacts/desktop-${dualMonitor?'dual-':''}repeatability-${Date.now()}`);
+ const dir=resolve(args[0]??`artifacts/${harness??(dualMonitor?'desktop-dual':'desktop')}${desktop?'-desktop':''}-repeatability-${Date.now()}`);
  await mkdir(dirname(dir),{recursive:true});await mkdir(dir);
- const batch={timestamp:new Date().toISOString(),platform:process.platform,harness:'codex-exec',
-  backend:'xdg-desktop-portal',autonomousModel:true,dualMonitor,attempts:[],cancelled:false};
+ const batch={timestamp:new Date().toISOString(),platform:process.platform,harness:harness??'codex-exec',
+  backend:harness&&!desktop?'playwright-browser':process.platform==='win32'?'win32-user32':'xdg-desktop-portal',autonomousModel:true,
+  ...(dualMonitor?{dualMonitor:true}:{}),attempts:[],cancelled:false};
+ const runner=!harness?['scripts/codex-desktop-autonomous.mjs']
+  :[desktop?'scripts/harness-desktop-autonomous.mjs':'scripts/harness-autonomous.mjs','--harness',harness];
  let child;
  const abort=()=>{batch.cancelled=true;child?.kill('SIGTERM');};
  process.on('SIGINT',abort);process.on('SIGTERM',abort);
@@ -33,10 +42,10 @@ async function run() {
   await save();
   for(let index=1;index<=10 && !batch.cancelled;index++) {
    const attemptDir=resolve(dir,`attempt-${String(index).padStart(2,'0')}`);
-   console.log(`EchoFlow: rodada ${index}/10; autorize o diálogo Ubuntu e deixe os controles livres.`);
+   console.log(harness?`EchoFlow: rodada ${index}/10 (${harness}, ${desktop?'desktop real; deixe mouse/teclado livres':'navegador isolado'}).`:`EchoFlow: rodada ${index}/10; autorize o diálogo Ubuntu e deixe os controles livres.`);
    let exitCode=null,error;
    try {
-    child=spawn(process.execPath,[resolve(root,'scripts/codex-desktop-autonomous.mjs'),attemptDir],{cwd:root,stdio:'inherit',env:{...process.env,ECHOFLOW_DUAL_MONITOR:dualMonitor?'1':'0'}});
+    child=spawn(process.execPath,[resolve(root,runner[0]),...runner.slice(1),attemptDir],{cwd:root,stdio:'inherit',env:{...process.env,...(dualMonitor?{ECHOFLOW_DUAL_MONITOR:'1'}:{})}});
     [exitCode]=await once(child,'close');
    }catch(e){error=String(e);}finally{child=undefined;}
    let report;

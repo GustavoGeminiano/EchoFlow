@@ -1,2 +1,5 @@
 # Acceptance download is a byte-exact artifact across operating systems.
 fixtures/acceptance/sample.csv text eol=lf
+# Generated datasets are compared byte-for-byte by tests.
+*.csv text eol=lf
+*.jsonl text eol=lf
