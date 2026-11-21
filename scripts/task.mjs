@@ -9,6 +9,7 @@ import { inflateSync } from 'node:zlib';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 export const TASK_VERSION = '1.0';
 export const DEFAULT_HASH_THRESHOLD = 16;
@@ -388,7 +389,7 @@ export async function recordTask({ auditDir, tool, goal, name, start = {} }) {
   const absAuditDir = resolve(auditDir);
   const logName = tool === 'browser' ? 'browser.jsonl' : 'desktop.jsonl';
   const raw = await readFile(resolve(absAuditDir, logName), 'utf8');
-  const records = raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const records = parseJsonlSafe(raw);
   if (records.length === 0) {
     throw new Error(`No audit records found in ${resolve(absAuditDir, logName)}`);
   }
@@ -662,7 +663,7 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
     }
     const logName = task.tool === 'browser' ? 'browser.jsonl' : 'desktop.jsonl';
     const rawAudit = await readFile(resolve(auditDir, logName), 'utf8').catch(() => '');
-    const records = rawAudit.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const records = parseJsonlSafe(rawAudit);
     const fallbackSteps = await stepsFromAuditRecords(auditDir, task.tool, records);
     if (fallbackSteps.length === 0) {
       throw new Error(`Fallback harness '${harness}' recorded 0 MCP steps in ${logName}`);

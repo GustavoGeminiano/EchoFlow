@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 function roundOrNull(value) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null;
@@ -90,7 +91,7 @@ export async function collectEvidenceMetrics(rootDir = fileURLToPath(new URL('..
   const readJson = async rel => JSON.parse(await readFile(resolve(rootDir, rel), 'utf8'));
   const readJsonl = async rel => {
     const text = await readFile(resolve(rootDir, rel), 'utf8').catch(() => '');
-    return text.trim().split('\n').filter(Boolean).map(JSON.parse);
+    return parseJsonlSafe(text);
   };
 
   const codexDeterministic = await readJson('docs/evidence/codex-ubuntu/report.json');

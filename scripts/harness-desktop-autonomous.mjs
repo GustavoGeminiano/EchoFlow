@@ -10,6 +10,8 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeDesktopAutonomous } from './grade-desktop-autonomous.mjs';
 import { normalizeEvents } from './grade-autonomous.mjs';
 import { withAgyEntry, agyConfigPath } from './harness-autonomous.mjs';
+import { resolveClaudeBinary } from './claude-desktop-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 // Claude Code / Antigravity drive the REAL desktop through echoflow `desktop` (MVP-12/13).
 // The fixture page is observed from outside via Playwright; the model only gets screenshots.
@@ -77,10 +79,16 @@ try {
     : 'open requests the Ubuntu portal permission; the human may accept that system dialog, but must not perform the task.';
   const prompt = `This is a real-desktop EchoFlow acceptance run on ${os}, not a coding task. Use ONLY ${toolRef}. Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents. The visible local EchoFlow fixture is already open. Goal: fill its confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download the sample CSV using its visible link, then reset and observe the empty initial state. Finally stop the desktop session. Choose coordinates and actions from the screenshots you receive; no selectors or predetermined coordinates are supplied. ${consent} Use list_monitors and select_monitor only if the fixture is not on the selected screen. Stay within the fixture window; if it is not visible, stop and report honestly. Click the intended field before typing. Do not open other apps/sites or interact with personal desktop content. Summarize only what you observed. The outer harness independently verifies the form, download bytes and reset.`;
   await writeFile(resolve(dir, 'prompt.txt'), prompt);
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
-  report.harnessVersion = replayTask ? 'task-replay' : execFileSync(bin, ['--version'], { encoding: 'utf8' }).trim();
+  const resolvedBin = replayTask
+    ? null
+    : harness === 'claude'
+      ? resolveClaudeBinary()
+      : { command: process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness, prefixArgs: [] };
+  const bin = resolvedBin?.command;
+  const prefixArgs = resolvedBin?.prefixArgs ?? [];
+  report.harnessVersion = replayTask ? 'task-replay' : execFileSync(bin, [...prefixArgs, '--version'], { encoding: 'utf8' }).trim();
   const run = async cmdArgs => {
-    child = spawn(bin, cmdArgs, { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(bin, [...prefixArgs, ...cmdArgs], { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
     timer = setTimeout(() => { report.timedOut = true; child.kill(); }, 300000);
     child.stderr.on('data', d => { errors = (errors + d).slice(-12000); });
     createInterface({ input: child.stdout }).on('line', line => { output += line + '\n'; try { events.push(JSON.parse(line)); } catch {} });
@@ -124,7 +132,7 @@ finally {
   await writeFile(resolve(dir, 'stderr.txt'), errors);
   await writeFile(resolve(dir, 'observations.json'), JSON.stringify(observations, null, 2));
   const text = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-  const records = text.trim().split('\n').filter(Boolean).map(JSON.parse);
+  const records = parseJsonlSafe(text);
   const bytes = await readFile(resolve(dir, 'echoflow-sample.csv')).catch(() => null);
   const screenshots = [];
   for (const file of new Set(records.filter(r => r.ok && r.after).map(r => r.after))) {

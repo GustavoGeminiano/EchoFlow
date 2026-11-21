@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { prepareDesktopScenario } from './desktop-autonomous-scenario.mjs';
 import { gradeDualHarnessDesktop, gradeHarnessDesktop } from './grade-harness-desktop.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const canonicalArgs = a => JSON.stringify(Object.fromEntries(Object.entries(a ?? {}).sort(([k1], [k2]) => k1.localeCompare(k2))));
@@ -363,7 +364,7 @@ export async function runClaudeDesktopAutonomous() {
     await writeFile(resolve(dir, 'observations.json'), JSON.stringify(observations, null, 2));
 
     const text = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const records = text.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(text);
     const screenshots = [];
     for (const file of new Set(records.filter(r => r.ok && r.after).map(r => r.after))) {
       if (basename(file) !== file) continue;

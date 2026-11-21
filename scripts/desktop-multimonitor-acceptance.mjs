@@ -7,6 +7,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {createAcceptanceServer} from './acceptance-server.mjs';
+import {parseJsonlSafe} from './jsonl.mjs';
 
 if(process.platform!=='linux')throw Error('Native multi-monitor validation requires Ubuntu');
 const dir=resolve(process.argv[2]??`artifacts/desktop-multimonitor-${Date.now()}`);
@@ -113,7 +114,7 @@ try{
 finally{
  if(connected && !stopped)await call({action:'stop'}).catch(()=>{});
  await client.close().catch(()=>{});await browser?.close().catch(()=>{});await new Promise(r=>fixture.close(r));
- const raw=await readFile(resolve(dir,'desktop.jsonl'),'utf8').catch(()=>'');const records=raw.trim().split('\n').filter(Boolean).map(JSON.parse);
+ const raw=await readFile(resolve(dir,'desktop.jsonl'),'utf8').catch(()=>'');const records=parseJsonlSafe(raw);
  report.steps=records.length;report.successfulActions=records.filter(r=>r.ok).length;
  report.capturesByMonitor=Object.fromEntries([0,1].map(id=>[id,records.filter(r=>r.ok&&r.result?.monitor===id&&r.after).length]));
  await writeFile(resolve(dir,'report.json'),JSON.stringify(report,null,2));

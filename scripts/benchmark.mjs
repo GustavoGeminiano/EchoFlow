@@ -11,6 +11,7 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { compare } from './benchmark-compare.mjs';
 import { normalizeEvents } from './grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const TASKS_PATH = resolve(root, 'fixtures/benchmark/tasks.json');
@@ -325,7 +326,7 @@ async function runDesktopTask(task, { harness, taskDir, auditDir, workDir }) {
     await Promise.all(downloads);
     const observed = await page.evaluate(() => window.__bench?.state ?? null).catch(() => null);
     const auditText = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const records = auditText.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(auditText);
     return { ...cli, observed, records, downloadErrors };
   } finally {
     await browser?.close().catch(() => {});
@@ -350,7 +351,7 @@ async function runBrowserTask(task, { harness, taskDir, auditDir, workDir }) {
     await writeFile(resolve(taskDir, 'prompt.txt'), prompt);
     const cli = await runHarness({ harness, mode: 'browser', prompt, env, workDir, taskDir });
     const auditText = await readFile(resolve(auditDir, 'browser.jsonl'), 'utf8').catch(() => '');
-    const records = auditText.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(auditText);
     const observed = extractBrowserObservedState(records);
     return { ...cli, observed, records, downloadErrors: [] };
   } finally {

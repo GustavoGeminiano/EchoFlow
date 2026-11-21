@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeEvents } from '../grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from '../harness-autonomous.mjs';
 import { checkPowerBiUia, verifyPbix } from './verify.mjs';
+import { parseJsonlSafe } from '../jsonl.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 480000;
@@ -253,7 +254,7 @@ async function runSingleLevel(spec, opts) {
     await writeFile(resolve(levelDir, 'stderr.txt'), errors);
     await writeFile(resolve(levelDir, 'trace-summary.jsonl'), normalizeEvents(events, opts.harness, 'desktop').trace.map(t => JSON.stringify(t) + '\n').join(''));
     const text = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const records = text.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(text);
     report.steps = records.length;
     report.screenshotsCount = new Set(records.filter(r => r.ok && r.after).map(r => r.after)).size;
     await writeFile(resolve(levelDir, 'report.json'), JSON.stringify(report, null, 2));
