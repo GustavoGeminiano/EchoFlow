@@ -64,4 +64,4 @@ pip install -r requirements.txt
 
 ## 📄 Licença
 
-Este projeto é disponibilizado sob a licença **MIT**. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+Este projeto é disponibilizado sob a licença **MIT**. Veja o arquivo [LICENSE](../LICENSE) para mais detalhes.
