@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeAutonomous } from './grade-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(process.argv[2] ?? `artifacts/autonomous-${Date.now()}`);
@@ -43,7 +44,7 @@ try {
   await writeFile(resolve(dir, 'events.jsonl'), output);
   await writeFile(resolve(dir, 'stderr.txt'), errors);
   const audit = await readFile(resolve(auditDir,'browser.jsonl'),'utf8').catch(() => '');
-  const records = audit.trim().split('\n').filter(Boolean).map(JSON.parse);
+  const records = parseJsonlSafe(audit);
   const bytes = await readFile(resolve(auditDir,'echoflow-sample.csv')).catch(() => null);
   Object.assign(report, gradeAutonomous(records, bytes, events, exitCode));
   report.usage = events.find(e => e.type === 'turn.completed')?.usage ?? null;

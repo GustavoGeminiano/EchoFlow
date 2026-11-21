@@ -10,6 +10,7 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeDesktopAutonomous } from './grade-desktop-autonomous.mjs';
 import { gradeDualDesktopAutonomous } from './grade-dual-desktop-autonomous.mjs';
 import { prepareDesktopScenario } from './desktop-autonomous-scenario.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 /** Builds the environment variables forwarded to the EchoFlow desktop MCP server under Codex. */
 export function buildCodexDesktopEnv({ baseEnv = process.env, platform = process.platform, auditDir } = {}) {
@@ -206,7 +207,7 @@ export async function runCodexDesktopAutonomous() {
     await writeFile(resolve(dir, 'stderr.txt'), errors);
     await writeFile(resolve(dir, 'observations.json'), JSON.stringify(observations, null, 2));
     const text = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const records = text.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(text);
     const bytes = await readFile(resolve(dir, 'echoflow-sample.csv')).catch(() => null);
     const screenshots = [];
     for (const file of new Set(records.filter(r => r.ok && r.after).map(r => r.after))) {

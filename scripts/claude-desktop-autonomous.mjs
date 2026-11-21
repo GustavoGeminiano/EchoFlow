@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { prepareDesktopScenario } from './desktop-autonomous-scenario.mjs';
 import { gradeDualHarnessDesktop, gradeHarnessDesktop } from './grade-harness-desktop.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const canonicalArgs = a => JSON.stringify(Object.fromEntries(Object.entries(a ?? {}).sort(([k1], [k2]) => k1.localeCompare(k2))));
@@ -105,6 +106,47 @@ export function resolveClaudeBinary({ env = process.env, homeDir = homedir(), pl
     }
   }
   throw new Error('Claude Code CLI not found in ECHOFLOW_CLAUDE_BIN, PATH, or ~/.npm/_npx cache');
+}
+
+/** Resolves the Antigravity CLI (agy) executable from env override, PATH, ~/.gemini/bin, or ~/.local/bin. */
+export function resolveAgyBinary({ env = process.env, homeDir = homedir(), platform = process.platform } = {}) {
+  if (env.ECHOFLOW_AGY_BIN) {
+    return { command: env.ECHOFLOW_AGY_BIN, prefixArgs: [] };
+  }
+  const locator = platform === 'win32' ? 'where' : 'which';
+  try {
+    const found = execFileSync(locator, ['agy'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(/\r?\n/)[0];
+    if (found) return { command: found, prefixArgs: [] };
+  } catch {}
+  const candidates = platform === 'win32'
+    ? [
+        join(homeDir, '.gemini', 'bin', 'agy.cmd'),
+        join(homeDir, '.gemini', 'bin', 'agy.exe'),
+        join(homeDir, '.gemini', 'bin', 'agy'),
+        join(homeDir, '.local', 'bin', 'agy.cmd'),
+        join(homeDir, '.local', 'bin', 'agy.exe'),
+      ]
+    : [
+        join(homeDir, '.gemini', 'bin', 'agy'),
+        join(homeDir, '.local', 'bin', 'agy'),
+      ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return { command: candidate, prefixArgs: [] };
+  }
+  throw new Error('Antigravity CLI (agy) not found in ECHOFLOW_AGY_BIN, PATH, ~/.gemini/bin, or ~/.local/bin');
+}
+
+/** Resolves a harness executable ('claude' | 'agy' | other) with graceful fallback to the bare command name. */
+export function resolveHarnessBinary(harness, options = {}) {
+  const env = options.env ?? process.env;
+  if (harness === 'claude') {
+    try { return resolveClaudeBinary(options); } catch { return { command: env.ECHOFLOW_CLAUDE_BIN ?? 'claude', prefixArgs: [] }; }
+  }
+  if (harness === 'agy') {
+    try { return resolveAgyBinary(options); } catch { return { command: env.ECHOFLOW_AGY_BIN ?? 'agy', prefixArgs: [] }; }
+  }
+  const envKey = `ECHOFLOW_${String(harness ?? '').toUpperCase()}_BIN`;
+  return { command: env[envKey] ?? harness, prefixArgs: [] };
 }
 
 /** Extracts tool calls, results, usage, and final result event from Claude Code stream-json lines. */
@@ -363,7 +405,7 @@ export async function runClaudeDesktopAutonomous() {
     await writeFile(resolve(dir, 'observations.json'), JSON.stringify(observations, null, 2));
 
     const text = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const records = text.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(text);
     const screenshots = [];
     for (const file of new Set(records.filter(r => r.ok && r.after).map(r => r.after))) {
       if (basename(file) !== file) continue;

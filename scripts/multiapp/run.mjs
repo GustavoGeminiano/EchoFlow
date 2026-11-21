@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { normalizeEvents } from '../grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from '../harness-autonomous.mjs';
+import { resolveHarnessBinary } from '../claude-desktop-autonomous.mjs';
 import { createMultiappServer } from './server.mjs';
 import { verifySpreadsheet } from './verify.mjs';
 
@@ -210,7 +211,7 @@ async function main() {
       if (process.env[k]) env[k] = process.env[k];
     }
     const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
-    const bin = process.env[`ECHOFLOW_${opts.harness.toUpperCase()}_BIN`] ?? opts.harness;
+    const { command: bin } = resolveHarnessBinary(opts.harness);
     report.harnessVersion = execFileSync(bin, ['--version'], { encoding: 'utf8' }).trim();
 
     const spawnHarness = async (cmdArgs) => {

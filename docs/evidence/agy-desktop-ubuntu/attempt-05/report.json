@@ -1,0 +1,44 @@
+{
+  "timestamp": "2026-11-21T17:47:16.722Z",
+  "platform": "linux",
+  "node": "v20.18.0",
+  "harness": "agy",
+  "harnessVersion": "1.5.14",
+  "model": null,
+  "autonomousModel": true,
+  "desktopInput": true,
+  "success": false,
+  "exitCode": 1,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "criteria": {
+    "modelExitedSuccessfully": false,
+    "desktopMcpCalls": false,
+    "inputGranted": false,
+    "auditedModelActions": false,
+    "freshScreenshots": false,
+    "formConfirmed": false,
+    "exactDownload": false,
+    "resetObserved": false,
+    "modelStoppedSession": false,
+    "onlyDesktopTools": true
+  },
+  "mcpCalls": 0,
+  "steps": 0,
+  "foreignTools": [],
+  "failedOpenAttempts": 0,
+  "latency": {
+    "count": 0,
+    "openDurationMs": null,
+    "minMs": null,
+    "avgMs": null,
+    "p95Ms": null,
+    "maxMs": null
+  },
+  "screenshots": []
+}
