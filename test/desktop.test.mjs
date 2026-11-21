@@ -132,11 +132,13 @@ test('collectEvidenceMetrics summarizes all versioned reports and builds markdow
  assert.match(markdown, /\| Execução \| Data \(UTC\) \|/);
  assert.match(markdown, /\| desktop-ubuntu-100 \|/);
 });
-test('windows desktop worker script exists and passes PowerShell parser on Windows', async () => {
+test('windows desktop worker script exists and passes PowerShell parser and unit suite on Windows', async () => {
  await access('scripts/desktop/windows.ps1');
+ await access('test/windows-desktop.ps1');
  if (process.platform === 'win32') {
   const psCmd = "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('scripts/desktop/windows.ps1',[ref]$null,[ref]$e); if($e.Count){throw ($e -join '; ')}";
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], { stdio: 'pipe' });
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'test/windows-desktop.ps1'], { stdio: 'pipe' });
  }
 });
 
