@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const REQUIRED_ACTIONS = [
   'open', 'move', 'click', 'double_click', 'right_click',
@@ -265,7 +266,7 @@ async function run() {
       try { setGnomeScale(scaleInfo.previousScale); } catch (e) { report.scaleRestoreError = String(e); }
     }
     const audit = await readFile(resolve(dir, 'desktop.jsonl'), 'utf8').catch(() => '');
-    const auditRecords = audit.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const auditRecords = parseJsonlSafe(audit);
     const grade = gradeDesktopAcceptance({ openState, domState, downloadBytes, auditRecords, postStopError });
     Object.assign(report, {
       openState: openState ? {

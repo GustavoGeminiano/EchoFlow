@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -181,7 +182,7 @@ export async function runHarnessGoal(options) {
   const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
+  const { command: bin } = resolveHarnessBinary(harness);
   let harnessVersion = null;
   try {
     const vInv = resolveBinInvocation(bin, ['--version']);

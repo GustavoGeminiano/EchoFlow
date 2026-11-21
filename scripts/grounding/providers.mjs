@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { resolveHarnessBinary } from '../claude-desktop-autonomous.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const DEFAULT_LABELS_PATH = resolve(ROOT, 'datasets/grounding/labels.jsonl');
@@ -310,7 +311,7 @@ export function createProvider(name, options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   if (name === 'claude') {
-    const bin = options.bin ?? process.env.ECHOFLOW_CLAUDE_BIN ?? 'claude';
+    const bin = options.bin ?? resolveHarnessBinary('claude').command;
     return {
       name,
       model,
@@ -338,7 +339,7 @@ export function createProvider(name, options = {}) {
   }
 
   if (name === 'agy') {
-    const bin = options.bin ?? process.env.ECHOFLOW_AGY_BIN ?? 'agy';
+    const bin = options.bin ?? resolveHarnessBinary('agy').command;
     return {
       name,
       model,

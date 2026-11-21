@@ -7,6 +7,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeAutonomous, normalizeEvents } from './grade-autonomous.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const TIMEOUT_MS = 240000;
@@ -52,7 +54,7 @@ async function main() {
   const env = { ECHOFLOW_BROWSER: '1', ECHOFLOW_FIXTURE_URL: url, ECHOFLOW_ARTIFACT_DIR: auditDir,
     ECHOFLOW_AUDIT_DIR: auditDir, ECHOFLOW_HARNESS: harness };
   const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
+  const { command: bin } = resolveHarnessBinary(harness);
   const model = process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
   const prompt = buildPrompt(harness);
   await writeFile(resolve(dir, 'prompt.txt'), prompt);
@@ -94,7 +96,7 @@ async function main() {
     await writeFile(resolve(dir, 'events.jsonl'), output);
     await writeFile(resolve(dir, 'stderr.txt'), errors);
     const audit = await readFile(resolve(auditDir, 'browser.jsonl'), 'utf8').catch(() => '');
-    const records = audit.trim().split('\n').filter(Boolean).map(JSON.parse);
+    const records = parseJsonlSafe(audit);
     const bytes = await readFile(resolve(auditDir, 'echoflow-sample.csv')).catch(() => null);
     Object.assign(report, gradeAutonomous(records, bytes, events, exitCode, harness));
     const result = events.find(e => e.type === 'result' || e.event === 'result');
