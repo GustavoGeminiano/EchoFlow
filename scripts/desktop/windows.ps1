@@ -524,7 +524,7 @@ function Extract-Elements($windowFilter) {
   }
 }
 
-function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false) {
+function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75) {
   $bmp = New-Object System.Drawing.Bitmap($m.width, $m.height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   try {
@@ -534,7 +534,14 @@ function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false) {
     }
     $ms = New-Object System.IO.MemoryStream
     try {
-      $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+      if ($Fmt -eq 'jpeg') {
+        $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+        $encParams = New-Object System.Drawing.Imaging.EncoderParameters(1)
+        $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$Quality)
+        $bmp.Save($ms, $codec, $encParams)
+      } else {
+        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+      }
       $b64 = [Convert]::ToBase64String($ms.ToArray())
     } finally {
       $ms.Dispose()
@@ -546,12 +553,14 @@ function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false) {
   return $b64
 }
 
-function Capture-Screen([bool]$DrawMarks = $false) {
+function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75) {
   if (-not $script:opened -or $script:monitors.Count -eq 0) {
     throw 'Call open first'
   }
   $m = $script:monitors[$script:selected]
-  $b64 = Invoke-CaptureBitmap $m $DrawMarks
+  $outFmt = if ($Fmt -eq 'jpeg') { 'jpeg' } else { 'png' }
+  $mimeType = if ($outFmt -eq 'jpeg') { 'image/jpeg' } else { 'image/png' }
+  $b64 = Invoke-CaptureBitmap $m $DrawMarks $outFmt $Quality
   return @{
     ok = $true
     image = $b64
@@ -559,6 +568,8 @@ function Capture-Screen([bool]$DrawMarks = $false) {
     height = $m.height
     logicalWidth = $m.width
     logicalHeight = $m.height
+    format = $outFmt
+    mimeType = $mimeType
     monitor = $script:selected
     monitors = (Get-MonitorsMetadata)
     coordinateSpace = 'screenshot-pixels'
@@ -779,8 +790,26 @@ function Invoke-Action($a) {
     $ms = if ($null -ne $a.ms) { [int]$a.ms } else { 250 }
     Start-Sleep -Milliseconds $ms
   }
-  Start-Sleep -Milliseconds 150
-  return Capture-Screen
+  $fmt = if ($null -ne $a.format -and [string]$a.format -eq 'jpeg') { 'jpeg' } else { 'png' }
+  $quality = if ($null -ne $a.quality) { [int]$a.quality } else { 75 }
+  $doCapture = ($null -eq $a.capture) -or [bool]$a.capture
+  $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif ($doCapture) { 150 } else { 0 }
+  if ($settleMs -gt 0) {
+    Start-Sleep -Milliseconds $settleMs
+  }
+  if ($null -ne $a.expect -and $a.expect.kind -eq 'window_title_contains') {
+    $fgTitle = Get-ForegroundWindowTitle
+    if ($null -eq $fgTitle -or $fgTitle.IndexOf([string]$a.expect.text, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+      $failReply = Capture-Screen $false $fmt $quality
+      $failReply['status'] = 'expectation_failed'
+      $failReply['error'] = "Foreground window title '$fgTitle' did not contain '$($a.expect.text)'"
+      return $failReply
+    }
+  }
+  if (-not $doCapture) {
+    return @{ ok = $true; captured = $false; monitor = $script:selected; dpiAwareness = $script:dpiAwareness }
+  }
+  return Capture-Screen $false $fmt $quality
 }
 
 if ($MyInvocation.InvocationName -ne '.' -and $env:ECHOFLOW_WIN32_LIB_ONLY -ne '1') {

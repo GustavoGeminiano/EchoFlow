@@ -1,12 +1,13 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
+import { parseJsonlSafe } from './jsonl.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 300000;
@@ -50,7 +51,7 @@ export function killProcessTree(pid) {
   }
 }
 
-export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor }) {
+export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps = false }) {
   const os = process.platform === 'win32' ? 'Windows' : 'Ubuntu';
   const normalizedGoal = String(goal ?? '').trim();
   const normalizedCriterion = String(criterion ?? '').trim();
@@ -79,8 +80,11 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor })
     ? ` Start on monitor ${monitor} (pass monitor: ${monitor} to open or call select_monitor).`
     : ' Use list_monitors and select_monitor if the target window is on another screen.';
   const donePart = normalizedCriterion ? ` Confirmed done criterion: ${normalizedCriterion}.` : '';
+  const stepsHint = allowSteps
+    ? ' For predictable sequences on one monitor (such as clicking an address bar, typing text, and pressing Enter), you may batch 2 to 5 actions in one call using action="steps" with steps=[...] to minimize roundtrips; never batch exploratory clicks before a target window is visible.'
+    : '';
 
-  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart} Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If the target app or window is not visible or cannot be safely automated, stop and report honestly. Always stop the desktop session when finished and summarize only what you observed.`;
+  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart} Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint}${stepsHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If the target app or window is not visible or cannot be safely automated, stop and report honestly. Always stop the desktop session when finished and summarize only what you observed.`;
 }
 
 export function parseCliArgs(argv) {
@@ -95,6 +99,9 @@ export function parseCliArgs(argv) {
     fixtureUrl: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     effort: process.env.ECHOFLOW_AGY_EFFORT ?? 'low',
+    allowSteps: process.env.ECHOFLOW_ALLOW_STEPS === '1',
+    captureFormat: process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png',
+    captureQuality: process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -119,6 +126,12 @@ export function parseCliArgs(argv) {
       opts.timeoutMs = parsed;
     } else if (arg === '--effort') {
       opts.effort = next();
+    } else if (arg === '--allow-steps') {
+      opts.allowSteps = true;
+    } else if (arg === '--capture-format') {
+      opts.captureFormat = next();
+    } else if (arg === '--capture-quality') {
+      opts.captureQuality = next();
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -126,13 +139,83 @@ export function parseCliArgs(argv) {
   return opts;
 }
 
+export function summarizeHarnessTiming({ records = [], eventsOutput = '', marks = {} } = {}) {
+  const events = parseJsonlSafe(eventsOutput);
+  const resultEvent = events.find(e => e.type === 'result' || e.event === 'result');
+  const usage = resultEvent?.usage ?? resultEvent?.result?.usage ?? null;
+  const agyMediaReads = events.filter(e =>
+    (e.type === 'tool_use' && e.tool_name === 'read_file' && /media_\d+\./i.test(String(e.parameters?.file_path ?? e.parameters?.path ?? '')))
+    || (e.type === 'assistant' && Array.isArray(e.message?.content) && e.message.content.some(b =>
+      b?.type === 'tool_use' && b.name === 'read_file' && /media_\d+\./i.test(String(b.input?.file_path ?? b.input?.path ?? ''))))
+  ).length;
+
+  const openRec = records.find(r => r.action === 'open' && r.ok);
+  const nonStop = records.filter(r => !['open', 'stop', 'close'].includes(r.action));
+  const batchIds = new Set(records.map(r => r.batchId).filter(Boolean));
+  const singleCalls = records.filter(r => !r.batchId).length;
+  const mcpCalls = singleCalls + batchIds.size;
+  const imageSizes = records.map(r => r.result?.imageBytes).filter(Number.isFinite);
+  const totalImageBytes = imageSizes.reduce((a, b) => a + b, 0);
+
+  const callWindows = [];
+  for (const r of records) {
+    const startMs = Date.parse(r.startedAt ?? '');
+    const endMs = Date.parse(r.endedAt ?? r.timestamp ?? '');
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+    if (r.batchId && callWindows.length && callWindows.at(-1).batchId === r.batchId) {
+      callWindows.at(-1).endMs = Math.max(callWindows.at(-1).endMs, endMs);
+    } else {
+      callWindows.push({ batchId: r.batchId ?? null, startMs, endMs });
+    }
+  }
+  let harnessInterCallMs = 0;
+  for (let i = 1; i < callWindows.length; i++) {
+    const gap = callWindows[i].startMs - callWindows[i - 1].endMs;
+    if (gap > 0) harnessInterCallMs += gap;
+  }
+  const firstMcpMs = callWindows[0]?.startMs ?? null;
+  const lastMcpEndMs = callWindows.at(-1)?.endMs ?? null;
+
+  return {
+    startup: {
+      versionCheckMs: marks.versionCheckMs ?? null,
+      mcpSetupMs: marks.mcpSetupMs ?? null,
+      harnessSpawnToFirstMcpMs: marks.childSpawnMs != null && firstMcpMs != null ? Math.max(0, firstMcpMs - marks.childSpawnMs) : null,
+    },
+    phases: {
+      openMs: openRec?.durationMs ?? null,
+      restoredWithoutPrompt: openRec?.result?.restoredWithoutPrompt ?? null,
+      mcpActionsDurationMs: nonStop.reduce((a, r) => a + (Number.isFinite(r.durationMs) ? r.durationMs : 0), 0),
+      harnessInterCallMs,
+      postLastMcpToExitMs: marks.childExitMs != null && lastMcpEndMs != null ? Math.max(0, marks.childExitMs - lastMcpEndMs) : null,
+      wallClockMs: marks.runEndMs != null && marks.runStartMs != null ? Math.max(0, marks.runEndMs - marks.runStartMs) : null,
+    },
+    counts: {
+      mcpCalls,
+      subSteps: records.length,
+      capturedFrames: records.filter(r => r.captured !== false && Boolean(r.after)).length,
+      agyMediaReads,
+    },
+    payload: {
+      captures: imageSizes.length,
+      totalImageBytes,
+      avgImageBytes: imageSizes.length ? Math.round(totalImageBytes / imageSizes.length) : 0,
+    },
+    usage,
+  };
+}
+
 export async function runHarnessGoal(options) {
+  const runStartMs = Date.now();
   const harness = options.harness;
   const mode = options.mode ?? 'desktop';
   const goal = String(options.goal ?? '').trim();
   const criterion = String(options.criterion ?? '').trim();
   const monitor = Number.isInteger(options.monitor) && options.monitor >= 0 ? options.monitor : undefined;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const allowSteps = Boolean(options.allowSteps ?? (process.env.ECHOFLOW_ALLOW_STEPS === '1'));
+  const captureFormat = options.captureFormat ?? process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png';
+  const captureQuality = String(options.captureQuality ?? process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75');
   const effort = options.effort !== undefined ? String(options.effort ?? '').trim() : (process.env.ECHOFLOW_AGY_EFFORT ?? 'low').trim();
 
   if (!['claude', 'agy'].includes(harness)) {
@@ -174,6 +257,8 @@ export async function runHarnessGoal(options) {
         ECHOFLOW_DESKTOP: '1',
         ECHOFLOW_AUDIT_DIR: auditDir,
         ECHOFLOW_HARNESS: `${harness}-desktop-app`,
+        ECHOFLOW_CAPTURE_FORMAT: captureFormat,
+        ECHOFLOW_CAPTURE_QUALITY: captureQuality,
       };
 
   if (mode === 'desktop') {
@@ -183,11 +268,12 @@ export async function runHarnessGoal(options) {
   }
 
   const server = { command: process.execPath, args: [resolve(ROOT, 'dist/index.js')] };
-  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor });
+  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
   const { command: bin } = resolveHarnessBinary(harness);
   let harnessVersion = null;
+  const vStart = Date.now();
   try {
     const vInv = resolveBinInvocation(bin, ['--version']);
     harnessVersion = execFileSync(vInv.command, vInv.args, {
@@ -200,6 +286,7 @@ export async function runHarnessGoal(options) {
   } catch {
     harnessVersion = null;
   }
+  const versionCheckMs = Date.now() - vStart;
 
   const report = {
     timestamp: new Date().toISOString(),
@@ -223,6 +310,7 @@ export async function runHarnessGoal(options) {
   let timer = null;
   let output = '';
   let errors = '';
+  const marks = { runStartMs, versionCheckMs, mcpSetupMs: 0, childSpawnMs: null, childExitMs: null, runEndMs: null };
 
   const onSignal = sig => {
     report.stoppedBySignal = sig;
@@ -234,6 +322,7 @@ export async function runHarnessGoal(options) {
   const runChild = async cmdArgs => {
     const inv = resolveBinInvocation(bin, cmdArgs);
     const childEnv = { ...process.env, ...env };
+    marks.childSpawnMs = Date.now();
     child = spawn(inv.command, inv.args, {
       cwd: workDir,
       env: childEnv,
@@ -256,6 +345,7 @@ export async function runHarnessGoal(options) {
       output += line + '\n';
     });
     const [code] = await once(child, 'close');
+    marks.childExitMs = Date.now();
     return code;
   };
 
@@ -283,7 +373,11 @@ export async function runHarnessGoal(options) {
       const addInv = resolveBinInvocation(bin, ['mcp', 'add', ...envFlags, NAME, '--', server.command, ...server.args]);
       report.exitCode = await withAgyEntry(
         agyConfigPath(),
-        () => execFileSync(addInv.command, addInv.args, { stdio: 'ignore', shell: addInv.shell, windowsHide: true }),
+        () => {
+          const setupStart = Date.now();
+          execFileSync(addInv.command, addInv.args, { stdio: 'ignore', shell: addInv.shell, windowsHide: true });
+          marks.mcpSetupMs = Date.now() - setupStart;
+        },
         () => runChild([
           '-p', prompt,
           '--output-format', 'stream-json',
@@ -303,6 +397,11 @@ export async function runHarnessGoal(options) {
     if (fixture) await new Promise(r => fixture.close(r));
     await writeFile(resolve(outDir, 'events.jsonl'), output, 'utf8').catch(() => {});
     await writeFile(resolve(outDir, 'stderr.txt'), errors, 'utf8').catch(() => {});
+    marks.runEndMs = Date.now();
+    if (mode === 'desktop') {
+      const auditText = await readFile(resolve(auditDir, 'desktop.jsonl'), 'utf8').catch(() => '');
+      report.timing = summarizeHarnessTiming({ records: parseJsonlSafe(auditText), eventsOutput: output, marks });
+    }
     await writeFile(resolve(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8').catch(() => {});
   }
 

@@ -68,15 +68,16 @@ export function gradeHarnessDesktop({ records = [], observations = [], bytes = n
       return Number.isFinite(obsMs) && obsMs >= openMs && obsMs <= stopMs + POST_STOP_OBSERVATION_GRACE_MS;
     });
 
-  const frameNames = input.map(r => r.after);
+  const capturedFrames = input.filter(r => r.captured !== false);
+  const frameNames = capturedFrames.map(r => r.after);
   const criteria = {
     harnessMatched: !harness || (successfulAudit.length > 0 && successfulAudit.every(r => typeof r.harness === 'string' && r.harness.includes(harness))),
     desktopMcpCalls: input.length > 0 && ['open', 'click', 'type'].every(a => input.some(r => r.action === a)),
     inputGranted: Boolean(openRec),
-    freshScreenshots: input.length > 0
+    freshScreenshots: capturedFrames.length > 0
       && new Set(frameNames).size === frameNames.length
-      && input.every(r => typeof r.after === 'string' && r.after.length > 0
-        && screenshots?.some(s => s.file === r.after && s.validPng === true
+      && capturedFrames.every(r => typeof r.after === 'string' && r.after.length > 0
+        && screenshots?.some(s => s.file === r.after && (s.validImage ?? s.validPng) === true
           && s.width === r.result?.width && s.height === r.result?.height)),
     formConfirmed: confirmed >= 0,
     exactDownload: confirmed >= 0 && downloaded > confirmed && Boolean(bytes?.equals(EXPECTED_CSV)),

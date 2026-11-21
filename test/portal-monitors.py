@@ -181,4 +181,35 @@ class MonitorsTest(unittest.TestCase):
             self.assertEqual(len(notify_calls), 1)
             self.assertEqual(notify_calls[0].args[4][3], 'EchoFlow concluído')
 
+    def test_capture_false_and_expect_domain_failure_preserve_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token_file = os.path.join(tmp, 'restore-token')
+            with open(token_file, 'w', encoding='utf-8') as f:
+                f.write('saved-tok')
+            with patch.dict(os.environ, {'ECHOFLOW_PORTAL_TOKEN_FILE': token_file, 'ECHOFLOW_OVERLAY': '0', 'ECHOFLOW_NOTIFY': '0'}):
+                d = portal.Desktop()
+                # User cancel (response 1) must not clear saved restore token.
+                d.request = Mock(side_effect=[{'session_handle': '/s-cancel'}, {}, {}, RuntimeError('Portal permission cancelled or denied (response 1)')])
+                with self.assertRaises(RuntimeError):
+                    d.open()
+                self.assertTrue(os.path.exists(token_file))
+
+                d.request = Mock(side_effect=[
+                    {'session_handle': '/s-batch'}, {}, {},
+                    {'devices': 3, 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+                ])
+                d.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 58))
+                d.call = Mock(return_value=())
+                with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                    d.open()
+                r1 = d.action({'action': 'click', 'x': 10, 'y': 20, 'capture': False, 'settleMs': 0})
+                self.assertEqual(r1['captured'], False)
+                self.assertIn('workerTiming', r1)
+                r2 = d.action({'action': 'click', 'x': 10, 'y': 20, 'expect': {'kind': 'window_title_contains', 'text': 'Chrome'}})
+                self.assertEqual(r2['status'], 'expectation_failed')
+                self.assertIsNotNone(d.session)
+                r3 = d.action({'action': 'screenshot'})
+                self.assertEqual(r3['width'], 1440)
+                d.close()
+
 if __name__=='__main__':unittest.main()

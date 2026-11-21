@@ -177,7 +177,7 @@ class Desktop:
         except Exception:
             pass
 
-    def _open_once(self, monitor_index=0, restore_token=None):
+    def _open_once(self, monitor_index=0, restore_token=None, fmt='png', quality=75):
         self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
             'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
         select_opts = {'types': GLib.Variant('u', 3)}
@@ -218,22 +218,28 @@ class Desktop:
             monitor['sink'] = pipeline.get_by_name('frame')
             pipeline.set_state(Gst.State.PLAYING)
         self.select(monitor_index)
-        first = self.capture()
+        first = self.capture(fmt=fmt, quality=quality)
         self._notify_on_close = True
         self._start_overlay()
         return {**first, 'permissionPersisted': self.permission_persisted, 'restoredWithoutPrompt': self.restored_without_prompt}
 
-    def open(self, monitor_index=0):
+    def open(self, monitor_index=0, fmt='png', quality=75):
         self.close()
+        t_start = time.perf_counter()
         saved_token = self._load_restore_token()
         try:
-            return self._open_once(monitor_index, restore_token=saved_token)
-        except Exception:
+            res = self._open_once(monitor_index, restore_token=saved_token, fmt=fmt, quality=quality)
+            if isinstance(res.get('workerTiming'), dict):
+                res['workerTiming']['openTotalMs'] = round((time.perf_counter() - t_start) * 1000, 1)
+            return res
+        except Exception as exc:
             self.close()
-            if saved_token:
+            msg = str(exc)
+            user_cancelled = 'response 1' in msg or 'cancelled or denied' in msg.lower()
+            if saved_token and not user_cancelled and self.session is None:
                 self._clear_restore_token()
                 try:
-                    return self._open_once(monitor_index, restore_token=None)
+                    return self._open_once(monitor_index, restore_token=None, fmt=fmt, quality=quality)
                 except Exception:
                     self.close()
                     raise
@@ -252,7 +258,7 @@ class Desktop:
                  'height': m['pixels'][1] if m['pixels'] else None}
                 for m in self.monitors]
 
-    def capture(self):
+    def capture(self, fmt='png', quality=75):
         if not self.monitors:
             raise RuntimeError('Call open first')
         monitor = self.monitors[self.selected]
@@ -271,8 +277,20 @@ class Desktop:
         if monitor['pixels'] is not None and pixels != monitor['pixels']:
             raise RuntimeError('Monitor resolution changed; reopen the portal session')
         monitor['pixels'] = pixels
+        mime_type = 'image/png'
+        out_fmt = 'png'
+        if fmt == 'jpeg':
+            from io import BytesIO
+            from PIL import Image
+            with Image.open(BytesIO(data)) as img:
+                out = BytesIO()
+                img.convert('RGB').save(out, format='JPEG', quality=int(quality), optimize=True)
+                data = out.getvalue()
+            mime_type = 'image/jpeg'
+            out_fmt = 'jpeg'
         return {'image': base64.b64encode(data).decode(), 'width': pixels[0], 'height': pixels[1],
                 'logicalWidth': monitor['size'][0], 'logicalHeight': monitor['size'][1],
+                'format': out_fmt, 'mimeType': mime_type,
                 'monitor': self.selected, 'monitors': self.metadata(),
                 'coordinateSpace': 'screenshot-pixels', 'backend': 'xdg-desktop-portal',
                 'grantedDevices': self.devices, 'inputGranted': self.devices & 3 == 3}
@@ -304,9 +322,12 @@ class Desktop:
         self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
 
     def action(self, a):
+        t_action0 = time.perf_counter()
         action = a['action']
+        fmt = a.get('format', 'png')
+        quality = a.get('quality', 75)
         if action == 'open':
-            return self.open(a.get('monitor', 0))
+            return self.open(a.get('monitor', 0), fmt=fmt, quality=quality)
         if action == 'close':
             self.close()
             return {'closed': True}
@@ -370,8 +391,53 @@ class Desktop:
                 self.notify('NotifyPointerAxisDiscrete', 'ui', [1, 1 if dx > 0 else -1])
         elif action == 'wait':
             time.sleep(a.get('ms', 250)/1000)
-        time.sleep(.15)
-        return self.capture()
+
+        t_after_action = time.perf_counter()
+        do_capture = a.get('capture', True)
+        settle_ms = a.get('settleMs')
+        if settle_ms is None:
+            settle_ms = 150 if do_capture else 0
+        if settle_ms > 0:
+            time.sleep(settle_ms / 1000.0)
+        t_after_settle = time.perf_counter()
+
+        expect = a.get('expect')
+        if isinstance(expect, dict) and expect.get('kind') == 'window_title_contains':
+            frame = self.capture(fmt=fmt, quality=quality)
+            return {
+                **frame,
+                'status': 'expectation_failed',
+                'error': 'window_title_contains is not supported on Ubuntu Wayland',
+                'workerTiming': {
+                    'actionMs': round((t_after_action - t_action0) * 1000, 1),
+                    'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+                    'captureMs': round((time.perf_counter() - t_after_settle) * 1000, 1),
+                    'imageBytes': int(len(frame['image']) * 3 / 4),
+                    'base64Bytes': len(frame['image']),
+                },
+            }
+
+        if not do_capture:
+            return {
+                'captured': False,
+                'monitor': self.selected,
+                'workerTiming': {
+                    'actionMs': round((t_after_action - t_action0) * 1000, 1),
+                    'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+                    'captureMs': 0.0,
+                },
+            }
+
+        frame = self.capture(fmt=fmt, quality=quality)
+        t_after_capture = time.perf_counter()
+        frame['workerTiming'] = {
+            'actionMs': round((t_after_action - t_action0) * 1000, 1),
+            'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+            'captureMs': round((t_after_capture - t_after_settle) * 1000, 1),
+            'imageBytes': int(len(frame['image']) * 3 / 4),
+            'base64Bytes': len(frame['image']),
+        }
+        return frame
 
     def close(self):
         should_notify = self._notify_on_close
