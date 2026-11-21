@@ -7,7 +7,7 @@ Guia consolidado (`MVP-16`) para instalar, validar e executar o servidor MCP **E
 ## 1. Pré-requisitos por sistema
 
 ### Comuns (Ubuntu e Windows)
-- **Git** e **Node.js 20+** (testado em Node `v20.18.0` e CI Node `22`).
+- **Git** e **Node.js 20+** (testado em Node `v20.18.0`, CI Node `22` e Windows local Node `v24.18.0`).
 - Navegador **Chromium** do Playwright (instalado pelo comando `npx playwright install chromium` para rodar as fixtures e testes E2E).
 
 ### Ubuntu (Wayland / GNOME)
@@ -15,8 +15,9 @@ Guia consolidado (`MVP-16`) para instalar, validar e executar o servidor MCP **E
 - Caso o Python do sistema esteja em outro caminho, defina `ECHOFLOW_PYTHON`.
 
 ### Windows 10/11
-- **PowerShell** (`powershell.exe`, padrão do Windows) com `System.Windows.Forms` e `System.Drawing` para o worker Win32 (`scripts/desktop/windows.ps1`).
+- **PowerShell** (`powershell.exe`, padrão do Windows) com `System.Windows.Forms` e `System.Drawing` para o worker Win32 (`scripts/desktop/windows.ps1`), incluindo DPI `per-monitor-v2`, injeção via `SendInput` e UI Automation (`elements`, `marks`, `click_mark`; detalhes em [windows-desktop.md](windows-desktop.md) e [windows-uia.md](windows-uia.md)).
 - Sessão de desktop **desbloqueada e interativa** (o Win32 não injeta cliques em tela bloqueada ou UAC elevado, salvo processo elevado).
+- Caso a `ExecutionPolicy` do PowerShell bloqueie `npm.ps1` ou `npx.ps1`, execute explicitamente `npm.cmd` e `npx.cmd`.
 
 ---
 
@@ -39,6 +40,12 @@ Para inventariar o ambiente, validar o protocolo MCP via `stdio` e gerar o bloco
 npm run environment
 npm run diagnose
 npm run harness:config
+```
+
+Opcionalmente, no Windows 10/11 (após `npx playwright install chromium` e `npm run build`), você pode validar captura física multi-monitor e UI Automation (`elements`, `marks`, `click_mark`) ao vivo em um PowerShell **interativo** (não mexa no mouse nem no teclado durante o teste; não funciona dentro de sandboxes/sessões isoladas não interativas):
+
+```powershell
+$env:ECHOFLOW_WINDOWS_CAPTURE_TEST='1'; node --test test/windows-worker.test.mjs
 ```
 
 > **Importante:** Nunca copie caminhos de máquina de outro integrante. Execute `npm run harness:config` localmente e recompile (`npm run build`) sempre que atualizar o código.
@@ -72,6 +79,7 @@ Por segurança, o servidor MCP expõe apenas a ferramenta de leitura `diagnostic
   npm run build
   npm run acceptance:desktop:harness
   ```
+- Pelo runner CLI autônomo (detalhes em [harness-autonomous.md](harness-autonomous.md)): `npm run acceptance:agy` (navegador), `npm run acceptance:agy:repeat`, `npm run acceptance:agy:desktop` e `npm run acceptance:agy:desktop:repeat`.
 - Consulte o passo a passo completo em [aceitação no Antigravity](antigravity-desktop.md). Ao terminar os testes, remova `ECHOFLOW_DESKTOP` (ou volte para `"0"`).
 
 ### Claude Code
@@ -80,7 +88,7 @@ Por segurança, o servidor MCP expõe apenas a ferramenta de leitura `diagnostic
   claude mcp add --scope local --transport stdio echoflow -- <caminho-node> <caminho-repo>/dist/index.js
   claude mcp list
   ```
-- **Aceitação desktop (`MVP-13`):** utilize o observador compartilhado com `ECHOFLOW_HARNESS_NAME=claude-code` (`npm run acceptance:desktop:harness`) ou o runner dedicado com `--output-format stream-json --strict-mcp-config --tools "" --allowedTools mcp__echoflow__desktop` (implementado no PR #29, branch `feat/claude-code-runner-and-codex-win32`).
+- **Aceitação desktop (`MVP-13`):** utilize o observador compartilhado com `ECHOFLOW_HARNESS_NAME=claude-code` (`npm run acceptance:desktop:harness`) ou os runners CLI dedicados integrados na `main` com `--output-format stream-json --strict-mcp-config --tools "" --allowedTools mcp__echoflow__desktop`: `npm run acceptance:claude:desktop`, `npm run acceptance:claude:desktop:repeat` e `npm run acceptance:claude:repeat` (veja [harness-autonomous.md](harness-autonomous.md)).
 
 ---
 
@@ -118,6 +126,8 @@ Por segurança, o servidor MCP expõe apenas a ferramenta de leitura `diagnostic
 | Digitação foi para a janela errada após `select_monitor` | Selecionar/capturar um monitor não muda o foco de teclado no compositor | Clicar explicitamente dentro do campo `#message` da janela desejada antes de `type` ou `key`. |
 | Janela encoberta em 2 telas (`HDMI-1` / `DP-1`) | Outra janela ficou em primeiro plano sobre a fixture | Não sobrepor outras janelas às fixtures durante o ensaio; o agente deve parar e relatar honestamente se a fixture não estiver visível. |
 | Falha no Windows com UAC ou tela bloqueada | Sessão sem desktop ativo ou janela de privilégio elevado | Manter a sessão Windows desbloqueada e testar com a janela da fixture em foco normal de usuário. |
+| `npm.ps1` / `npx.ps1` bloqueado por `ExecutionPolicy` no PowerShell | Política de scripts do PowerShell restringe wrappers `.ps1` | Executar `npm.cmd` e `npx.cmd` explicitamente (ou ajustar `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`). |
+| `CopyFromScreen` retorna `"Identificador inválido"` no Windows | Processo rodou em sessão/sandbox isolado não interativo ou tela bloqueada | Executar o comando em um PowerShell interativo na sessão de desktop desbloqueada do usuário. |
 
 ---
 

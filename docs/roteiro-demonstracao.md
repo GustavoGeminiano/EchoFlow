@@ -6,7 +6,8 @@ Documento de referência (`MVP-17`) para a apresentação técnica do **EchoFlow
 
 ## 1. Escolha de cenário e ambiente principal para demonstração
 
-- **Ambiente principal (validado fim-a-fim):** **Ubuntu 26.04 LTS (GNOME 50.1 / Wayland)** com `xdg-desktop-portal` + PipeWire, Node.js `v20.18.0`, usando **Codex CLI (`codex exec`)** e a fixture local `EchoFlow` (`http://127.0.0.1:<porta>/desktop`).
+- **Ambiente principal (Ubuntu Wayland):** **Ubuntu 26.04 LTS (GNOME 50.1 / Wayland)** com `xdg-desktop-portal` + PipeWire, Node.js `v20.18.0`, usando **Codex CLI (`codex exec`)** e a fixture local `EchoFlow` (`http://127.0.0.1:<porta>/desktop`).
+- **Ambiente alternativo validado (Windows 11):** **Windows 11 (`win32-user32` + UI Automation `elements`/`marks`/`click_mark`)** com **Claude Code** (10/10 desktop e benchmark 20/20) ou **Antigravity CLI** (9/10 navegador; desktop real pendente). Veja [windows-desktop.md](windows-desktop.md) e [windows-uia.md](windows-uia.md).
 - **Cenário ao vivo:** Execução autônoma em **2 monitores físicos** (`HDMI-1` `1440×900` e `DP-1` `1360×768`) ou **1 monitor** (alternativa rápida caso o tempo de apresentação seja curto), na qual o modelo controla o desktop real exclusivamente via ferramenta MCP `desktop` (sem acesso a shell, arquivos ou DOM):
   1. Solicita consentimento explícito ao usuário (`action="open"`) — demonstrando **segurança e controle humano**.
   2. Em cada tela separadamente: foca o campo, digita `EchoFlow OK`, confirma, baixa `echoflow-sample.csv` (ou `sample-0.csv` / `sample-1.csv`) e reseta o formulário.
@@ -28,7 +29,7 @@ Documento de referência (`MVP-17`) para a apresentação técnica do **EchoFlow
   npm test
   npm run metrics
   ```
-- Mostrar rapidamente [docs/metricas.md](metricas.md): **27 execuções versionadas** em `docs/evidence/`, incluindo **10/10** em monitor único e **9/10** em duas telas no Ubuntu com Codex.
+- Mostrar rapidamente [docs/metricas.md](metricas.md): **59 execuções versionadas** (**56 sucessos** e **3 falhas preservadas**) em `docs/evidence/`, incluindo **10/10** (1 tela) e **9/10** (2 telas) no Ubuntu com Codex, e no Windows 11 **10/10** (desktop) e **10/10** (navegador) com Claude Code além de **9/10** (navegador) com Antigravity CLI.
 
 ### Minuto 2:00 – 5:00 | Execução autônoma ao vivo no desktop
 - Disparar o runner autônomo (escolher **1 tela** se precisar concluir em <90 s, ou **2 telas** se houver folga de tempo):
@@ -78,15 +79,19 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 | Repetibilidade autônoma — 1 tela | Ubuntu Wayland + Codex CLI | **10/10 sucessos** | `234–266 ms` | Meta ≥ 9/10 atingida ([detalhes](evidence/codex-desktop-repeatability-ubuntu/README.md)) |
 | Repetibilidade autônoma — 2 telas | Ubuntu Wayland + Codex CLI | **9/10 sucessos** | `207–352 ms` | Tentativa 10 falhou por `HDMI-1` encoberta (preservada); 158 MCP OK / 11 erros ([detalhes](evidence/codex-dual-monitor-repeatability-ubuntu/README.md)) |
 | Fluxo navegador (`playwright-browser`) | Ubuntu + Codex (`app-server` e `exec`) | Aprovado | `137–253 ms` | Bloqueio pré-`auth` preservado separado ([evidência](codex-autonomous.md)) |
+| Suíte guiada Windows 11 (`100%` e `150%`, 2 telas) | Windows 11 (`win32-user32`) | **20/20 alvos por tela** | `299–300 ms` | Captura física `per-monitor-v2` em monitor 0 (1x) e monitor 1 (1,5x) |
+| Repetibilidade autônoma desktop Windows 11 | Windows 11 + Claude Code (`claude-sonnet-5-5`) | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 (10 rodadas independentes via `win32-user32`) |
+| Repetibilidade navegador isolado Windows 11 | Windows 11 + Claude Code (`claude-sonnet-5-5`) | **10/10 sucessos** | `107–123 ms` | Custo total US$ 0,66 (`playwright-browser`) |
+| Repetibilidade navegador isolado Windows 11 | Windows 11 + Antigravity CLI (`gemini-3.8-flash-low`) | **9/10 sucessos** | `90–112 ms` | Tentativa 8 falha preservada; meta ≥ 9/10 atingida |
+
+Provas complementares integradas no Windows 11 (PR #31/#32): benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc com 48 ações e 5 totais conferidos ([multiapp.md](multiapp.md)), Power BI L1–L3 com verificador PBIR ([powerbi-benchmark.md](powerbi-benchmark.md)) e grounding local via Ollama `LFM3-VL-2B` **50/50** em `0,73 s/item` ([grounding.md](grounding.md)).
 
 ---
 
 ## 5. Limitações conhecidas e transparência técnica
 
-1. **Matriz de aceitação ainda em andamento (`MVP-15`):** das 6 combinações (`3 harnesses × 2 SOs`), apenas **Codex no Ubuntu** possui baterias de repetibilidade física concluídas (`10/10` em 1 tela; `9/10` em 2 telas).
-2. **Validação física no Windows pendente:** o backend Win32 (`scripts/desktop/windows.ps1`) passa nos checks de CI (`windows-latest`), mas a execução física com usuário/modelo real em máquina Windows ainda depende de teste pela equipe.
-3. **Antigravity e Claude Code físicos pendentes:**
-   - Tentativas físicas em 2 telas no Antigravity Ubuntu expiraram em 240 s e 300 s por cadência de ~19–21 s/turno no harness interativo + bolha de download do Chromium sobre `Reiniciar` (mitigado com `ECHOFLOW_TIMEOUT_MS=420000` e aviso no prompt; aguardando novo ensaio físico).
-   - Runner do Claude Code e adaptação Windows do Codex preparados em código/testes de contrato (PR #29), aguardando validação física com sessão autenticada.
-4. **Escopo controlado pela fixture:** os testes físicos validam janelas visíveis da fixture EchoFlow; janelas minimizadas ou encobertas por outros aplicativos não são trazidas à frente automaticamente.
-5. **Revisão independente:** entregas aguardam revisão por outro integrante do grupo antes da marcação de `Pronto` no GitHub Project.
+1. **Matriz de aceitação em andamento (`MVP-15`):** duas combinações desktop atingiram ≥ 9/10 (**Codex + Ubuntu** 10/10 em 1 tela e 9/10 em 2 telas; **Claude Code + Windows 11** 10/10) e **Antigravity + Windows** atingiu 9/10 no navegador; seguem pendentes Antigravity desktop (Windows e Ubuntu), Claude Code desktop (Ubuntu) e alinhamento da equipe sobre Codex no Windows (legado vs obrigatório).
+2. **Validação física no Windows em duas máquinas:** além das baterias no Windows 11 (Arthur Galvão), a máquina Windows de Giulia Granado (`win32 x64`, Node `v24.18.0`) validou `npm test` (`86/86`), `npm run test:browser` (`9/9`) e captura/UIA ao vivo (`test/windows-worker.test.mjs`, `2/2` em PowerShell interativo); GDI `CopyFromScreen` exige sessão de usuário interativa (falha em sandboxes isolados) e UAC elevado segue fora de escopo.
+3. **Pendências técnicas preservadas:** escala mista física em 2 telas no Ubuntu, AT-SPI no Ubuntu (UIA `elements`/`marks`/`click_mark` é exclusivo do Windows) e Power BI L4–L6 (bloqueados por limite de cota de API no ensaio original).
+4. **Escopo controlado pela fixture:** janelas encobertas no Ubuntu não são trazidas à frente automaticamente; no Windows há suporte auxiliar via `scripts/desktop/win-raise.ps1 -Once`.
+5. **Governança e revisão:** revisão independente do PR #31/#32 registrada por Giulia Granado (Issues `#10`, `#11`, `#14`, `#15`, `#17`–`#20` em `status:revisao`); faltam aprovação formal da equipe em [decisoes.md](decisoes.md) (`MVP-04`/`MVP-05`), gravação do vídeo de reserva e fechamento formal das sprints.

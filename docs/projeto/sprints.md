@@ -624,3 +624,14 @@ A preencher ao concluir: branch, commits/PR, resumo, autores/contribuições, re
 ### Histórico — integração #6 → #7 → #8 na main
 
 2026-11-20, Gustavo Nascimento Geminiano com Antigravity (continuidade de Gustavo com Codex): integrados na `main` na ordem #6 (`f435d95`) → #7 (`7bcbf8c`) → #8 (`af67a6c`), com CI na `main` aprovada Ubuntu/Windows (run [44809344677](https://github.com/giuliagranado/EchoFlow/actions/runs/44809344677)). Bateria dupla 9/10 (158 MCP OK / 11 erros, tentativa 10 falha por `HDMI-1` encoberta) preservada sem repetição; matriz segue com outras 5 combinações, Windows físico, melhoria `open` antes de descoberta em nova amostra e revisão independente pendentes.
+
+### Histórico — integração PRs #28–#32 e validação Windows (Giulia Granado)
+
+2026-11-20, **Giulia Granado com Antigravity**: após os merges dos PRs [#28](https://github.com/giuliagranado/EchoFlow/pull/28), [#29](https://github.com/giuliagranado/EchoFlow/pull/29) e [#30](https://github.com/giuliagranado/EchoFlow/pull/30), foi feita a revisão independente e integração do [PR #31](https://github.com/giuliagranado/EchoFlow/pull/31) (Arthur Galvão) na `main` via [PR #32](https://github.com/giuliagranado/EchoFlow/pull/32) (merge commit `6043e8f`), resolvendo 11 conflitos e preservando `AGENTS.md`, `CLAUDE.md` e `docs/projeto/` como fluxo oficial. Todos os 4 jobs de CI no PR #32 passaram (`ubuntu-latest` 2x e `windows-latest` 2x).
+
+Validação independente executada na máquina Windows de Giulia Granado (`win32 x64`, Node `v24.18.0`, Chromium v1255):
+- `npm.cmd test`: **86 pass, 0 fail, 2 skipped** (`test/windows-worker.test.mjs`).
+- `npm.cmd run test:browser`: **9 pass, 0 fail** (E2E Chromium headless).
+- PowerShell interativo (`ECHOFLOW_WINDOWS_CAPTURE_TEST=1`, `node --test test/windows-worker.test.mjs`): **2 pass, 0 fail** (`5,75 s` captura física multi-monitor/pós-`stop` e `19,46 s` UIA `elements`/`marks`/`click_mark`), confirmando que GDI `CopyFromScreen` exige sessão de usuário interativa (falha com `"Identificador inválido"` em sandboxes isolados).
+
+Issues atualizadas no GitHub com evidências e revisão independente: `#10`, `#11`, `#14`, `#15`, `#17`, `#18`, `#19` e `#20` movidas para `status:revisao` (sem fechar); `#12`, `#13`, `#23` e `#25` atualizadas preservando pendências (`MVP-04`/`MVP-05` pendentes de aprovação formal da equipe em [decisoes.md](../decisoes.md), alinhamento sobre Codex no Windows vs legado e combinações restantes da matriz `MVP-15`). Métricas consolidadas em [metricas.md](../metricas.md) somam **59 execuções versionadas** (**56 sucessos**, **3 falhas preservadas**).
