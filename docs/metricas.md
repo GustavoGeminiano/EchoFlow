@@ -49,6 +49,16 @@ npm run metrics
 | claude-desktop-win-08 | 2026-11-20 22:37:45 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 299 | 205824 / 1535 | 0.1324 |
 | claude-desktop-win-09 | 2026-11-20 22:38:06 | claude | win32-user32 (autônomo) | win32 | Sim | 7 | 1.51 | 300 | 167178 / 1239 | 0.1131 |
 | claude-desktop-win-10 | 2026-11-20 22:38:24 | claude | win32-user32 (autônomo) | win32 | Sim | 8 | 1.81 | 300 | 179767 / 1343 | 0.1275 |
+| agy-desktop-ubuntu-01 | 2026-11-21 17:33:35 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.35 | 269 | 498552 / 10418 | n/a |
+| agy-desktop-ubuntu-02 | 2026-11-21 17:36:51 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.29 | 257 | 492382 / 9820 | n/a |
+| agy-desktop-ubuntu-03 | 2026-11-21 17:40:21 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.30 | 259 | 494247 / 10617 | n/a |
+| agy-desktop-ubuntu-04 | 2026-11-21 17:43:39 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.32 | 264 | 497979 / 10136 | n/a |
+| agy-desktop-ubuntu-05 | 2026-11-21 17:47:16 | agy | xdg-desktop-portal (autônomo) | linux | Não | 0 | - | - | 0 / 0 | n/a |
+| agy-desktop-ubuntu-06 | 2026-11-21 17:47:21 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.30 | 260 | 507714 / 11341 | n/a |
+| agy-desktop-ubuntu-07 | 2026-11-21 17:51:03 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.33 | 266 | 530071 / 13302 | n/a |
+| agy-desktop-ubuntu-08 | 2026-11-21 17:54:59 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.29 | 258 | 471019 / 7896 | n/a |
+| agy-desktop-ubuntu-09 | 2026-11-21 17:58:02 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.28 | 255 | 493681 / 10026 | n/a |
+| agy-desktop-ubuntu-10 | 2026-11-21 18:01:08 | agy | xdg-desktop-portal (autônomo) | linux | Sim | 7 | 1.24 | 247 | 495638 / 10501 | n/a |
 | claude-browser-win-01 | 2026-11-20 19:26:37 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.68 | 113 | 99714 / 996 | 0.0720 |
 | claude-browser-win-02 | 2026-11-20 19:26:52 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.70 | 116 | 107966 / 983 | 0.0647 |
 | claude-browser-win-03 | 2026-11-20 19:27:07 | claude | playwright-browser (autônomo) | win32 | Sim | 6 | 0.64 | 107 | 99802 / 983 | 0.0719 |

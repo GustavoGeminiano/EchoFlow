@@ -110,7 +110,7 @@ test('gradeDesktopAcceptance requires permission, all actions, 20 targets, downl
 });
 test('collectEvidenceMetrics summarizes all versioned reports and builds markdown table', async () => {
  const { rows, markdown } = await collectEvidenceMetrics();
- const legacy = rows.filter(r => !/-(browser|desktop)-win|desktop-windows-/.test(r.id));
+ const legacy = rows.filter(r => !/-(browser|desktop)-(win|ubuntu)|desktop-windows-/.test(r.id));
  assert.equal(legacy.length, 27);
  assert.equal(legacy.filter(r => r.success).length, 25);
  // Published Claude Code / Antigravity batteries are complete 10-attempt samples.
@@ -118,6 +118,10 @@ test('collectEvidenceMetrics summarizes all versioned reports and builds markdow
   const battery = rows.filter(r => r.id.startsWith(prefix));
   if (battery.length) { assert.equal(battery.length, 10); assert.ok(battery.every(r => r.platform === 'win32' && r.inputTokens > 0)); }
  }
+ const agyUbuntu = rows.filter(r => r.id.startsWith('agy-desktop-ubuntu-'));
+ assert.equal(agyUbuntu.length, 10);
+ assert.equal(agyUbuntu.filter(r => r.success).length, 9);
+ assert.ok(agyUbuntu.every(r => r.platform === 'linux' && r.mode === 'xdg-desktop-portal (autônomo)'));
  const scale125 = rows.find(r => r.id === 'desktop-ubuntu-125');
  assert.equal(rows.find(r=>r.id==='codex-desktop-autonomous-ubuntu').mode, 'xdg-desktop-portal (autônomo)');
  assert.equal(rows.filter(r=>r.id.startsWith('desktop-repeat-')).length, 10);
