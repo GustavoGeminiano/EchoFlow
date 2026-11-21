@@ -9,6 +9,7 @@ import { inflateSync } from 'node:zlib';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
 
 export const TASK_VERSION = '1.0';
@@ -592,7 +593,7 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
         ),
       };
 
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
+  const { command: bin } = resolveHarnessBinary(harness);
   const prompt = buildFallbackPrompt(task, harness, deviation);
   const events = [];
   let output = '';

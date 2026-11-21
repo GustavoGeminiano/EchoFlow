@@ -10,7 +10,7 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeDesktopAutonomous } from './grade-desktop-autonomous.mjs';
 import { normalizeEvents } from './grade-autonomous.mjs';
 import { withAgyEntry, agyConfigPath } from './harness-autonomous.mjs';
-import { resolveClaudeBinary } from './claude-desktop-autonomous.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
 
 // Claude Code / Antigravity drive the REAL desktop through echoflow `desktop` (MVP-12/13).
@@ -79,11 +79,7 @@ try {
     : 'open requests the Ubuntu portal permission; the human may accept that system dialog, but must not perform the task.';
   const prompt = `This is a real-desktop EchoFlow acceptance run on ${os}, not a coding task. Use ONLY ${toolRef}. Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents. The visible local EchoFlow fixture is already open. Goal: fill its confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download the sample CSV using its visible link, then reset and observe the empty initial state. Finally stop the desktop session. Choose coordinates and actions from the screenshots you receive; no selectors or predetermined coordinates are supplied. ${consent} Use list_monitors and select_monitor only if the fixture is not on the selected screen. Stay within the fixture window; if it is not visible, stop and report honestly. Click the intended field before typing. Do not open other apps/sites or interact with personal desktop content. Summarize only what you observed. The outer harness independently verifies the form, download bytes and reset.`;
   await writeFile(resolve(dir, 'prompt.txt'), prompt);
-  const resolvedBin = replayTask
-    ? null
-    : harness === 'claude'
-      ? resolveClaudeBinary()
-      : { command: process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness, prefixArgs: [] };
+  const resolvedBin = replayTask ? null : resolveHarnessBinary(harness);
   const bin = resolvedBin?.command;
   const prefixArgs = resolvedBin?.prefixArgs ?? [];
   report.harnessVersion = replayTask ? 'task-replay' : execFileSync(bin, [...prefixArgs, '--version'], { encoding: 'utf8' }).trim();

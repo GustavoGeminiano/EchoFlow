@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { normalizeEvents } from '../grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from '../harness-autonomous.mjs';
 import { checkPowerBiUia, verifyPbix } from './verify.mjs';
+import { resolveHarnessBinary } from '../claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from '../jsonl.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -152,7 +153,7 @@ async function runSingleLevel(spec, opts) {
     ECHOFLOW_HARNESS: `${opts.harness}-powerbi-${spec.id.toLowerCase()}`,
   };
   const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
-  const bin = process.env[`ECHOFLOW_${opts.harness.toUpperCase()}_BIN`] ?? opts.harness;
+  const { command: bin } = resolveHarnessBinary(opts.harness);
 
   const events = [];
   let output = '';

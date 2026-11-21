@@ -11,6 +11,7 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { compare } from './benchmark-compare.mjs';
 import { normalizeEvents } from './grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -219,7 +220,7 @@ export function buildSummaryMarkdown(summary) {
 }
 
 async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeoutMs = DEFAULT_TIMEOUT_MS }) {
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
+  const { command: bin } = resolveHarnessBinary(harness);
   const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
   const toolName = mode === 'desktop' ? 'desktop' : 'browser';
   const allowedTool = `mcp__echoflow__${toolName}`;

@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAcceptanceServer } from './acceptance-server.mjs';
 import { gradeAutonomous, normalizeEvents } from './grade-autonomous.mjs';
+import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -53,7 +54,7 @@ async function main() {
   const env = { ECHOFLOW_BROWSER: '1', ECHOFLOW_FIXTURE_URL: url, ECHOFLOW_ARTIFACT_DIR: auditDir,
     ECHOFLOW_AUDIT_DIR: auditDir, ECHOFLOW_HARNESS: harness };
   const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
-  const bin = process.env[`ECHOFLOW_${harness.toUpperCase()}_BIN`] ?? harness;
+  const { command: bin } = resolveHarnessBinary(harness);
   const model = process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
   const prompt = buildPrompt(harness);
   await writeFile(resolve(dir, 'prompt.txt'), prompt);

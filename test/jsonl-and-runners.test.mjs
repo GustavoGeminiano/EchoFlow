@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseJsonlSafe } from '../scripts/jsonl.mjs';
-import { resolveClaudeBinary } from '../scripts/claude-desktop-autonomous.mjs';
+import { resolveAgyBinary, resolveClaudeBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
 
 test('parseJsonlSafe returns empty array for empty or whitespace input', () => {
   assert.deepEqual(parseJsonlSafe(''), []);
@@ -54,4 +54,65 @@ test('resolveClaudeBinary falls back to ~/.npm/_npx cache when not on PATH', asy
   } finally {
     await rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('resolveAgyBinary honors ECHOFLOW_AGY_BIN override', () => {
+  const resolved = resolveAgyBinary({
+    env: { ECHOFLOW_AGY_BIN: '/custom/bin/agy' },
+    homeDir: '/nonexistent',
+    platform: 'linux',
+  });
+  assert.deepEqual(resolved, { command: '/custom/bin/agy', prefixArgs: [] });
+});
+
+test('resolveAgyBinary falls back to ~/.gemini/bin/agy when not on PATH', async () => {
+  const fakeHome = await mkdtemp(join(tmpdir(), 'echoflow-agy-home-'));
+  try {
+    const binDir = join(fakeHome, '.gemini', 'bin');
+    await mkdir(binDir, { recursive: true });
+    const binPath = join(binDir, 'agy');
+    await writeFile(binPath, '#!/bin/sh\n');
+    const resolved = resolveAgyBinary({
+      env: { PATH: '' },
+      homeDir: fakeHome,
+      platform: 'linux',
+    });
+    assert.deepEqual(resolved, { command: binPath, prefixArgs: [] });
+  } finally {
+    await rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('resolveHarnessBinary resolves local claude/agy caches and falls back gracefully when absent', async () => {
+  const fakeHome = await mkdtemp(join(tmpdir(), 'echoflow-harness-home-'));
+  try {
+    const claudeDir = join(fakeHome, '.npm', '_npx', 'abc', 'node_modules', '.bin');
+    const agyDir = join(fakeHome, '.gemini', 'bin');
+    await mkdir(claudeDir, { recursive: true });
+    await mkdir(agyDir, { recursive: true });
+    const claudeBin = join(claudeDir, 'claude');
+    const agyBin = join(agyDir, 'agy');
+    await writeFile(claudeBin, '#!/bin/sh\n');
+    await writeFile(agyBin, '#!/bin/sh\n');
+
+    assert.deepEqual(
+      resolveHarnessBinary('claude', { env: { PATH: '' }, homeDir: fakeHome, platform: 'linux' }),
+      { command: claudeBin, prefixArgs: [] },
+    );
+    assert.deepEqual(
+      resolveHarnessBinary('agy', { env: { PATH: '' }, homeDir: fakeHome, platform: 'linux' }),
+      { command: agyBin, prefixArgs: [] },
+    );
+  } finally {
+    await rm(fakeHome, { recursive: true, force: true });
+  }
+
+  assert.deepEqual(
+    resolveHarnessBinary('claude', { env: { PATH: '' }, homeDir: '/nonexistent', platform: 'linux' }),
+    { command: 'claude', prefixArgs: [] },
+  );
+  assert.deepEqual(
+    resolveHarnessBinary('agy', { env: { PATH: '' }, homeDir: '/nonexistent', platform: 'linux' }),
+    { command: 'agy', prefixArgs: [] },
+  );
 });
