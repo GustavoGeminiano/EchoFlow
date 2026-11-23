@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DesktopSession, desktopSchema, registerDesktop } from '../dist/desktop.js';
+import { DesktopSession, desktopSchema, registerDesktop, targetActSchema } from '../dist/desktop.js';
+import { PROFILES, resolveProfile } from '../dist/profiles.js';
 import { gradeDesktopAcceptance } from '../scripts/desktop-acceptance.mjs';
 import { collectEvidenceMetrics } from '../scripts/metrics.mjs';
 const worker = `const r=require('readline').createInterface({input:process.stdin});r.on('line',l=>{const a=JSON.parse(l);if(a.action==='wait')return;if(a.action==='type')return console.log(JSON.stringify({ok:false,error:'permission revoked'}));console.log(JSON.stringify({ok:true,action:a.action}));});`;
@@ -468,4 +469,67 @@ test('wave1 payloads: includeImage:false skips capture, env maxWidth=balanced, w
     if (prev === undefined) delete process.env.ECHOFLOW_CAPTURE_MAX_WIDTH; else process.env.ECHOFLOW_CAPTURE_MAX_WIDTH = prev;
     await s.stop();
   }
+});
+
+test('profiles: resolveProfile, ECHOFLOW_PROFILE capture defaults, precedence and eco image policy', async () => {
+  assert.equal(resolveProfile(''), undefined);
+  assert.equal(resolveProfile({}), undefined);
+  assert.equal(resolveProfile('ECO').name, 'eco');
+  assert.throws(() => resolveProfile('turbo'), /Unknown profile/);
+  assert.deepEqual([PROFILES.eco.maxWidth, PROFILES.balanced.maxWidth, PROFILES.max.maxWidth], [1024, 1280, undefined]);
+  assert.deepEqual([PROFILES.eco.imageBuffer, PROFILES.balanced.imageBuffer], [{ keep: 2, compactAt: 4 }, { keep: 4, compactAt: 6 }]);
+  const keys = ['ECHOFLOW_PROFILE', 'ECHOFLOW_CAPTURE_FORMAT', 'ECHOFLOW_CAPTURE_QUALITY', 'ECHOFLOW_CAPTURE_MAX_WIDTH'];
+  const prev = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+  for (const k of keys) delete process.env[k];
+  const s = make(undefined, undefined, 'test-harness', echoWorker);
+  try {
+    const legacy = await s.execute({ action: 'open' });
+    assert.deepEqual([legacy.got.format, legacy.got.maxWidth, legacy.got.capture], [undefined, undefined, undefined], 'unset profile keeps native PNG');
+    process.env.ECHOFLOW_PROFILE = 'balanced';
+    const bal = await s.execute({ action: 'click', x: 1, y: 1 });
+    assert.deepEqual([bal.got.format, bal.got.quality, bal.got.maxWidth, bal.got.capture], ['jpeg', 75, 1280, undefined]);
+    process.env.ECHOFLOW_PROFILE = 'max';
+    const max = await s.execute({ action: 'screenshot', crop: { x: 10, y: 10, width: 64, height: 64 } });
+    assert.deepEqual([max.got.format, max.got.maxWidth, max.got.crop], ['png', undefined, { x: 10, y: 10, width: 64, height: 64 }]);
+    process.env.ECHOFLOW_PROFILE = 'eco';
+    const eco = await s.execute({ action: 'click', x: 1, y: 1 });
+    assert.deepEqual([eco.got.format, eco.got.quality, eco.got.maxWidth, eco.got.capture, eco.captured], ['jpeg', 68, 1024, false, false]);
+    const ecoShot = await s.execute({ action: 'screenshot' });
+    assert.equal(ecoShot.got.capture, undefined, 'explicit screenshot still captures in eco');
+    const ecoAsk = await s.execute({ action: 'click', x: 1, y: 1, includeImage: true, format: 'png', maxWidth: 800 });
+    assert.deepEqual([ecoAsk.got.capture, ecoAsk.got.format, ecoAsk.got.maxWidth], [undefined, 'png', 800], 'per-call options win');
+    process.env.ECHOFLOW_CAPTURE_FORMAT = 'png';
+    process.env.ECHOFLOW_CAPTURE_MAX_WIDTH = '1600';
+    const envWins = await s.execute({ action: 'screenshot' });
+    assert.deepEqual([envWins.got.format, envWins.got.maxWidth], ['png', 1600], 'explicit capture env beats profile');
+  } finally {
+    for (const k of keys) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+    await s.stop();
+  }
+});
+
+test('crop schema: screenshot-only, no marks/includeImage:false, bounded size', () => {
+  assert.equal(desktopSchema.safeParse({ action: 'screenshot', crop: { x: 0, y: 0, width: 32, height: 32 } }).success, true);
+  assert.equal(desktopSchema.safeParse({ action: 'click', x: 1, y: 1, crop: { x: 0, y: 0, width: 32, height: 32 } }).success, false);
+  assert.equal(desktopSchema.safeParse({ action: 'screenshot', marks: true, crop: { x: 0, y: 0, width: 32, height: 32 } }).success, false);
+  assert.equal(desktopSchema.safeParse({ action: 'screenshot', includeImage: false, crop: { x: 0, y: 0, width: 32, height: 32 } }).success, false);
+  assert.equal(desktopSchema.safeParse({ action: 'screenshot', crop: { x: 0, y: 0, width: 2, height: 32 } }).success, false);
+  assert.equal(desktopSchema.safeParse({ action: 'screenshot', crop: { x: 0, y: 0, width: 32, height: 32, z: 1 } }).success, false);
+});
+
+test('target_act is registered only with ECHOFLOW_EXECUTOR=1 and validates its input', () => {
+  const prev = process.env.ECHOFLOW_EXECUTOR;
+  const names = () => { const n = []; const close = registerDesktop({ registerTool: name => n.push(name) }); close(); return n; };
+  try {
+    delete process.env.ECHOFLOW_EXECUTOR;
+    assert.deepEqual(names(), ['desktop']);
+    process.env.ECHOFLOW_EXECUTOR = '1';
+    assert.deepEqual(names().sort(), ['desktop', 'target_act']);
+  } finally {
+    if (prev === undefined) delete process.env.ECHOFLOW_EXECUTOR; else process.env.ECHOFLOW_EXECUTOR = prev;
+  }
+  assert.equal(targetActSchema.safeParse({ instruction: 'clique em "OK"' }).success, true);
+  assert.equal(targetActSchema.safeParse({ instruction: 'campo "Nome"', op: 'fill' }).success, false);
+  assert.equal(targetActSchema.safeParse({ instruction: 'x', op: 'click', clearFirst: true }).success, false);
+  assert.equal(targetActSchema.safeParse({ instruction: 'x', op: 'drag' }).success, false);
 });

@@ -1,6 +1,7 @@
 """Ubuntu Wayland worker. JSON lines on stdin/stdout; no shell commands."""
 import base64
 import json
+import math
 import os
 import struct
 import subprocess
@@ -391,7 +392,40 @@ class Desktop:
             res['captured'] = False
         return res
 
+    def capture_crop(self, crop, fmt='png', quality=75):
+        """Native 1:1 region of a fresh frame; crop is in screenshot pixels of the last full capture.
+        Coordinate space and thumbs stay those of the last full capture."""
+        frame = self.grab()
+        monitor = self.monitors[self.selected]
+        coord_w = self.coord(monitor)[0]
+        s = coord_w / frame['width'] if coord_w else 1.0
+        nx, ny = int(int(crop['x']) / s), int(int(crop['y']) / s)
+        if nx >= frame['width'] or ny >= frame['height']:
+            raise ValueError('crop origin is outside the selected monitor screenshot')
+        nw = min(math.ceil(int(crop['width']) / s), frame['width'] - nx)
+        nh = min(math.ceil(int(crop['height']) / s), frame['height'] - ny)
+        if frame['raw'] is None:
+            from io import BytesIO
+            from PIL import Image  # legacy encoded frames need Pillow to crop
+            img = Image.open(BytesIO(frame['data'])).convert('RGB').crop((nx, ny, nx + nw, ny + nh))
+            raw, stride = img.tobytes(), nw * 3
+        else:
+            st = frame['stride']
+            raw = b''.join(frame['raw'][(ny + r) * st + nx * 3:(ny + r) * st + (nx + nw) * 3] for r in range(nh))
+            stride = nw * 3
+        sub = {'width': nw, 'height': nh, 'stride': stride, 'raw': raw, 'data': None}
+        data, out_fmt, _, _ = self.encode(sub, nw, nh, fmt, quality)
+        res = self.info()
+        res.update({'image': base64.b64encode(data).decode(), 'format': out_fmt,
+                    'mimeType': 'image/jpeg' if out_fmt == 'jpeg' else 'image/png',
+                    'imageWidth': nw, 'imageHeight': nh,
+                    'crop': {'x': int(crop['x']), 'y': int(crop['y']), 'width': round(nw * s), 'height': round(nh * s)},
+                    'cropNative': {'x': nx, 'y': ny, 'width': nw, 'height': nh}})
+        return res
+
     def capture(self, fmt='png', quality=75, opts=None):
+        if opts and opts.get('crop'):
+            return self.capture_crop(opts['crop'], fmt=fmt, quality=quality)
         frame = self.grab()
         monitor = self.monitors[self.selected]
         out_w, out_h = coord_space(frame['width'], frame['height'], opts)

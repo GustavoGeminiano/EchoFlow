@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { resolveProfile } from './profiles.js';
 
 const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
 const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
@@ -113,6 +114,10 @@ export const desktopSchema = z.object({
   maxWidth: z.number().int().min(320).max(3840).optional(),
   scale: z.number().finite().gt(0).max(1).optional(),
   includeImage: z.boolean().optional(),
+  crop: z.object({
+    x: z.number().int().nonnegative(), y: z.number().int().nonnegative(),
+    width: z.number().int().min(8).max(3840), height: z.number().int().min(8).max(3840),
+  }).strict().optional(),
   repeat: z.number().int().min(1).max(50).optional(),
   clearFirst: z.boolean().optional(),
   condition: waitConditionEnum.optional(),
@@ -121,6 +126,11 @@ export const desktopSchema = z.object({
   stableMs: z.number().int().min(100).max(5000).optional(),
   steps: z.array(desktopStepSchema).min(1).max(5).optional(),
 }).superRefine((a, ctx) => {
+  if (a.crop !== undefined) {
+    if (a.action !== 'screenshot') ctx.addIssue({ code: 'custom', path: ['crop'], message: 'crop is only valid for screenshot' });
+    if (a.marks) ctx.addIssue({ code: 'custom', path: ['crop'], message: 'crop cannot be combined with marks' });
+    if (a.includeImage === false) ctx.addIssue({ code: 'custom', path: ['crop'], message: 'crop requires an image' });
+  }
   if (a.action === 'steps') {
     if (!a.steps || a.steps.length === 0) {
       ctx.addIssue({ code: 'custom', path: ['steps'], message: 'steps requires at least 1 step' });
@@ -320,13 +330,15 @@ export class DesktopSession {
   }
 
   private captureDefaults(action: { format?: 'png' | 'jpeg'; quality?: number; maxWidth?: number; scale?: number }) {
+    // Precedence: per-call option > explicit ECHOFLOW_CAPTURE_* env > ECHOFLOW_PROFILE > native PNG.
+    const profile = resolveProfile();
     const envFmt = process.env.ECHOFLOW_CAPTURE_FORMAT;
-    const format = action.format ?? (envFmt === 'jpeg' || envFmt === 'png' ? envFmt : undefined);
+    const format = action.format ?? (envFmt === 'jpeg' || envFmt === 'png' ? envFmt : profile?.format);
     const envQ = Number.parseInt(process.env.ECHOFLOW_CAPTURE_QUALITY ?? '', 10);
-    const quality = action.quality ?? (Number.isInteger(envQ) && envQ >= 1 && envQ <= 100 ? envQ : undefined);
+    const quality = action.quality ?? (Number.isInteger(envQ) && envQ >= 1 && envQ <= 100 ? envQ : profile?.quality);
     const envMax = process.env.ECHOFLOW_CAPTURE_MAX_WIDTH;
     const envW = envMax === 'balanced' ? DEFAULT_BALANCED_MAX_WIDTH : Number.parseInt(envMax ?? '', 10);
-    const maxWidth = action.maxWidth ?? (Number.isInteger(envW) && envW >= 320 && envW <= 3840 ? envW : undefined);
+    const maxWidth = action.maxWidth ?? (Number.isInteger(envW) && envW >= 320 && envW <= 3840 ? envW : profile?.maxWidth);
     return {
       ...(format ? { format } : {}),
       ...(quality !== undefined ? { quality } : {}),
@@ -337,6 +349,9 @@ export class DesktopSession {
 
   async execute(input: unknown): Promise<Reply> {
     const action = desktopSchema.parse(input);
+    // Accessibility-first profiles (eco) only return pixels when asked: screenshot, marks or includeImage:true.
+    if (action.includeImage === undefined && action.action !== 'screenshot' && !action.marks
+      && resolveProfile()?.includeImageDefault === false) action.includeImage = false;
     const started = Date.now();
     const before = this.lastScreenshot;
     let operation: symbol | undefined;
@@ -536,13 +551,23 @@ export class DesktopSession {
   }
 }
 
+export const targetActSchema = z.object({
+  instruction: z.string().trim().min(1).max(300),
+  op: z.enum(['click', 'double_click', 'right_click', 'fill', 'select']).optional(),
+  text: z.string().max(1000).optional(),
+  clearFirst: z.boolean().optional(),
+  window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
+  monitor: z.number().int().nonnegative().optional(),
+}).strict().superRefine((a, ctx) => {
+  if (a.op === 'fill' && a.text === undefined) ctx.addIssue({ code: 'custom', path: ['text'], message: 'fill requires text' });
+  if (a.clearFirst !== undefined && a.op !== 'fill' && a.op !== 'select') ctx.addIssue({ code: 'custom', path: ['clearFirst'], message: 'clearFirst is only valid for fill and select' });
+});
+
+type ToolContent = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
+
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
-  server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text, Windows) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
-    inputSchema: desktopSchema,
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-  }, async input => {
+  const callDesktop = async (input: unknown): Promise<{ isError?: boolean; content: ToolContent[] }> => {
     try {
       const { image, ...report } = await session.execute(input);
       const mimeType = report.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
@@ -551,6 +576,35 @@ export function registerDesktop(server: McpServer) {
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] };
     }
-  });
+  };
+  if (process.env.ECHOFLOW_EXECUTOR === '1') {
+    const executorUrl = new URL('../scripts/executor/act.mjs', import.meta.url).href;
+    server.registerTool('target_act', {
+      description: 'Hybrid executor on the same desktop session (call desktop action="open" first): finds the target by Windows UI Automation (elements without image + click_mark, ~100 ms, no vision tokens), re-validating an in-session anchor cache, and only falls back to visual grounding (local Ollama lfm3-vl when reachable, else ECHOFLOW_GROUNDING_PROVIDER/claude). instruction describes the target in natural language (quote exact labels, e.g. clique no botão "Salvar"). op: click (default), double_click, right_click, fill (click + type text, clearFirst optional) or select (click, then type text + Enter when text is given). Returns method (uia|vision), mark or x/y and the desktop report; no image.',
+      inputSchema: targetActSchema,
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    }, async input => {
+      try {
+        const { act } = await import(executorUrl);
+        const result = await act({
+          ...input,
+          client: { callTool: ({ arguments: args }: { arguments: unknown }) => callDesktop(args).then(r => {
+            if (r.isError) throw new Error(r.content[0]?.type === 'text' ? r.content[0].text : 'desktop error');
+            return r;
+          }) },
+          platform: process.platform,
+          capabilities: { code: false }, // no file/network ops through the MCP surface
+        });
+        return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] };
+      }
+    });
+  }
+  server.registerTool('desktop', {
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). screenshot accepts crop {x,y,width,height} (screenshot pixels of the last full capture) and returns that region at native 1:1 resolution to zoom on tiny icons; it does not change the coordinate space, so click at crop.x + px*crop.width/imageWidth. ECHOFLOW_PROFILE=eco|balanced|max sets capture defaults (eco: 1024px JPEG and no image unless screenshot/marks/includeImage:true; balanced: 1280px JPEG; max: native PNG). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text, Windows) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
+    inputSchema: desktopSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+  }, async input => callDesktop(input));
   return () => session.stop('MCP disconnected');
 }

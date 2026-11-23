@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { chooseMethod } from '../scripts/executor/route.mjs';
-import { act, executeCodeOp } from '../scripts/executor/act.mjs';
+import { act, createAnchorCache, executeCodeOp, findAnchoredElement, resolveGroundingProvider } from '../scripts/executor/act.mjs';
 import { evaluateRouter } from '../scripts/executor/eval-router.mjs';
 
 function crc32(buf) {
@@ -409,4 +409,85 @@ test('act() falls back to vision when elements errors on Windows or returns ambi
   assert.equal(resB.result.x, 240);
   assert.equal(resB.result.y, 215);
   assert.deepEqual(dupClient.calls.map(c => c.arguments.action), ['elements', 'click']);
+});
+
+function textReply(obj, image) {
+  return { content: [{ type: 'text', text: JSON.stringify(obj) }, ...(image ? [{ type: 'image', mimeType: 'image/png', data: image }] : [])] };
+}
+
+test('act() op=fill batches click_mark + type(clearFirst) in one steps call and asks elements without image', async () => {
+  const calls = [];
+  const client = {
+    async callTool({ arguments: args }) {
+      calls.push(args);
+      if (args.action === 'elements') {
+        return textReply({ ok: true, windowTitle: 'Cadastro', elements: [
+          { id: 1, name: 'Nome', controlType: 'Edit', automationId: 'name', bounds: { x: 10, y: 10, width: 200, height: 24 }, center: { x: 110, y: 22 } },
+          { id: 2, name: 'Salvar', controlType: 'Button', automationId: 'save', bounds: { x: 10, y: 50, width: 80, height: 30 }, center: { x: 50, y: 65 } },
+        ] });
+      }
+      return textReply({ ok: true });
+    },
+  };
+  const res = await act({ client, instruction: 'preencha o campo "Nome"', op: 'fill', text: 'Ana', clearFirst: true, platform: 'win32', provider: 'mock', anchorCache: createAnchorCache() });
+  assert.equal(res.method, 'uia');
+  assert.equal(res.op, 'fill');
+  assert.equal(calls[0].includeImage, false);
+  assert.deepEqual(calls[1], { action: 'steps', steps: [{ action: 'click_mark', mark: 1 }, { action: 'type', text: 'Ana', clearFirst: true }] });
+  await assert.rejects(act({ client, instruction: 'x', op: 'fill', platform: 'win32' }), /requer text/);
+  await assert.rejects(act({ client, instruction: 'x', op: 'hover' }), /op inválida/);
+});
+
+test('act() anchor cache re-validates moved element by automationId and learns anchors from vision clicks', async () => {
+  const cache = createAnchorCache();
+  const png = makeTestPngBase64(640, 480);
+  let layout = [
+    { id: 1, name: 'Salvar', controlType: 'Button', automationId: 'bg', bounds: { x: 10, y: 10, width: 80, height: 30 }, center: { x: 50, y: 25 } },
+    { id: 2, name: 'Salvar', controlType: 'Button', automationId: 'fg', bounds: { x: 200, y: 200, width: 80, height: 30 }, center: { x: 240, y: 215 } },
+  ];
+  const calls = [];
+  const client = {
+    async callTool({ arguments: args }) {
+      calls.push(args);
+      if (args.action === 'elements') return textReply({ ok: true, width: 640, height: 480, windowTitle: 'App', elements: layout });
+      if (args.action === 'screenshot') return textReply({ ok: true, width: 640, height: 480, format: 'png' }, png);
+      return textReply({ ok: true });
+    },
+  };
+  const instruction = 'clique no botão Salvar';
+  const providerOptions = { labels: [{ instruction, bbox: { x: 200, y: 200, width: 80, height: 30 } }] };
+  const first = await act({ client, instruction, platform: 'win32', provider: 'mock', providerOptions, anchorCache: cache });
+  assert.equal(first.method, 'vision');
+  assert.deepEqual(calls.map(c => c.action), ['elements', 'screenshot', 'click']);
+  assert.equal(cache.size, 1);
+
+  // Window shifted 30 px and the marks were renumbered: the cached automationId still resolves via UIA ($0).
+  layout = [
+    { id: 1, name: 'Salvar', controlType: 'Button', automationId: 'fg', bounds: { x: 230, y: 230, width: 80, height: 30 }, center: { x: 270, y: 245 } },
+    { id: 2, name: 'Salvar', controlType: 'Button', automationId: 'bg', bounds: { x: 40, y: 40, width: 80, height: 30 }, center: { x: 80, y: 55 } },
+  ];
+  calls.length = 0;
+  const second = await act({ client, instruction, platform: 'win32', provider: 'mock', providerOptions, anchorCache: cache });
+  assert.equal(second.method, 'uia');
+  assert.equal(second.fromCache, true);
+  assert.deepEqual(calls.map(c => c.action), ['elements', 'click_mark']);
+  assert.equal(calls[1].mark, 1);
+  assert.equal(findAnchoredElement(layout, { name: 'Salvar', controlType: 'Button' }), null, 'ambiguous name alone is not trusted');
+});
+
+test('resolveGroundingProvider defaults to local Ollama lfm3-vl when reachable, else claude', async () => {
+  const saved = process.env.ECHOFLOW_GROUNDING_PROVIDER;
+  delete process.env.ECHOFLOW_GROUNDING_PROVIDER;
+  try {
+    const local = await resolveGroundingProvider(undefined, {}, { probeOllama: async () => true });
+    assert.equal(local.name, 'ollama');
+    assert.equal(local.model, 'lfm3-vl');
+    const cloud = await resolveGroundingProvider(undefined, { bin: process.execPath }, { probeOllama: async () => false });
+    assert.equal(cloud.name, 'claude');
+    const explicit = await resolveGroundingProvider('mock', {}, { probeOllama: async () => { throw new Error('must not probe'); } });
+    assert.equal(explicit.name, 'mock');
+  } finally {
+    if (saved === undefined) delete process.env.ECHOFLOW_GROUNDING_PROVIDER;
+    else process.env.ECHOFLOW_GROUNDING_PROVIDER = saved;
+  }
 });

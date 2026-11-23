@@ -49,6 +49,11 @@ function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false) {
   return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("png-mon-$($m.id)"))
 }
 
+function Invoke-CaptureRegion($m, [int]$nx, [int]$ny, [int]$nw, [int]$nh, [string]$Fmt, [int]$Quality) {
+  $script:regionCalls = @($nx, $ny, $nw, $nh, $Fmt)
+  return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("crop-$nw-$nh"))
+}
+
 function Invoke-SetCursorPos([int]$x, [int]$y) {
   $script:cursorCalls.Add(@($x, $y))
   if ($script:cursorReturnQueue.Count -gt 0) {
@@ -235,4 +240,22 @@ Assert-True ($wt.polls -ge 1) 'wait_until polled'
 $still = Invoke-Action ([pscustomobject]@{ action = 'screenshot' })
 Assert-Equal $still.ok $true 'session alive after timeout'
 
-Write-Host 'windows-desktop.ps1 unit tests passed (11/11)'
+# 12. screenshot crop: rect in screenshot px -> native 1:1 region, clamped; coordinate space unchanged
+Reset-Mocks
+$script:mockScreens = @((Make-MockScreen '\\.\DISPLAY1' $true 0 0 1920 1080))
+[void](Invoke-Action ([pscustomobject]@{ action = 'open'; maxWidth = 960 }))
+$crop = Invoke-Action ([pscustomobject]@{ action = 'screenshot'; format = 'jpeg'; crop = [pscustomobject]@{ x = 100; y = 50; width = 40; height = 20 } })
+Assert-Equal $script:regionCalls[0] 200 'crop native x'
+Assert-Equal $script:regionCalls[1] 100 'crop native y'
+Assert-Equal $script:regionCalls[2] 80 'crop native width (1:1 zoom)'
+Assert-Equal $script:regionCalls[4] 'jpeg' 'crop keeps format'
+Assert-Equal $crop.imageWidth 80 'crop imageWidth'
+Assert-Equal $crop.width 960 'coordinate space still the full downscaled capture'
+Assert-Equal $crop.crop.width 40 'crop echoed in screenshot px'
+$edge = Invoke-Action ([pscustomobject]@{ action = 'screenshot'; crop = [pscustomobject]@{ x = 950; y = 530; width = 64; height = 64 } })
+Assert-Equal $edge.cropNative.width 20 'crop clamped to monitor width'
+Assert-Throws { Invoke-Action ([pscustomobject]@{ action = 'screenshot'; crop = [pscustomobject]@{ x = 970; y = 0; width = 10; height = 10 } }) } 'outside the selected monitor' 'crop origin outside rejected'
+[void](Invoke-Action ([pscustomobject]@{ action = 'click'; x = 100; y = 50; capture = $false }))
+Assert-Equal $script:cursorCalls[-1][0] 200 'clicks still map through the full capture scale after crop'
+
+Write-Host 'windows-desktop.ps1 unit tests passed (12/12)'

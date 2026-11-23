@@ -282,6 +282,19 @@ class RawFrameTest(unittest.TestCase):
         self.assertEqual(self.desktop.call.call_args.args[3][2:], (101, 641.0, 400.0))
         with self.assertRaises(ValueError):
             self.desktop.action({'action': 'move', 'x': 400, 'y': 10})
+    def test_screenshot_crop_is_native_and_keeps_coordinate_space(self):
+        self.desktop.open()
+        r = self.desktop.action({'action': 'screenshot', 'crop': {'x': 10, 'y': 20, 'width': 30, 'height': 16}})
+        png = portal.base64.b64decode(r['image'])
+        self.assertEqual(struct.unpack('>II', png[16:24]), (30, 16))
+        self.assertEqual((r['imageWidth'], r['imageHeight'], r['width'], r['coordinateWidth']), (30, 16, 641, 641))
+        self.assertEqual(r['cropNative'], {'x': 10, 'y': 20, 'width': 30, 'height': 16})
+        raw = portal.zlib.decompress(png[41:-16])
+        self.assertEqual(set(raw[1:1 + 30 * 3]), {10})
+        r = self.desktop.action({'action': 'screenshot', 'crop': {'x': 630, 'y': 390, 'width': 40, 'height': 40}})
+        self.assertEqual((r['imageWidth'], r['imageHeight']), (11, 10))  # clamped to the monitor
+        with self.assertRaises(ValueError):
+            self.desktop.action({'action': 'screenshot', 'crop': {'x': 700, 'y': 0, 'width': 10, 'height': 10}})
     def test_key_repeat_and_type_clear_first(self):
         self.desktop.open()
         self.desktop.action({'action': 'key', 'keys': ['Down'], 'repeat': 3, 'capture': False})

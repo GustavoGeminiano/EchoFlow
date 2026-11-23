@@ -637,6 +637,7 @@ $script:monitors = @()
 $script:selected = 0
 $script:lastElements = @()
 $script:lastElementsMonitor = $null
+$script:lastElementsWindowTitle = ''
 $script:hasLastElements = $false
 # Per-monitor screenshot size of the last capture: incoming x/y are in that space.
 $script:coordSpaces = @{}
@@ -779,6 +780,7 @@ function Extract-Elements($windowFilter) {
   }
   $script:lastElements = $list
   $script:lastElementsMonitor = $script:selected
+  $script:lastElementsWindowTitle = [string]$res.windowTitle
   $script:hasLastElements = $true
   return @{
     windowTitle = [string]$res.windowTitle
@@ -830,6 +832,7 @@ function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Q
   $m = $script:monitors[$script:selected]
   $outFmt = if ($Fmt -eq 'jpeg') { 'jpeg' } else { 'png' }
   $mimeType = if ($outFmt -eq 'jpeg') { 'image/jpeg' } else { 'image/png' }
+  if ($null -ne $Opts -and $null -ne $Opts.crop) { return Capture-Crop $m $Opts.crop $outFmt $mimeType $Quality }
   $cs = Resolve-CoordSpace $m $Opts
   $b64 = Invoke-CaptureBitmap $m $DrawMarks $outFmt $Quality $cs.width $cs.height
   $script:coordSpaces[[int]$m.id] = $cs
@@ -837,6 +840,40 @@ function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Q
   $reply['image'] = $b64
   $reply['format'] = $outFmt
   $reply['mimeType'] = $mimeType
+  return $reply
+}
+
+function Invoke-CaptureRegion($m, [int]$nx, [int]$ny, [int]$nw, [int]$nh, [string]$Fmt, [int]$Quality) {
+  $bmp = New-Object System.Drawing.Bitmap($nw, $nh)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $g.CopyFromScreen(($m.left + $nx), ($m.top + $ny), 0, 0, (New-Object System.Drawing.Size($nw, $nh)))
+    return [EchoFlowWin.Imaging]::Encode($bmp, 0, 0, $Fmt, $Quality)
+  } finally {
+    $g.Dispose()
+    $bmp.Dispose()
+  }
+}
+
+# Zoom: the crop rect is in screenshot pixels of the last full capture and is grabbed at native 1:1.
+# Coordinate space and thumbs stay those of the last full capture.
+function Capture-Crop($m, $crop, [string]$outFmt, [string]$mimeType, [int]$Quality) {
+  $cs = Get-CoordSpace $m
+  $s = [double]$cs.scale
+  $nx = [int][Math]::Floor([double]$crop.x / $s)
+  $ny = [int][Math]::Floor([double]$crop.y / $s)
+  if ($nx -ge $m.width -or $ny -ge $m.height) { throw 'crop origin is outside the selected monitor screenshot' }
+  $nw = [Math]::Min([int][Math]::Ceiling([double]$crop.width / $s), [int]$m.width - $nx)
+  $nh = [Math]::Min([int][Math]::Ceiling([double]$crop.height / $s), [int]$m.height - $ny)
+  $b64 = Invoke-CaptureRegion $m $nx $ny $nw $nh $outFmt $Quality
+  $reply = Get-ScreenInfo $m
+  $reply['image'] = $b64
+  $reply['format'] = $outFmt
+  $reply['mimeType'] = $mimeType
+  $reply['imageWidth'] = $nw
+  $reply['imageHeight'] = $nh
+  $reply['crop'] = @{ x = [int]$crop.x; y = [int]$crop.y; width = [int][Math]::Round($nw * $s); height = [int][Math]::Round($nh * $s) }
+  $reply['cropNative'] = @{ x = $nx; y = $ny; width = $nw; height = $nh }
   return $reply
 }
 
@@ -1091,8 +1128,11 @@ function Invoke-Action($a) {
     }
     $settle = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif ($doCapture) { 150 } else { 0 }
     if ($settle -gt 0) { Start-Sleep -Milliseconds $settle }
-    if (-not $doCapture) { return New-NoCaptureReply }
-    return Capture-Screen $false $fmt $quality $a
+    # Semantic anchor for task recording/replay self-healing.
+    $target = @{ name = [string]$targetEl.name; controlType = [string]$targetEl.controlType; automationId = [string]$targetEl.automationId; windowTitle = [string]$script:lastElementsWindowTitle }
+    $reply = if (-not $doCapture) { New-NoCaptureReply } else { Capture-Screen $false $fmt $quality $a }
+    $reply['target'] = $target
+    return $reply
   }
   if ($act -eq 'select_monitor') {
     if ($null -eq $a.monitor) {
