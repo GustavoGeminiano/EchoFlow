@@ -1,5 +1,9 @@
 name: MCP checks
-on: [push, pull_request]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
 jobs:
   test:
     strategy:
@@ -13,6 +17,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - if: runner.os == 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/win-worker
+      - if: runner.os == 'Windows'
+        run: cargo test --manifest-path native/win-worker/Cargo.toml
+      # Builds dist/echoflow-win-worker.exe so npm test also runs the native worker integration suite.
+      - if: runner.os == 'Windows'
+        run: npm run build:win-worker
       - run: npm test
+      - if: runner.os == 'Linux'
+        run: python3 test/portal-monitors.py
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
