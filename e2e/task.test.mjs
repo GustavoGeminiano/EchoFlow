@@ -176,14 +176,18 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
 
     // Verify task.json was updated (PDF-30) and now replays cleanly without a model
     const healed = JSON.parse(await readFile(mutatedPath, 'utf8'));
-    assert.equal(healed.steps[4].args.action, 'open');
-    assert.equal(healed.steps[6].expect.success, 'true');
+    // Fallback re-ran from the initial state, so its recording replaces the whole task (no duplicated open/prefix).
+    assert.equal(healed.steps.length, 5);
+    assert.equal(healed.steps[0].args.action, 'open');
+    assert.equal(healed.steps.filter(s => s.args.action === 'open').length, 1);
+    assert.equal(healed.steps[2].expect.success, 'true');
     const fbHistory = healed.history.find(h => h.event === 'fallback');
     assert.ok(fbHistory);
     assert.equal(fbHistory.harness, 'claude');
     assert.equal(fbHistory.failedStep, 4);
-    assert.equal(fbHistory.replacedTailCount, 3);
+    assert.equal(fbHistory.replacedTailCount, 7);
     assert.equal(fbHistory.newTailCount, 5);
+    assert.equal(fbHistory.totalSteps, 5);
 
     const postHealReplay = await runCli(['replay', mutatedPath], { ECHOFLOW_FIXTURE_URL: url2 });
     assert.equal(postHealReplay.code, 0, postHealReplay.stderr);

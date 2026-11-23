@@ -165,8 +165,17 @@ export function decodePng(buffer) {
   return { width, height, luma };
 }
 
+// 1-entry cache: precondition and expect checks decode the same screenshot back to back.
+let lastDecodedPng = { key: null, value: null };
+function decodePngInput(input) {
+  if (typeof input !== 'string') return decodePng(input);
+  if (lastDecodedPng.key !== input) lastDecodedPng = { key: input, value: decodePng(Buffer.from(input, 'base64')) };
+  return lastDecodedPng.value;
+}
+
+/** Accepts a PNG Buffer or its base64 string (base64 input hits the 1-entry decode cache). */
 export function computePngAhash(buffer) {
-  const { width, height, luma } = decodePng(buffer);
+  const { width, height, luma } = decodePngInput(buffer);
   const cells = new Float64Array(256);
   let total = 0;
   for (let gy = 0; gy < 16; gy++) {
@@ -201,7 +210,7 @@ export function computePngAhash(buffer) {
 
 // Grayscale grid x grid area-average of the size x size crop centered at (x, y), clamped to the image; base64.
 export function computePatchGray(buffer, x, y, size = PRECONDITION_SIZE, grid = PRECONDITION_GRID) {
-  const { width, height, luma } = decodePng(buffer);
+  const { width, height, luma } = decodePngInput(buffer);
   const w = Math.min(size, width);
   const h = Math.min(size, height);
   const x0 = Math.max(0, Math.min(width - w, Math.round(x - w / 2)));
@@ -494,7 +503,7 @@ export function checkDesktopExpect(expect, state, imageBase64) {
     if (!imageBase64) {
       return { ok: false, reason: 'Expected screenshot image for desktop hash check, got none', expected: expect.hash, actual: null };
     }
-    const actualHash = computePngAhash(Buffer.from(imageBase64, 'base64'));
+    const actualHash = computePngAhash(imageBase64);
     const threshold = expect.threshold ?? DEFAULT_HASH_THRESHOLD;
     const distance = hammingDistance(actualHash, expect.hash);
     if (distance > threshold) {
@@ -514,7 +523,7 @@ export function checkDesktopPrecondition(pre, imageBase64) {
   if (!imageBase64) {
     return { ok: false, reason: `no screenshot available to verify target region at (${pre.x},${pre.y})`, expected: pre, actual: null };
   }
-  const gray = computePatchGray(Buffer.from(imageBase64, 'base64'), pre.x, pre.y, pre.size, pre.grid);
+  const gray = computePatchGray(imageBase64, pre.x, pre.y, pre.size, pre.grid);
   const meanDiff = patchMeanDiff(gray, pre.gray);
   const max = pre.maxMeanDiff ?? PRECONDITION_MAX_MEAN_DIFF;
   if (meanDiff > max) {
@@ -683,6 +692,30 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
   }
 }
 
+/**
+ * The fallback agent re-runs the task from the initial state (open included), so its recording
+ * replaces every step; keeping the pre-deviation prefix would duplicate open and those steps.
+ */
+export function applyFallback(task, deviation, fallbackSteps, harness) {
+  return {
+    ...task,
+    steps: [...fallbackSteps],
+    history: [
+      ...task.history,
+      {
+        timestamp: new Date().toISOString(),
+        event: 'fallback',
+        harness,
+        failedStep: deviation.stepIndex,
+        reason: deviation.reason,
+        replacedTailCount: task.steps.length,
+        newTailCount: fallbackSteps.length,
+        totalSteps: fallbackSteps.length,
+      },
+    ],
+  };
+}
+
 export async function replayTask(task, options = {}) {
   validateTask(task);
   if (task.tool === 'desktop' && !options.allowUnverified) {
@@ -794,24 +827,8 @@ export async function replayTask(task, options = {}) {
     throw new Error(`Fallback completed but done.check failed: ${doneAfterFb.reason}`);
   }
 
-  const replacedTailCount = task.steps.length - deviation.stepIndex;
-  const updatedTask = {
-    ...task,
-    steps: [...task.steps.slice(0, deviation.stepIndex), ...fb.fallbackSteps],
-    history: [
-      ...task.history,
-      {
-        timestamp: new Date().toISOString(),
-        event: 'fallback',
-        harness: options.fallback,
-        failedStep: deviation.stepIndex,
-        reason: deviation.reason,
-        replacedTailCount,
-        newTailCount: fb.fallbackSteps.length,
-        totalSteps: deviation.stepIndex + fb.fallbackSteps.length,
-      },
-    ],
-  };
+  const updatedTask = applyFallback(task, deviation, fb.fallbackSteps, options.fallback);
+  const { replacedTailCount } = updatedTask.history[updatedTask.history.length - 1];
 
   if (options.taskPath) {
     await writeFile(resolve(options.taskPath), JSON.stringify(updatedTask, null, 2) + '\n', 'utf8');

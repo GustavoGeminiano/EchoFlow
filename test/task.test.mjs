@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import { PRECONDITION_SIZE,
+  applyFallback,
   DEFAULT_HASH_THRESHOLD,
   PRECONDITION_MAX_MEAN_DIFF,
   checkBrowserExpect,
@@ -400,4 +401,37 @@ test('replay refuses old desktop tasks without preconditions unless allowUnverif
   assert.equal(fake.calls.length, 0);
   const res = await replayTask(task, { client: fakeDesktopClient(formScreen()), artifactDir: tmpdir(), allowUnverified: true });
   assert.equal(res.ok, true, JSON.stringify(res.deviation));
+});
+
+test('base64 input decodes once and matches Buffer input for ahash and patch gray', () => {
+  const png = formScreen();
+  const b64 = png.toString('base64');
+  assert.equal(computePngAhash(b64), computePngAhash(png));
+  assert.equal(computePatchGray(b64, 100, 60), computePatchGray(png, 100, 60));
+  // second call on the same base64 is served by the 1-entry cache and stays identical
+  assert.equal(computePatchGray(b64, 100, 60), computePatchGray(png, 100, 60));
+  assert.equal(computePngAhash(blankScreen().toString('base64')), computePngAhash(blankScreen()));
+});
+
+test('fallback replaces all steps (no duplicated open/prefix) and records accurate history', () => {
+  const task = {
+    steps: [
+      { action: 'open' },
+      { action: 'click', x: 10, y: 10 },
+      { action: 'type', text: 'a' },
+      { action: 'key', keys: ['Enter'] },
+    ],
+    history: [{ event: 'recorded' }],
+  };
+  const fallbackSteps = [{ action: 'open' }, { action: 'click', x: 12, y: 11 }, { action: 'type', text: 'a' }];
+  const updated = applyFallback(task, { stepIndex: 2, reason: 'region differs' }, fallbackSteps, 'claude');
+  assert.deepEqual(updated.steps, fallbackSteps);
+  assert.equal(updated.steps.filter(s => s.action === 'open').length, 1);
+  const h = updated.history.at(-1);
+  assert.equal(h.event, 'fallback');
+  assert.equal(h.failedStep, 2);
+  assert.equal(h.replacedTailCount, 4);
+  assert.equal(h.newTailCount, 3);
+  assert.equal(h.totalSteps, 3);
+  assert.equal(task.steps.length, 4, 'input task is not mutated');
 });
