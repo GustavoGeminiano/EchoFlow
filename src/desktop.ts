@@ -7,7 +7,18 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
-const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait']);
+const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
+const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable']);
+
+/**
+ * Default maxWidth for a "balanced" capture (ECHOFLOW_CAPTURE_MAX_WIDTH=balanced); unset env = native.
+ * Sweep 2026-11-23, datasets/grounding-hard (60 items, 1280..1920 px wide), local Ollama lfm3-vl, hit rate
+ * (small-targets, spatial) / mean latency / mean vision tokens (W*H/750):
+ *   native 86.7% (7/10, 7/10) 4.5 s 1919 tok | 1280 90.0% (8/10, 8/10) 3.7 s 1308 tok
+ *   1024   83.3% (6/10, 5/10) 3.4 s  837 tok |  896 76.7% (5/10, 6/10) 3.2 s  641 tok | 768 56.7% (1/10, 4/10)
+ * 1280 is the smallest width with no loss vs native; 1024 already drops small-targets/spatial.
+ */
+export const DEFAULT_BALANCED_MAX_WIDTH = 1280;
 const stepExpectSchema = z.object({
   kind: z.literal('window_title_contains'),
   text: z.string().min(1).max(200),
@@ -30,6 +41,12 @@ function validateSingleActionFields(
     window?: string;
     marks?: boolean;
     mark?: number;
+    repeat?: number;
+    clearFirst?: boolean;
+    condition?: string;
+    timeoutMs?: number;
+    minChangedPct?: number;
+    stableMs?: number;
   },
   ctx: z.RefinementCtx,
 ) {
@@ -39,7 +56,18 @@ function validateSingleActionFields(
   if (a.action === 'click_mark') required.push('mark');
   if (a.toMonitor !== undefined && a.action !== 'drag') ctx.addIssue({ code: 'custom', path: ['toMonitor'], message: 'toMonitor is only valid for drag' });
   if (a.mark !== undefined && a.action !== 'click_mark') ctx.addIssue({ code: 'custom', path: ['mark'], message: 'mark is only valid for click_mark' });
-  if (a.window !== undefined && a.action !== 'elements') ctx.addIssue({ code: 'custom', path: ['window'], message: 'window is only valid for elements' });
+  if (a.window !== undefined && a.action !== 'elements' && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: ['window'], message: 'window is only valid for elements and wait_until' });
+  if (a.repeat !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'repeat is only valid for key' });
+  if (a.clearFirst !== undefined && a.action !== 'type') ctx.addIssue({ code: 'custom', path: ['clearFirst'], message: 'clearFirst is only valid for type' });
+  for (const field of ['condition', 'timeoutMs', 'minChangedPct', 'stableMs'] as const) {
+    if (a[field] !== undefined && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: [field], message: `${field} is only valid for wait_until` });
+  }
+  if (a.action === 'wait_until') {
+    required.push('condition');
+    if (a.condition === 'window_title_contains' || a.condition === 'element_appears') required.push('text');
+    if (a.minChangedPct !== undefined && a.condition !== 'screen_changed') ctx.addIssue({ code: 'custom', path: ['minChangedPct'], message: 'minChangedPct is only valid for screen_changed' });
+    if (a.stableMs !== undefined && a.condition !== 'screen_stable') ctx.addIssue({ code: 'custom', path: ['stableMs'], message: 'stableMs is only valid for screen_stable' });
+  }
   if (a.marks !== undefined && a.action !== 'screenshot' && a.action !== 'elements') ctx.addIssue({ code: 'custom', path: ['marks'], message: 'marks is only valid for screenshot and elements' });
   if (a.action === 'type') required.push('text');
   if (a.action === 'key') required.push('keys');
@@ -59,10 +87,17 @@ export const desktopStepSchema = z.object({
   mark: z.number().int().positive().optional(),
   pauseMs: z.number().int().min(0).max(1500).optional(),
   expect: stepExpectSchema.optional(),
+  window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
+  repeat: z.number().int().min(1).max(50).optional(),
+  clearFirst: z.boolean().optional(),
+  condition: waitConditionEnum.optional(),
+  timeoutMs: z.number().int().min(200).max(30000).optional(),
+  minChangedPct: z.number().finite().min(0.1).max(100).optional(),
+  stableMs: z.number().int().min(100).max(5000).optional(),
 }).superRefine((a, ctx) => validateSingleActionFields(a, ctx));
 
 export const desktopSchema = z.object({
-  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop','list_monitors','select_monitor','elements','click_mark','steps']),
+  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','wait_until','close','stop','list_monitors','select_monitor','elements','click_mark','steps']),
   monitor: z.number().int().nonnegative().optional(),
   toMonitor: z.number().int().nonnegative().optional(),
   x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
@@ -75,6 +110,15 @@ export const desktopSchema = z.object({
   mark: z.number().int().positive().optional(),
   format: z.enum(['png', 'jpeg']).optional(),
   quality: z.number().int().min(1).max(100).optional(),
+  maxWidth: z.number().int().min(320).max(3840).optional(),
+  scale: z.number().finite().gt(0).max(1).optional(),
+  includeImage: z.boolean().optional(),
+  repeat: z.number().int().min(1).max(50).optional(),
+  clearFirst: z.boolean().optional(),
+  condition: waitConditionEnum.optional(),
+  timeoutMs: z.number().int().min(200).max(30000).optional(),
+  minChangedPct: z.number().finite().min(0.1).max(100).optional(),
+  stableMs: z.number().int().min(100).max(5000).optional(),
   steps: z.array(desktopStepSchema).min(1).max(5).optional(),
 }).superRefine((a, ctx) => {
   if (a.action === 'steps') {
@@ -83,6 +127,7 @@ export const desktopSchema = z.object({
       return;
     }
     let totalWait = 0;
+    let totalPoll = 0;
     let targetMonitor = a.monitor;
     a.steps.forEach((step, idx) => {
       if (step.action === 'click_mark' && idx > 0) {
@@ -95,9 +140,14 @@ export const desktopSchema = z.object({
         }
       }
       totalWait += (step.ms ?? 0) + (step.pauseMs ?? 0);
+      if (step.action === 'wait_until') totalPoll += step.timeoutMs ?? 10000;
     });
     if (totalWait > 4000) {
       ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait/pause time across steps must not exceed 4000ms' });
+    }
+    // Keeps a whole batch well inside the 55 s request timeout.
+    if (totalPoll > 30000) {
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait_until timeoutMs across steps must not exceed 30000ms' });
     }
     return;
   }
@@ -106,6 +156,11 @@ export const desktopSchema = z.object({
   }
   validateSingleActionFields(a, ctx);
 });
+// Session-safe outcomes: the session stays open and a step batch aborts at that step.
+function isDomainFailure(status: unknown) {
+  return status === 'expectation_failed' || status === 'timeout' || status === 'unsupported';
+}
+
 type Reply = { ok: boolean; image?: string; error?: string; status?: string; captured?: boolean; workerTiming?: Record<string, unknown>; [key: string]: unknown };
 
 function defaultDesktopWorker() {
@@ -264,14 +319,19 @@ export class DesktopSession {
     return { after, imageBytes: buf.length };
   }
 
-  private captureDefaults(action: { format?: 'png' | 'jpeg'; quality?: number }) {
+  private captureDefaults(action: { format?: 'png' | 'jpeg'; quality?: number; maxWidth?: number; scale?: number }) {
     const envFmt = process.env.ECHOFLOW_CAPTURE_FORMAT;
     const format = action.format ?? (envFmt === 'jpeg' || envFmt === 'png' ? envFmt : undefined);
     const envQ = Number.parseInt(process.env.ECHOFLOW_CAPTURE_QUALITY ?? '', 10);
     const quality = action.quality ?? (Number.isInteger(envQ) && envQ >= 1 && envQ <= 100 ? envQ : undefined);
+    const envMax = process.env.ECHOFLOW_CAPTURE_MAX_WIDTH;
+    const envW = envMax === 'balanced' ? DEFAULT_BALANCED_MAX_WIDTH : Number.parseInt(envMax ?? '', 10);
+    const maxWidth = action.maxWidth ?? (Number.isInteger(envW) && envW >= 320 && envW <= 3840 ? envW : undefined);
     return {
       ...(format ? { format } : {}),
       ...(quality !== undefined ? { quality } : {}),
+      ...(maxWidth !== undefined ? { maxWidth } : {}),
+      ...(action.scale !== undefined ? { scale: action.scale } : {}),
     };
   }
 
@@ -356,21 +416,21 @@ export class DesktopSession {
           const subStarted = Date.now();
           const subBefore = this.lastScreenshot;
           const isLast = i === steps.length - 1;
-          const shouldCapture = isLast || Boolean(sub.expect);
+          const shouldCapture = (isLast && action.includeImage !== false) || Boolean(sub.expect);
           const capOpts = shouldCapture ? this.captureDefaults(action) : {};
           const payload: Record<string, unknown> = {
             ...sub,
             ...(sub.monitor === undefined && action.monitor !== undefined ? { monitor: action.monitor } : {}),
             ...capOpts,
             capture: shouldCapture,
-            settleMs: shouldCapture ? (sub.pauseMs ?? 150) : (sub.pauseMs ?? 50),
+            settleMs: sub.pauseMs ?? (sub.action === 'wait_until' ? 0 : shouldCapture ? 150 : 50),
           };
           ++this.steps;
           attempted++;
           const rawSubReply = await this.sendWorkerCommand(payload);
           ensureActive();
-          const domainFailed = rawSubReply.status === 'expectation_failed';
-          if (domainFailed && typeof rawSubReply.image !== 'string') {
+          const domainFailed = isDomainFailure(rawSubReply.status);
+          if (domainFailed && typeof rawSubReply.image !== 'string' && action.includeImage !== false) {
             const fallbackFrame = await this.sendWorkerCommand({
               action: 'screenshot',
               ...(payload.monitor !== undefined ? { monitor: payload.monitor } : {}),
@@ -378,7 +438,7 @@ export class DesktopSession {
               capture: true,
               settleMs: 0,
             });
-            Object.assign(rawSubReply, fallbackFrame, { status: 'expectation_failed', error: rawSubReply.error });
+            Object.assign(rawSubReply, fallbackFrame, { status: rawSubReply.status, error: rawSubReply.error });
           }
           let subAfter: string | null = null;
           let imageBytes: number | undefined;
@@ -414,7 +474,7 @@ export class DesktopSession {
             return {
               ...lastReply,
               ok: true,
-              status: 'expectation_failed',
+              status: rawSubReply.status,
               attempted,
               completed,
               abortedAt: i,
@@ -438,7 +498,11 @@ export class DesktopSession {
         this.stop('Desktop action limit reached');
         throw new Error('Desktop action limit reached');
       }
-      const rawReply = await this.sendWorkerCommand({ ...action, ...this.captureDefaults(action) });
+      const rawReply = await this.sendWorkerCommand({
+        ...action,
+        ...this.captureDefaults(action),
+        ...(action.includeImage === false ? { capture: false } : {}),
+      });
       ensureActive();
       const durationMs = Date.now() - started;
       let after = this.lastScreenshot;
@@ -475,7 +539,7 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text, Windows) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {

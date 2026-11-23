@@ -164,4 +164,75 @@ Assert-Equal $script:sendInputCalls.Count 1 'Release-HeldInputs called once on s
 Assert-Equal $script:sendInputCalls[0].count 11 'Release-HeldInputs releases all 11 modifier/mouse inputs'
 Assert-Throws { Invoke-Action ([pscustomobject]@{ action = 'screenshot' }) } 'Call open first' 'post-stop action rejected'
 
-Write-Host 'windows-desktop.ps1 unit tests passed (6/6)'
+# 7. Downscaled capture: width/height = screenshot px, coordinate* = native, pointer mapped back
+Reset-Mocks
+$script:mockScreens = @(
+  (Make-MockScreen '\\.\DISPLAY1' $true 0 0 1920 1080),
+  (Make-MockScreen '\\.\DISPLAY2' $false 1920 0 1280 1024)
+)
+$scaled = Invoke-Action ([pscustomobject]@{ action = 'open'; maxWidth = 960 })
+Assert-Equal $scaled.width 960 'scaled width'
+Assert-Equal $scaled.height 540 'scaled height'
+Assert-Equal $scaled.coordinateWidth 1920 'native coordinateWidth'
+Assert-Equal $scaled.coordinateHeight 1080 'native coordinateHeight'
+Assert-Equal $scaled.scale 0.5 'scale factor'
+[void](Invoke-Action ([pscustomobject]@{ action = 'click'; x = 100; y = 50; capture = $false }))
+Assert-Equal $script:cursorCalls[-1][0] 200 'screenshot x 100 -> native 200'
+Assert-Equal $script:cursorCalls[-1][1] 100 'screenshot y 50 -> native 100'
+Assert-Throws { Invoke-Action ([pscustomobject]@{ action = 'click'; x = 1000; y = 10 }) } 'outside the selected monitor' 'bounds use screenshot space'
+Reset-Mocks
+$script:mockScreens = @((Make-MockScreen '\\.\DISPLAY1' $true 0 0 1920 1080))
+[void](Invoke-Action ([pscustomobject]@{ action = 'open'; scale = 0.5 }))
+$native = Invoke-Action ([pscustomobject]@{ action = 'screenshot' })
+Assert-Equal $native.width 1920 'later capture without scale returns native'
+[void](Invoke-Action ([pscustomobject]@{ action = 'move'; x = 100; y = 50; capture = $false }))
+Assert-Equal $script:cursorCalls[-1][0] 100 'native coords after native capture'
+
+# 8. click_mark clicks the native center even when the screenshot is downscaled; elements scale bounds
+[void](Invoke-Action ([pscustomobject]@{ action = 'screenshot'; maxWidth = 960 }))
+$script:lastElements = New-Object System.Collections.ArrayList
+[void]$script:lastElements.Add(@{ id = 1; name = 'OK'; controlType = 'Button'; automationId = 'ok'; bounds = @{ x = 400; y = 200; width = 100; height = 40 }; center = @{ x = 450; y = 220 } })
+$script:lastElementsMonitor = 0
+$script:hasLastElements = $true
+$script:sendInputCalls.Clear()
+[void](Invoke-Action ([pscustomobject]@{ action = 'click_mark'; mark = 1; capture = $false }))
+Assert-Equal $script:cursorCalls[-1][0] 450 'click_mark native center x'
+Assert-Equal $script:cursorCalls[-1][1] 220 'click_mark native center y'
+$scaledEls = Get-ScaledElements $script:lastElements $script:monitors[0]
+Assert-Equal $scaledEls[0].center.x 225 'scaled element center x'
+Assert-Equal $scaledEls[0].bounds.width 50 'scaled element width'
+
+# 9. includeImage:false (capture=false) skips capture on read-only actions
+$noCap = Invoke-Action ([pscustomobject]@{ action = 'list_monitors'; capture = $false })
+Assert-True (-not $noCap.ContainsKey('image')) 'no image when capture=false'
+Assert-Equal $noCap.captured $false 'captured false'
+Assert-Equal $noCap.monitors.Count 1 'metadata still returned'
+
+# 10. key repeat, type clearFirst and batched SendInput for type
+$script:sendInputCalls.Clear()
+[void](Invoke-Action ([pscustomobject]@{ action = 'key'; keys = @('Down'); repeat = 3; capture = $false }))
+Assert-Equal $script:sendInputCalls.Count 6 'repeat 3 sends 3 down/up pairs'
+Assert-Equal $script:sendInputCalls[4].events[0].vk 0x28 'repeat sends VK_DOWN'
+$script:sendInputCalls.Clear()
+$text = ('a' * 99) + "`n"
+[void](Invoke-Action ([pscustomobject]@{ action = 'type'; text = $text; clearFirst = $true; capture = $false }))
+Assert-Equal $script:sendInputCalls[0].events[0].vk 0x11 'clearFirst presses Control first'
+Assert-Equal $script:sendInputCalls[1].events[0].vk 0x41 'clearFirst presses A'
+Assert-Equal $script:sendInputCalls[4].events[0].vk 0x08 'clearFirst presses Backspace'
+Assert-Equal $script:sendInputCalls.Count 8 '4 chord + 2 backspace + 2 text batches'
+Assert-Equal $script:sendInputCalls[6].count 128 'first text batch is 64 chars'
+Assert-Equal $script:sendInputCalls[7].count 72 'second text batch is 36 chars'
+Assert-Equal $script:sendInputCalls[7].events[70].vk 0x0D 'newline becomes VK_RETURN'
+Assert-Equal $script:sendInputCalls[6].events[0].scan 0x61 'unicode scan code for a'
+Assert-Equal $script:sendInputCalls[6].size ([EchoFlowWin.Native]::InputSize) 'cached INPUT size'
+
+# 11. wait_until timeout is a session-safe status, not an error
+$wt = Invoke-Action ([pscustomobject]@{ action = 'wait_until'; condition = 'window_title_contains'; text = 'echoflow-never-matching-title-zz'; timeoutMs = 200; capture = $false })
+Assert-Equal $wt.status 'timeout' 'wait_until timeout status'
+Assert-Equal $wt.matched $false 'wait_until not matched'
+Assert-Equal $wt.ok $true 'wait_until ok'
+Assert-True ($wt.polls -ge 1) 'wait_until polled'
+$still = Invoke-Action ([pscustomobject]@{ action = 'screenshot' })
+Assert-Equal $still.ok $true 'session alive after timeout'
+
+Write-Host 'windows-desktop.ps1 unit tests passed (11/11)'

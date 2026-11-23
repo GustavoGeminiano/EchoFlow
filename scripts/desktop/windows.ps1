@@ -4,8 +4,67 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (-not ([System.Management.Automation.PSTypeName]'EchoFlowWin.Native').Type) {
-Add-Type -TypeDefinition @"
+function Get-EchoFlowCacheDir {
+  foreach ($base in @($env:LOCALAPPDATA, $env:TEMP)) {
+    if ([string]::IsNullOrEmpty($base)) { continue }
+    $dir = Join-Path $base 'EchoFlow\cache'
+    try {
+      [void](New-Item -ItemType Directory -Force -Path $dir)
+      return $dir
+    } catch {
+    }
+  }
+  return $null
+}
+
+# Compiles C# once per source hash into a cached DLL; later runs only Add-Type -Path (no csc.exe).
+function Import-EchoFlowType([string]$typeName, [string]$source, [string[]]$refs, [string]$tag) {
+  if (([System.Management.Automation.PSTypeName]$typeName).Type) { return }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $key = $source + '|' + ($refs -join '|') + '|' + [Environment]::Version
+    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))
+  } finally {
+    $sha.Dispose()
+  }
+  $hash = (-join ($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)
+  $dir = Get-EchoFlowCacheDir
+  if ($null -ne $dir) {
+    $dll = Join-Path $dir "EchoFlowWin-$tag-$hash.dll"
+    if (-not (Test-Path -LiteralPath $dll)) {
+      $tmpDll = Join-Path $dir ("EchoFlowWin-$tag-$hash.$PID." + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.dll')
+      try {
+        if ($refs.Count -gt 0) {
+          Add-Type -TypeDefinition $source -ReferencedAssemblies $refs -OutputAssembly $tmpDll -OutputType Library
+        } else {
+          Add-Type -TypeDefinition $source -OutputAssembly $tmpDll -OutputType Library
+        }
+        try {
+          [System.IO.File]::Move($tmpDll, $dll)
+        } catch {
+          # Another worker won the race; its DLL is identical (same hash).
+          Remove-Item -LiteralPath $tmpDll -Force -ErrorAction SilentlyContinue
+        }
+      } catch {
+        Remove-Item -LiteralPath $tmpDll -Force -ErrorAction SilentlyContinue
+      }
+    }
+    if (Test-Path -LiteralPath $dll) {
+      try {
+        Add-Type -Path $dll
+        if (([System.Management.Automation.PSTypeName]$typeName).Type) { return }
+      } catch {
+      }
+    }
+  }
+  if ($refs.Count -gt 0) {
+    Add-Type -TypeDefinition $source -ReferencedAssemblies $refs
+  } else {
+    Add-Type -TypeDefinition $source
+  }
+}
+
+$script:InputSource = @"
 using System;
 using System.Runtime.InteropServices;
 
@@ -57,10 +116,21 @@ namespace EchoFlowWin {
     // Built in C#: PowerShell assigns nested struct fields on a copy, which silently sends empty INPUTs.
     public static INPUT Mouse(uint flags, int data) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
     public static INPUT Key(ushort vk, ushort scan, uint flags) { INPUT i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; return i; }
+    public static readonly int InputSize = Marshal.SizeOf(typeof(INPUT));
+    // One down/up pair per UTF-16 unit (KEYEVENTF_UNICODE); newline becomes VK_RETURN.
+    public static INPUT[] TextInputs(string text) {
+      INPUT[] r = new INPUT[text.Length * 2];
+      for (int k = 0; k < text.Length; k++) {
+        char c = text[k];
+        if (c == '\n') { r[2 * k] = Key(0x0D, 0, 0); r[2 * k + 1] = Key(0x0D, 0, 2); }
+        else { r[2 * k] = Key(0, c, 4); r[2 * k + 1] = Key(0, c, 6); }
+      }
+      return r;
+    }
   }
 }
 "@
-}
+Import-EchoFlowType 'EchoFlowWin.Native' $script:InputSource @() 'input'
 
 function New-MouseInput([uint32]$flags, [int]$mouseData = 0) {
   return [EchoFlowWin.Native]::Mouse($flags, $mouseData)
@@ -83,7 +153,7 @@ function Invoke-Sleep([int]$ms) {
 }
 
 function Send-Inputs([EchoFlowWin.INPUT[]]$inputs, [bool]$ignoreFailure = $false) {
-  $size = [System.Runtime.InteropServices.Marshal]::SizeOf([type][EchoFlowWin.INPUT])
+  $size = [EchoFlowWin.Native]::InputSize
   $sent = Invoke-SendInput ([uint32]$inputs.Length) $inputs $size
   if (-not $ignoreFailure -and $sent -ne $inputs.Length) {
     $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
@@ -140,13 +210,17 @@ Add-Type -AssemblyName WindowsBase
 $uiaRefs = @(
   [System.Windows.Automation.AutomationElement].Assembly.Location,
   [System.Windows.Automation.ControlType].Assembly.Location,
-  [System.Windows.Rect].Assembly.Location
+  [System.Windows.Rect].Assembly.Location,
+  [System.Drawing.Bitmap].Assembly.Location
 )
 
-if (-not ([System.Management.Automation.PSTypeName]'EchoFlowWin.UiaHelper').Type) {
-Add-Type -ReferencedAssemblies $uiaRefs -TypeDefinition @"
+$script:UiaSource = @"
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -266,15 +340,34 @@ namespace EchoFlowWin {
       throw new Exception("Window not found matching: " + titleSubstring);
     }
 
-    private static List<UiElementInfo> Traverse(AutomationElement target, int monLeft, int monTop, int monWidth, int monHeight, out bool sawDocument) {
+    private static CacheRequest BuildCacheRequest() {
+      // One cross-process call per expanded node fetches its children plus these properties.
+      CacheRequest cr = new CacheRequest();
+      cr.TreeScope = TreeScope.Element | TreeScope.Children;
+      cr.TreeFilter = Automation.ControlViewCondition;
+      cr.Add(AutomationElement.ControlTypeProperty);
+      cr.Add(AutomationElement.IsOffscreenProperty);
+      cr.Add(AutomationElement.IsEnabledProperty);
+      cr.Add(AutomationElement.BoundingRectangleProperty);
+      cr.Add(AutomationElement.AutomationIdProperty);
+      cr.Add(AutomationElement.NameProperty);
+      return cr;
+    }
+
+    private static List<UiElementInfo> Traverse(AutomationElement target, int monLeft, int monTop, int monWidth, int monHeight, out bool sawDocument, string needle = null) {
       sawDocument = false;
-      TreeWalker walker = TreeWalker.ControlViewWalker;
+      // Mode Full (not None): nodes must stay live so GetUpdatedCache can expand their children.
+      CacheRequest cr = BuildCacheRequest();
       Queue<AutomationElement> q = new Queue<AutomationElement>();
-      q.Enqueue(target);
-      int visited = 0;
-      int startTick = Environment.TickCount;
       List<UiElementInfo> tier1 = new List<UiElementInfo>();
       List<UiElementInfo> tier2 = new List<UiElementInfo>();
+      try {
+        q.Enqueue(target.GetUpdatedCache(cr));
+      } catch {
+        return tier1;
+      }
+      int visited = 0;
+      int startTick = Environment.TickCount;
 
       while (q.Count > 0 && visited < 4000 && unchecked(Environment.TickCount - startTick) < 4500) {
         AutomationElement el = q.Dequeue();
@@ -283,34 +376,50 @@ namespace EchoFlowWin {
 
         AutomationElement.AutomationElementInformation cur;
         try {
-          cur = el.Current;
+          cur = el.Cached;
         } catch {
           continue;
         }
 
-        string ct = cur.ControlType != null ? cur.ControlType.ProgrammaticName : "";
+        string ct;
+        bool offscreen;
+        bool enabled;
+        Rect r;
+        string aidRaw;
+        string nameRaw;
+        try {
+          ct = cur.ControlType != null ? cur.ControlType.ProgrammaticName : "";
+          offscreen = cur.IsOffscreen;
+          enabled = cur.IsEnabled;
+          r = cur.BoundingRectangle;
+          aidRaw = cur.AutomationId;
+          nameRaw = cur.Name;
+        } catch {
+          continue;
+        }
         if (ct.StartsWith("ControlType.", StringComparison.Ordinal)) {
           ct = ct.Substring("ControlType.".Length);
         }
         if (ct == "Document") sawDocument = true;
 
-        bool offscreen = cur.IsOffscreen;
         if (!isRoot && offscreen) continue;
 
         if (q.Count < 8000) {
           try {
-            AutomationElement ch = walker.GetFirstChild(el);
-            while (ch != null && q.Count < 8000) {
-              q.Enqueue(ch);
-              ch = walker.GetNextSibling(ch);
+            AutomationElement expanded = isRoot ? el : el.GetUpdatedCache(cr);
+            AutomationElementCollection kids = expanded.CachedChildren;
+            if (kids != null) {
+              foreach (AutomationElement ch in kids) {
+                if (q.Count >= 8000) break;
+                q.Enqueue(ch);
+              }
             }
           } catch {
           }
         }
 
-        if (isRoot || !cur.IsEnabled) continue;
+        if (isRoot || !enabled) continue;
 
-        Rect r = cur.BoundingRectangle;
         if (r.IsEmpty || double.IsNaN(r.X) || double.IsNaN(r.Y) || double.IsInfinity(r.Width) || double.IsInfinity(r.Height)) continue;
         if (r.Width <= 0 || r.Height <= 0) continue;
 
@@ -327,8 +436,16 @@ namespace EchoFlowWin {
         int cx = Math.Max(0, Math.Min(monWidth - 1, bx + bw / 2));
         int cy = Math.Max(0, Math.Min(monHeight - 1, by + bh / 2));
 
-        string aid = cur.AutomationId ?? "";
-        string name = Truncate(cur.Name, 120);
+        string aid = aidRaw ?? "";
+        string name = Truncate(nameRaw, 120);
+
+        if (needle != null) {
+          if (name.IndexOf(needle, StringComparison.OrdinalIgnoreCase) < 0) continue;
+          List<UiElementInfo> found = new List<UiElementInfo>(1);
+          found.Add(new UiElementInfo { id = 1, name = name, controlType = ct, automationId = aid,
+            bounds = new UiBox { x = bx, y = by, width = bw, height = bh }, center = new UiPoint { x = cx, y = cy } });
+          return found;
+        }
 
         if (SkippedContainers.Contains(ct)) continue;
         if (ct == "Document" && aid == "RootWebArea") continue;
@@ -386,10 +503,134 @@ namespace EchoFlowWin {
         elements = items.ToArray()
       };
     }
+
+    public static UiElementInfo FindByName(string titleSubstring, string needle, int monLeft, int monTop, int monWidth, int monHeight) {
+      AutomationElement target = FindTargetWindow(titleSubstring, monLeft, monTop, monWidth, monHeight);
+      bool sawDocument;
+      List<UiElementInfo> items = Traverse(target, monLeft, monTop, monWidth, monHeight, out sawDocument, needle);
+      return items.Count > 0 ? items[0] : null;
+    }
+
+    private static string WindowTitle(IntPtr hWnd) {
+      int len = GetWindowTextLength(hWnd);
+      if (len <= 0) return "";
+      StringBuilder sb = new StringBuilder(len + 1);
+      GetWindowText(hWnd, sb, sb.Capacity);
+      return sb.ToString();
+    }
+
+    public static string ForegroundTitle() {
+      IntPtr fg = GetForegroundWindow();
+      return fg == IntPtr.Zero ? null : WindowTitle(fg);
+    }
+
+    // Foreground title first, then any visible non-minimized top-level window.
+    public static string FindVisibleTitle(string needle) {
+      string fgTitle = ForegroundTitle();
+      if (fgTitle != null && fgTitle.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) return fgTitle;
+      string hit = null;
+      EnumWindows((hWnd, lParam) => {
+        if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+        string t = WindowTitle(hWnd);
+        if (t.IndexOf(needle, StringComparison.OrdinalIgnoreCase) < 0) return true;
+        hit = t;
+        return false;
+      }, IntPtr.Zero);
+      return hit;
+    }
+  }
+
+  public static class Imaging {
+    private static ImageCodecInfo jpegCodec;
+
+    private static ImageCodecInfo JpegCodec() {
+      if (jpegCodec == null) {
+        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) {
+          if (c.FormatID == ImageFormat.Jpeg.Guid) { jpegCodec = c; break; }
+        }
+      }
+      return jpegCodec;
+    }
+
+    // Resizes (when outW/outH differ) and encodes; returns base64.
+    public static string Encode(Bitmap src, int outW, int outH, string fmt, int quality) {
+      Bitmap work = src;
+      if (outW > 0 && outH > 0 && (outW != src.Width || outH != src.Height)) {
+        work = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
+        using (Graphics g = Graphics.FromImage(work)) {
+          g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+          g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+          g.DrawImage(src, new Rectangle(0, 0, outW, outH), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
+        }
+      }
+      try {
+        using (MemoryStream ms = new MemoryStream()) {
+          if (fmt == "jpeg") {
+            using (EncoderParameters ep = new EncoderParameters(1)) {
+              ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+              work.Save(ms, JpegCodec(), ep);
+            }
+          } else {
+            work.Save(ms, ImageFormat.Png);
+          }
+          return Convert.ToBase64String(ms.ToArray());
+        }
+      } finally {
+        if (!object.ReferenceEquals(work, src)) work.Dispose();
+      }
+    }
+
+    public const int ThumbWidth = 96;
+
+    // Grayscale 96xN thumbnail used for cheap screen_changed / screen_stable diffs.
+    public static byte[] Thumb(Bitmap src) {
+      int tw = ThumbWidth;
+      int th = Math.Max(1, (int)Math.Round((double)ThumbWidth * src.Height / Math.Max(1, src.Width)));
+      using (Bitmap small = new Bitmap(tw, th, PixelFormat.Format24bppRgb)) {
+        using (Graphics g = Graphics.FromImage(small)) {
+          g.InterpolationMode = InterpolationMode.Bilinear;
+          g.DrawImage(src, new Rectangle(0, 0, tw, th), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
+        }
+        BitmapData bd = small.LockBits(new Rectangle(0, 0, tw, th), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try {
+          byte[] raw = new byte[bd.Stride * th];
+          Marshal.Copy(bd.Scan0, raw, 0, raw.Length);
+          byte[] luma = new byte[tw * th];
+          for (int y = 0; y < th; y++) {
+            for (int x = 0; x < tw; x++) {
+              int o = y * bd.Stride + x * 3;
+              luma[y * tw + x] = (byte)((raw[o] * 29 + raw[o + 1] * 150 + raw[o + 2] * 77) >> 8);
+            }
+          }
+          return luma;
+        } finally {
+          small.UnlockBits(bd);
+        }
+      }
+    }
+
+    public static byte[] GrabThumb(int left, int top, int width, int height) {
+      using (Bitmap bmp = new Bitmap(width, height, PixelFormat.Format24bppRgb)) {
+        using (Graphics g = Graphics.FromImage(bmp)) {
+          g.CopyFromScreen(left, top, 0, 0, new System.Drawing.Size(width, height));
+        }
+        return Thumb(bmp);
+      }
+    }
+
+    // Percent of thumbnail pixels whose luma moved by more than 24 levels.
+    public static double DiffPct(byte[] a, byte[] b) {
+      if (a == null || b == null || a.Length != b.Length || a.Length == 0) return 100.0;
+      int changed = 0;
+      for (int i = 0; i < a.Length; i++) {
+        if (Math.Abs(a[i] - b[i]) > 24) changed++;
+      }
+      return 100.0 * changed / a.Length;
+    }
   }
 }
 "@
-}
+Import-EchoFlowType 'EchoFlowWin.Imaging' $script:UiaSource $uiaRefs 'uia'
 
 $script:opened = $false
 $script:monitors = @()
@@ -397,6 +638,9 @@ $script:selected = 0
 $script:lastElements = @()
 $script:lastElementsMonitor = $null
 $script:hasLastElements = $false
+# Per-monitor screenshot size of the last capture: incoming x/y are in that space.
+$script:coordSpaces = @{}
+$script:lastThumbs = @{}
 
 function Get-AllScreens {
   return @([System.Windows.Forms.Screen]::AllScreens)
@@ -454,9 +698,27 @@ function Select-Monitor($index) {
   return $script:monitors[$idx]
 }
 
+function Get-CoordSpace($m) {
+  $cs = $script:coordSpaces[[int]$m.id]
+  if ($null -eq $cs) { return @{ width = [int]$m.width; height = [int]$m.height; scale = 1.0 } }
+  return $cs
+}
+
+# scale/maxWidth only ever shrink: s = min(1, scale, maxWidth / nativeWidth).
+function Resolve-CoordSpace($m, $a) {
+  $s = 1.0
+  if ($null -ne $a -and $null -ne $a.scale) { $s = [Math]::Min(1.0, [double]$a.scale) }
+  if ($null -ne $a -and $null -ne $a.maxWidth -and ([double]$a.maxWidth / $m.width) -lt $s) { $s = [double]$a.maxWidth / $m.width }
+  if ($s -ge 1.0) { return @{ width = [int]$m.width; height = [int]$m.height; scale = 1.0 } }
+  $w = [Math]::Max(1, [int][Math]::Round($m.width * $s))
+  $h = [Math]::Max(1, [int][Math]::Round($m.height * $s))
+  return @{ width = $w; height = $h; scale = [Math]::Round($w / [double]$m.width, 6) }
+}
+
 function Validate-Point($index, [double]$x, [double]$y) {
   $m = Select-Monitor $index
-  if ($x -lt 0 -or $x -ge $m.width -or $y -lt 0 -or $y -ge $m.height) {
+  $cs = Get-CoordSpace $m
+  if ($x -lt 0 -or $x -ge $cs.width -or $y -lt 0 -or $y -ge $cs.height) {
     throw 'Coordinates outside the selected monitor screenshot'
   }
   return $m
@@ -524,7 +786,7 @@ function Extract-Elements($windowFilter) {
   }
 }
 
-function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75) {
+function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75, [int]$OutW = 0, [int]$OutH = 0) {
   $bmp = New-Object System.Drawing.Bitmap($m.width, $m.height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   try {
@@ -532,44 +794,25 @@ function Invoke-CaptureBitmap($m, [bool]$DrawMarks = $false, [string]$Fmt = 'png
     if ($DrawMarks) {
       Draw-Marks $g $script:lastElements $m.width $m.height
     }
-    $ms = New-Object System.IO.MemoryStream
-    try {
-      if ($Fmt -eq 'jpeg') {
-        $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
-        $encParams = New-Object System.Drawing.Imaging.EncoderParameters(1)
-        $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$Quality)
-        $bmp.Save($ms, $codec, $encParams)
-      } else {
-        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-      }
-      $b64 = [Convert]::ToBase64String($ms.ToArray())
-    } finally {
-      $ms.Dispose()
-    }
+    $script:lastThumbs[[int]$m.id] = [EchoFlowWin.Imaging]::Thumb($bmp)
+    return [EchoFlowWin.Imaging]::Encode($bmp, $OutW, $OutH, $Fmt, $Quality)
   } finally {
     $g.Dispose()
     $bmp.Dispose()
   }
-  return $b64
 }
 
-function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75) {
-  if (-not $script:opened -or $script:monitors.Count -eq 0) {
-    throw 'Call open first'
-  }
-  $m = $script:monitors[$script:selected]
-  $outFmt = if ($Fmt -eq 'jpeg') { 'jpeg' } else { 'png' }
-  $mimeType = if ($outFmt -eq 'jpeg') { 'image/jpeg' } else { 'image/png' }
-  $b64 = Invoke-CaptureBitmap $m $DrawMarks $outFmt $Quality
+function Get-ScreenInfo($m) {
+  $cs = Get-CoordSpace $m
   return @{
     ok = $true
-    image = $b64
-    width = $m.width
-    height = $m.height
+    width = $cs.width
+    height = $cs.height
+    coordinateWidth = $m.width
+    coordinateHeight = $m.height
+    scale = $cs.scale
     logicalWidth = $m.width
     logicalHeight = $m.height
-    format = $outFmt
-    mimeType = $mimeType
     monitor = $script:selected
     monitors = (Get-MonitorsMetadata)
     coordinateSpace = 'screenshot-pixels'
@@ -580,11 +823,72 @@ function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Q
   }
 }
 
-function Move-Pointer([double]$x, [double]$y, $index = $null) {
+function Capture-Screen([bool]$DrawMarks = $false, [string]$Fmt = 'png', [int]$Quality = 75, $Opts = $null) {
+  if (-not $script:opened -or $script:monitors.Count -eq 0) {
+    throw 'Call open first'
+  }
+  $m = $script:monitors[$script:selected]
+  $outFmt = if ($Fmt -eq 'jpeg') { 'jpeg' } else { 'png' }
+  $mimeType = if ($outFmt -eq 'jpeg') { 'image/jpeg' } else { 'image/png' }
+  $cs = Resolve-CoordSpace $m $Opts
+  $b64 = Invoke-CaptureBitmap $m $DrawMarks $outFmt $Quality $cs.width $cs.height
+  $script:coordSpaces[[int]$m.id] = $cs
+  $reply = Get-ScreenInfo $m
+  $reply['image'] = $b64
+  $reply['format'] = $outFmt
+  $reply['mimeType'] = $mimeType
+  return $reply
+}
+
+# Screen-info reply without capture (includeImage:false).
+function New-NoCaptureReply {
+  $reply = Get-ScreenInfo $script:monitors[$script:selected]
+  $reply['captured'] = $false
+  return $reply
+}
+
+function Get-ScaledElements($elements, $m) {
+  $cs = Get-CoordSpace $m
+  if ($cs.scale -ge 1.0) { return $elements }
+  $fx = $cs.width / [double]$m.width
+  $fy = $cs.height / [double]$m.height
+  $list = New-Object System.Collections.ArrayList
+  foreach ($el in $elements) {
+    [void]$list.Add(@{
+      id = $el.id
+      name = $el.name
+      controlType = $el.controlType
+      automationId = $el.automationId
+      bounds = @{
+        x = [int][Math]::Floor($el.bounds.x * $fx)
+        y = [int][Math]::Floor($el.bounds.y * $fy)
+        width = [Math]::Max(1, [int][Math]::Round($el.bounds.width * $fx))
+        height = [Math]::Max(1, [int][Math]::Round($el.bounds.height * $fy))
+      }
+      center = @{
+        x = [Math]::Min($cs.width - 1, [int][Math]::Floor($el.center.x * $fx))
+        y = [Math]::Min($cs.height - 1, [int][Math]::Floor($el.center.y * $fy))
+      }
+    })
+  }
+  return ,$list
+}
+
+# $native: x/y are already native monitor pixels (click_mark centers); otherwise screenshot pixels.
+function Move-Pointer([double]$x, [double]$y, $index = $null, [bool]$native = $false) {
   $targetIndex = if ($null -eq $index) { $script:selected } else { $index }
-  $m = Validate-Point $targetIndex $x $y
-  $px = [Math]::Min($m.width - 1, [Math]::Max(0, [int][Math]::Round($x)))
-  $py = [Math]::Min($m.height - 1, [Math]::Max(0, [int][Math]::Round($y)))
+  if ($native) {
+    $m = Select-Monitor $targetIndex
+    $nx = $x
+    $ny = $y
+  } else {
+    $m = Validate-Point $targetIndex $x $y
+    $cs = Get-CoordSpace $m
+    $nx = $x * $m.width / [double]$cs.width
+    $ny = $y * $m.height / [double]$cs.height
+  }
+  $px = [Math]::Min($m.width - 1, [Math]::Max(0, [int][Math]::Round($nx)))
+  $py = [Math]::Min($m.height - 1, [Math]::Max(0, [int][Math]::Round($ny)))
   $absX = $m.left + $px
   $absY = $m.top + $py
   if (-not (Invoke-SetCursorPos $absX $absY)) {
@@ -593,20 +897,106 @@ function Move-Pointer([double]$x, [double]$y, $index = $null) {
   }
 }
 
-function Send-UnicodeChar([char]$ch) {
-  if ($ch -eq "`n") {
-    $enterInputs = [EchoFlowWin.INPUT[]]@(
-      (New-KeyInput 0x0D 0 0),
-      (New-KeyInput 0x0D 0 2)
-    )
-    Send-Inputs $enterInputs
-    return
+# One SendInput per 64 chars instead of per char.
+function Send-Text([string]$text) {
+  if ([string]::IsNullOrEmpty($text)) { return }
+  $all = [EchoFlowWin.Native]::TextInputs($text)
+  for ($i = 0; $i -lt $all.Length; $i += 128) {
+    $n = [Math]::Min(128, $all.Length - $i)
+    $batch = New-Object EchoFlowWin.INPUT[] $n
+    [Array]::Copy($all, $i, $batch, 0, $n)
+    Send-Inputs $batch
   }
-  $inputs = [EchoFlowWin.INPUT[]]@(
-    (New-KeyInput 0 ([uint16]$ch) 4),
-    (New-KeyInput 0 ([uint16]$ch) 6)
-  )
-  Send-Inputs $inputs
+}
+
+function Send-Chord([uint16[]]$vks) {
+  $pressed = New-Object System.Collections.Generic.List[uint16]
+  try {
+    foreach ($vk in $vks) {
+      Send-Inputs @((New-KeyInput $vk 0 0))
+      $pressed.Add($vk)
+    }
+  } finally {
+    for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
+      Send-Inputs @((New-KeyInput $pressed[$i] 0 2))
+    }
+  }
+}
+
+function Get-ForegroundWindowTitle {
+  return [EchoFlowWin.UiaHelper]::ForegroundTitle()
+}
+
+function Get-ScreenThumb($m) {
+  return [EchoFlowWin.Imaging]::GrabThumb([int]$m.left, [int]$m.top, [int]$m.width, [int]$m.height)
+}
+
+function Invoke-WaitUntil($a) {
+  $cond = [string]$a.condition
+  $timeout = if ($null -ne $a.timeoutMs) { [int]$a.timeoutMs } else { 10000 }
+  $minChanged = if ($null -ne $a.minChangedPct) { [double]$a.minChangedPct } else { 1.5 }
+  $stableMs = if ($null -ne $a.stableMs) { [int]$a.stableMs } else { 400 }
+  $m = $script:monitors[$script:selected]
+  $winFilter = if ($null -ne $a.window) { [string]$a.window } else { $null }
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  $result = @{ condition = $cond; matched = $false }
+  # screen_changed baseline: the last frame this session returned for the monitor, so a change that
+  # happened during the preceding action still counts; else the first polled frame.
+  $baseline = $script:lastThumbs[[int]$m.id]
+  $result['baseline'] = if ($null -ne $baseline) { 'last_capture' } else { 'first_frame' }
+  $prev = $null
+  $prevAt = 0
+  $stableSince = $null
+  $polls = 0
+  while ($true) {
+    $polls++
+    $now = $sw.ElapsedMilliseconds
+    if ($cond -eq 'window_title_contains') {
+      $title = [EchoFlowWin.UiaHelper]::FindVisibleTitle([string]$a.text)
+      if ($null -ne $title) { $result['matched'] = $true; $result['matchedTitle'] = $title }
+    } elseif ($cond -eq 'element_appears') {
+      $hit = $null
+      try {
+        $hit = [EchoFlowWin.UiaHelper]::FindByName($winFilter, [string]$a.text, [int]$m.left, [int]$m.top, [int]$m.width, [int]$m.height)
+      } catch {
+      }
+      if ($null -ne $hit) {
+        $result['matched'] = $true
+        $result['element'] = @{ name = [string]$hit.name; controlType = [string]$hit.controlType; automationId = [string]$hit.automationId }
+      }
+    } elseif ($cond -eq 'screen_changed') {
+      $thumb = Get-ScreenThumb $m
+      if ($null -eq $baseline) {
+        $baseline = $thumb
+      } else {
+        $pct = [EchoFlowWin.Imaging]::DiffPct($baseline, $thumb)
+        $result['changedPct'] = [Math]::Round($pct, 2)
+        if ($pct -ge $minChanged) { $result['matched'] = $true }
+      }
+    } elseif ($cond -eq 'screen_stable') {
+      $thumb = Get-ScreenThumb $m
+      if ($null -ne $prev) {
+        $pct = [EchoFlowWin.Imaging]::DiffPct($prev, $thumb)
+        $result['changedPct'] = [Math]::Round($pct, 2)
+        if ($pct -lt 0.5) {
+          if ($null -eq $stableSince) { $stableSince = $prevAt }
+          if (($now - $stableSince) -ge $stableMs) { $result['matched'] = $true }
+        } else {
+          $stableSince = $null
+        }
+      }
+      $prev = $thumb
+      $prevAt = $now
+    } else {
+      throw "Unsupported wait_until condition: $cond"
+    }
+    if ($result['matched'] -or $sw.ElapsedMilliseconds -ge $timeout) { break }
+    Start-Sleep -Milliseconds ([Math]::Max(1, [Math]::Min(175, $timeout - $sw.ElapsedMilliseconds)))
+  }
+  $result['status'] = if ($result['matched']) { 'matched' } else { 'timeout' }
+  $result['polls'] = $polls
+  $result['elapsedMs'] = [int]$sw.ElapsedMilliseconds
+  return $result
 }
 
 function Resolve-VirtualKey([string]$key) {
@@ -642,15 +1032,21 @@ function Write-Reply([hashtable]$payload) {
 
 function Invoke-Action($a) {
   $act = [string]$a.action
+  $fmt = if ($null -ne $a.format -and [string]$a.format -eq 'jpeg') { 'jpeg' } else { 'png' }
+  $quality = if ($null -ne $a.quality) { [int]$a.quality } else { 75 }
+  $doCapture = ($null -eq $a.capture) -or [bool]$a.capture
   if ($act -eq 'open') {
     Initialize-Monitors
     $script:opened = $true
     $script:lastElements = @()
     $script:lastElementsMonitor = $null
     $script:hasLastElements = $false
+    $script:coordSpaces = @{}
+    $script:lastThumbs = @{}
     $initialMonitor = if ($null -ne $a.monitor) { $a.monitor } else { 0 }
     [void](Select-Monitor $initialMonitor)
-    return Capture-Screen
+    if (-not $doCapture) { return New-NoCaptureReply }
+    return Capture-Screen $false $fmt $quality $a
   }
   if ($act -eq 'close' -or $act -eq 'stop') {
     if ($act -eq 'stop') { Release-HeldInputs }
@@ -660,6 +1056,8 @@ function Invoke-Action($a) {
     $script:lastElements = @()
     $script:lastElementsMonitor = $null
     $script:hasLastElements = $false
+    $script:coordSpaces = @{}
+    $script:lastThumbs = @{}
     if ($act -eq 'stop') {
       return @{ ok = $true; stopped = $true; closed = $true; dpiAwareness = $script:dpiAwareness }
     }
@@ -684,34 +1082,38 @@ function Invoke-Action($a) {
     }
     [void](Select-Monitor $script:lastElementsMonitor)
     $targetEl = $script:lastElements[$markNum - 1]
-    Move-Pointer ([double]$targetEl.center.x) ([double]$targetEl.center.y)
+    Move-Pointer ([double]$targetEl.center.x) ([double]$targetEl.center.y) $null $true
     Send-Inputs @((New-MouseInput 0x0002))
     try {
-      Start-Sleep -Milliseconds 50
+      Start-Sleep -Milliseconds 20
     } finally {
       Send-Inputs @((New-MouseInput 0x0004))
     }
-    Start-Sleep -Milliseconds 150
-    return Capture-Screen
+    $settle = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif ($doCapture) { 150 } else { 0 }
+    if ($settle -gt 0) { Start-Sleep -Milliseconds $settle }
+    if (-not $doCapture) { return New-NoCaptureReply }
+    return Capture-Screen $false $fmt $quality $a
   }
   if ($act -eq 'select_monitor') {
     if ($null -eq $a.monitor) {
       throw 'select_monitor requires monitor'
     }
     [void](Select-Monitor $a.monitor)
-    return Capture-Screen
+    if (-not $doCapture) { return New-NoCaptureReply }
+    return Capture-Screen $false $fmt $quality $a
   } elseif ($null -ne $a.monitor) {
     [void](Select-Monitor $a.monitor)
   }
   if ($act -eq 'list_monitors') {
-    return Capture-Screen
+    if (-not $doCapture) { return New-NoCaptureReply }
+    return Capture-Screen $false $fmt $quality $a
   }
   if ($act -eq 'elements') {
     $winFilter = if ($null -ne $a.window) { [string]$a.window } else { $null }
     $drawMarks = ($null -ne $a.marks -and [bool]$a.marks)
     $extracted = Extract-Elements $winFilter
-    $reply = Capture-Screen $drawMarks
-    $reply['elements'] = $extracted.elements
+    $reply = if ($doCapture) { Capture-Screen $drawMarks $fmt $quality $a } else { New-NoCaptureReply }
+    $reply['elements'] = Get-ScaledElements $extracted.elements $script:monitors[$script:selected]
     $reply['elementsCount'] = $extracted.elements.Count
     $reply['windowTitle'] = $extracted.windowTitle
     return $reply
@@ -721,7 +1123,8 @@ function Invoke-Action($a) {
     if ($drawMarks -and (-not $script:hasLastElements -or $script:lastElementsMonitor -ne $script:selected)) {
       [void](Extract-Elements $null)
     }
-    return Capture-Screen $drawMarks
+    if (-not $doCapture) { return New-NoCaptureReply }
+    return Capture-Screen $drawMarks $fmt $quality $a
   }
   $origin = $script:selected
   $dest = $origin
@@ -734,6 +1137,7 @@ function Invoke-Action($a) {
   if ($act -in @('click', 'double_click', 'right_click', 'move', 'drag') -or ($act -eq 'scroll' -and $null -ne $a.x -and $null -ne $a.y)) {
     Move-Pointer ([double]$a.x) ([double]$a.y)
   }
+  $extraReply = $null
   if ($act -in @('click', 'double_click', 'right_click', 'drag')) {
     $downFlag = if ($act -eq 'right_click') { [uint32]0x0008 } else { [uint32]0x0002 }
     $upFlag = if ($act -eq 'right_click') { [uint32]0x0010 } else { [uint32]0x0004 }
@@ -743,36 +1147,33 @@ function Invoke-Action($a) {
       try {
         if ($act -eq 'drag') {
           Start-Sleep -Milliseconds 30
-          $m = $script:monitors[$origin]
-          $nudge = if (([double]$a.x + 8) -lt $m.width) { 8 } else { -[Math]::Min(8, [double]$a.x) }
+          $cs = Get-CoordSpace $script:monitors[$origin]
+          $nudge = if (([double]$a.x + 8) -lt $cs.width) { 8 } else { -[Math]::Min(8, [double]$a.x) }
           Move-Pointer ([double]$a.x + $nudge) ([double]$a.y) $origin
           Start-Sleep -Milliseconds 50
           Move-Pointer ([double]$a.toX) ([double]$a.toY) $dest
+          Start-Sleep -Milliseconds 50
+        } else {
+          Start-Sleep -Milliseconds 20
         }
-        Start-Sleep -Milliseconds 50
       } finally {
         Send-Inputs @((New-MouseInput $upFlag))
       }
     }
   } elseif ($act -eq 'type') {
-    foreach ($ch in ([string]$a.text).ToCharArray()) {
-      Send-UnicodeChar $ch
+    if ($null -ne $a.clearFirst -and [bool]$a.clearFirst) {
+      Send-Chord @([uint16]0x11, [uint16]0x41)
+      Send-Chord @([uint16]0x08)
     }
+    Send-Text ([string]$a.text)
   } elseif ($act -eq 'key') {
     $vks = @()
     foreach ($k in $a.keys) {
       $vks += (Resolve-VirtualKey ([string]$k))
     }
-    $pressed = New-Object System.Collections.Generic.List[uint16]
-    try {
-      foreach ($vk in $vks) {
-        Send-Inputs @((New-KeyInput $vk 0 0))
-        $pressed.Add($vk)
-      }
-    } finally {
-      for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
-        Send-Inputs @((New-KeyInput $pressed[$i] 0 2))
-      }
+    $repeat = if ($null -ne $a.repeat) { [Math]::Max(1, [Math]::Min(50, [int]$a.repeat)) } else { 1 }
+    for ($r = 0; $r -lt $repeat; $r++) {
+      Send-Chord ([uint16[]]$vks)
     }
   } elseif ($act -eq 'scroll') {
     $dx = if ($null -ne $a.dx) { [int][Math]::Round([double]$a.dx) } else { 0 }
@@ -786,11 +1187,10 @@ function Invoke-Action($a) {
   } elseif ($act -eq 'wait') {
     $ms = if ($null -ne $a.ms) { [int]$a.ms } else { 250 }
     Start-Sleep -Milliseconds $ms
+  } elseif ($act -eq 'wait_until') {
+    $extraReply = Invoke-WaitUntil $a
   }
-  $fmt = if ($null -ne $a.format -and [string]$a.format -eq 'jpeg') { 'jpeg' } else { 'png' }
-  $quality = if ($null -ne $a.quality) { [int]$a.quality } else { 75 }
-  $doCapture = ($null -eq $a.capture) -or [bool]$a.capture
-  $readOnlyAction = $act -in @('screenshot', 'list_monitors', 'select_monitor', 'elements', 'wait')
+  $readOnlyAction = $act -in @('screenshot', 'list_monitors', 'select_monitor', 'elements', 'wait', 'wait_until')
   $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif (-not $doCapture -or $readOnlyAction) { 0 } else { 150 }
   if ($settleMs -gt 0) {
     Start-Sleep -Milliseconds $settleMs
@@ -798,16 +1198,17 @@ function Invoke-Action($a) {
   if ($null -ne $a.expect -and $a.expect.kind -eq 'window_title_contains') {
     $fgTitle = Get-ForegroundWindowTitle
     if ($null -eq $fgTitle -or $fgTitle.IndexOf([string]$a.expect.text, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-      $failReply = Capture-Screen $false $fmt $quality
+      $failReply = Capture-Screen $false $fmt $quality $a
       $failReply['status'] = 'expectation_failed'
       $failReply['error'] = "Foreground window title '$fgTitle' did not contain '$($a.expect.text)'"
       return $failReply
     }
   }
-  if (-not $doCapture) {
-    return @{ ok = $true; captured = $false; monitor = $script:selected; dpiAwareness = $script:dpiAwareness }
+  $reply = if ($doCapture) { Capture-Screen $false $fmt $quality $a } else { New-NoCaptureReply }
+  if ($null -ne $extraReply) {
+    foreach ($k in $extraReply.Keys) { $reply[$k] = $extraReply[$k] }
   }
-  return Capture-Screen $false $fmt $quality
+  return $reply
 }
 
 if ($MyInvocation.InvocationName -ne '.' -and $env:ECHOFLOW_WIN32_LIB_ONLY -ne '1') {

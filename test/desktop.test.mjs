@@ -415,3 +415,57 @@ test('steps rejects budget overflow before injecting any input', async () => {
   await s.stop();
  }
 });
+
+const echoWorker = `const r=require('readline').createInterface({input:process.stdin});const png=Buffer.from('fake-png').toString('base64');r.on('line',l=>{const a=JSON.parse(l);const base={ok:true,got:a};if(a.action==='wait_until'&&a.text==='never')return console.log(JSON.stringify({...base,status:'timeout',matched:false}));console.log(JSON.stringify(a.capture===false?{...base,captured:false}:{...base,image:png}));});`;
+
+test('wave1 schema: maxWidth/scale/includeImage, key repeat, type clearFirst and wait_until validation', () => {
+  const ok = [
+    { action: 'screenshot', maxWidth: 1280 }, { action: 'screenshot', scale: 0.5 }, { action: 'elements', includeImage: false },
+    { action: 'key', keys: ['Down'], repeat: 50 }, { action: 'type', text: 'x', clearFirst: true },
+    { action: 'wait_until', condition: 'screen_stable' }, { action: 'wait_until', condition: 'screen_changed', minChangedPct: 3, timeoutMs: 200 },
+    { action: 'wait_until', condition: 'window_title_contains', text: 'Notepad', timeoutMs: 30000 },
+    { action: 'wait_until', condition: 'element_appears', text: 'OK', window: 'Dialog' },
+    { action: 'steps', steps: [{ action: 'click', x: 1, y: 1 }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 5000 }, { action: 'key', keys: ['Tab'], repeat: 3 }] },
+  ];
+  for (const a of ok) assert.equal(desktopSchema.safeParse(a).success, true, JSON.stringify(a));
+  const bad = [
+    { action: 'screenshot', maxWidth: 100 }, { action: 'screenshot', maxWidth: 4000 }, { action: 'screenshot', scale: 0 }, { action: 'screenshot', scale: 1.5 },
+    { action: 'key', keys: ['a'], repeat: 51 }, { action: 'click', x: 1, y: 1, repeat: 2 }, { action: 'key', keys: ['a'], clearFirst: true },
+    { action: 'wait_until' }, { action: 'wait_until', condition: 'window_title_contains' }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 100 },
+    { action: 'wait_until', condition: 'screen_stable', timeoutMs: 30001 }, { action: 'wait_until', condition: 'screen_stable', minChangedPct: 2 },
+    { action: 'wait', condition: 'screen_stable' }, { action: 'click', x: 1, y: 1, timeoutMs: 500 },
+    { action: 'steps', steps: [{ action: 'wait_until', condition: 'screen_stable', timeoutMs: 20000 }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 20000 }] },
+  ];
+  for (const a of bad) assert.equal(desktopSchema.safeParse(a).success, false, JSON.stringify(a));
+});
+
+test('wave1 payloads: includeImage:false skips capture, env maxWidth=balanced, wait_until timeout keeps session', async () => {
+  const prev = process.env.ECHOFLOW_CAPTURE_MAX_WIDTH;
+  process.env.ECHOFLOW_CAPTURE_MAX_WIDTH = 'balanced';
+  const s = make(undefined, undefined, 'test-harness', echoWorker);
+  try {
+    const opened = await s.execute({ action: 'open' });
+    assert.equal(opened.got.maxWidth, 1280);
+    const el = await s.execute({ action: 'elements', includeImage: false });
+    assert.equal(el.got.capture, false);
+    assert.equal(el.captured, false);
+    assert.equal(el.image, undefined);
+    const shot = await s.execute({ action: 'screenshot', maxWidth: 640, scale: 0.9 });
+    assert.deepEqual([shot.got.maxWidth, shot.got.scale, shot.captured], [640, 0.9, true]);
+    const timedOut = await s.execute({ action: 'wait_until', condition: 'window_title_contains', text: 'never', timeoutMs: 200 });
+    assert.deepEqual([timedOut.ok, timedOut.status, timedOut.matched], [true, 'timeout', false]);
+    const batch = await s.execute({ action: 'steps', steps: [
+      { action: 'key', keys: ['Down'], repeat: 2 },
+      { action: 'wait_until', condition: 'window_title_contains', text: 'never', timeoutMs: 200 },
+      { action: 'type', text: 'never-sent', clearFirst: true },
+    ] });
+    assert.deepEqual([batch.ok, batch.status, batch.abortedAt, batch.attempted, batch.completed], [true, 'timeout', 1, 2, 1]);
+    assert.equal(typeof batch.image, 'string', 'domain failure fetches a fresh frame');
+    const noImg = await s.execute({ action: 'steps', includeImage: false, steps: [{ action: 'type', text: 'x', clearFirst: true }] });
+    assert.deepEqual([noImg.got.capture, noImg.got.clearFirst, noImg.captured], [false, true, false]);
+    assert.equal((await s.execute({ action: 'screenshot' })).ok, true, 'session still alive');
+  } finally {
+    if (prev === undefined) delete process.env.ECHOFLOW_CAPTURE_MAX_WIDTH; else process.env.ECHOFLOW_CAPTURE_MAX_WIDTH = prev;
+    await s.stop();
+  }
+});
