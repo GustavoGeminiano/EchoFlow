@@ -7,3 +7,4 @@ dist/
 coverage/
 artifacts/
 __pycache__/
+native/win-worker/target/
