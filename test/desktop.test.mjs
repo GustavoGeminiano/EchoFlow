@@ -310,4 +310,108 @@ test('desktop tool description documents elements, marks, and click_mark', () =>
  assert.match(registered.config.description, /elements/i);
  assert.match(registered.config.description, /marks: true/i);
  assert.match(registered.config.description, /click_mark/i);
+ assert.match(registered.config.description, /action="steps"/i);
+});
+
+test('validates action="steps" schema rules', () => {
+ assert.equal(desktopSchema.safeParse({
+  action: 'steps',
+  steps: [
+   { action: 'click', x: 10, y: 20 },
+   { action: 'type', text: 'roblox' },
+   { action: 'key', keys: ['Enter'] },
+  ],
+ }).success, true);
+
+ for (const invalid of [
+  { action: 'steps', steps: [] },
+  { action: 'steps', steps: Array.from({ length: 6 }, () => ({ action: 'wait', ms: 10 })) },
+  { action: 'steps', steps: [{ action: 'click', x: 1, y: 1 }, { action: 'click_mark', mark: 1 }] },
+  { action: 'steps', steps: [{ action: 'click', x: 1, y: 1, monitor: 0 }, { action: 'click', x: 2, y: 2, monitor: 1 }] },
+  { action: 'steps', steps: [{ action: 'wait', ms: 2500 }, { action: 'wait', ms: 2000 }] },
+ ]) {
+  assert.equal(desktopSchema.safeParse(invalid).success, false, JSON.stringify(invalid));
+ }
+});
+
+test('steps executes intermediate actions with capture:false, writes audit per step, and preserves session on expectation_failed', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-steps-'));
+ const batchWorker = `
+  const r = require('readline').createInterface({ input: process.stdin });
+  const png = Buffer.from('fake-png-batch').toString('base64');
+  const seen = [];
+  r.on('line', l => {
+   const a = JSON.parse(l);
+   if (a.action === 'stop') { console.log(JSON.stringify({ ok: true, stopped: true })); return setTimeout(() => process.exit(0), 60); }
+   seen.push({ action: a.action, capture: a.capture, expect: a.expect ?? null });
+   if (a.expect && a.expect.kind === 'window_title_contains' && a.expect.text === 'FAIL') {
+    return console.log(JSON.stringify({ ok: true, status: 'expectation_failed', error: 'Title mismatch', image: png }));
+   }
+   if (a.capture === false) {
+    return console.log(JSON.stringify({ ok: true, captured: false, monitor: 0 }));
+   }
+   console.log(JSON.stringify({ ok: true, image: png, seen }));
+  });
+ `;
+ const s = make({ steps: 10, sessionMs: 5000, requestMs: 1000 }, dir, 'test', batchWorker);
+ try {
+  await s.execute({ action: 'open' });
+  const res = await s.execute({
+   action: 'steps',
+   steps: [
+    { action: 'click', x: 10, y: 20 },
+    { action: 'type', text: 'roblox' },
+    { action: 'key', keys: ['Enter'] },
+   ],
+  });
+  assert.equal(res.attempted, 3);
+  assert.equal(res.completed, 3);
+  assert.equal(res.seen.filter(x => x.action !== 'open').map(x => x.capture).join(','), 'false,false,true');
+
+  // Expect failure on step 1 aborts step 2 AND keeps session alive for subsequent screenshot.
+  const aborted = await s.execute({
+   action: 'steps',
+   steps: [
+    { action: 'click', x: 30, y: 40, expect: { kind: 'window_title_contains', text: 'FAIL' } },
+    { action: 'type', text: 'SHOULD_NOT_RUN' },
+   ],
+  });
+  assert.equal(aborted.status, 'expectation_failed');
+  assert.equal(aborted.attempted, 1);
+  assert.equal(aborted.completed, 0);
+  assert.equal(aborted.abortedAt, 0);
+
+  const afterFail = await s.execute({ action: 'screenshot' });
+  assert.equal(afterFail.seen.some(x => x.action === 'type' && x.capture === false && aborted.abortedAt === 0 && afterFail.seen.at(-1).action === 'screenshot'), true);
+  assert.equal(afterFail.seen.filter(x => x.action === 'type').length, 1);
+
+  // Observational stop waits for delayed worker exit.
+  const stopRes = await s.execute({ action: 'stop' });
+  assert.equal(stopRes.stopped, true);
+  assert.ok(stopRes.durationMs >= 40, `expected stop to await worker exit, got ${stopRes.durationMs}ms`);
+
+  const lines = (await readFile(join(dir, 'desktop.jsonl'), 'utf8')).trim().split('\n').map(l => JSON.parse(l));
+  const batchEntries = lines.filter(l => l.batchId);
+  assert.equal(batchEntries.length, 4);
+  assert.equal(batchEntries[0].captured, false);
+  assert.equal(batchEntries[0].after, null);
+  assert.equal(batchEntries[2].captured, true);
+  assert.ok(batchEntries[2].after);
+ } finally {
+  await s.stop();
+  await rm(dir, { recursive: true, force: true });
+ }
+});
+
+test('steps rejects budget overflow before injecting any input', async () => {
+ const s = make({ steps: 2, sessionMs: 5000, requestMs: 1000 }, undefined, 'test', worker);
+ try {
+  await s.execute({ action: 'open' });
+  await assert.rejects(
+   s.execute({ action: 'steps', steps: [{ action: 'click', x: 1, y: 1 }, { action: 'type', text: 'x' }] }),
+   /Desktop action limit reached/,
+  );
+ } finally {
+  await s.stop();
+ }
 });

@@ -7,19 +7,32 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
-export const desktopSchema = z.object({
-  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop','list_monitors','select_monitor','elements','click_mark']),
-  monitor: z.number().int().nonnegative().optional(),
-  toMonitor: z.number().int().nonnegative().optional(),
-  x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
-  toX: z.number().finite().nonnegative().optional(), toY: z.number().finite().nonnegative().optional(),
-  text: z.string().max(1000).optional(), keys: z.array(keyName).min(1).max(4).optional(),
-  dx: z.number().finite().min(-2000).max(2000).optional(), dy: z.number().finite().min(-2000).max(2000).optional(),
-  ms: z.number().int().min(0).max(5000).optional(),
-  window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
-  marks: z.boolean().optional(),
-  mark: z.number().int().positive().optional(),
-}).superRefine((a, ctx) => {
+const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait']);
+const stepExpectSchema = z.object({
+  kind: z.literal('window_title_contains'),
+  text: z.string().min(1).max(200),
+});
+
+function validateSingleActionFields(
+  a: {
+    action: string;
+    monitor?: number;
+    toMonitor?: number;
+    x?: number;
+    y?: number;
+    toX?: number;
+    toY?: number;
+    text?: string;
+    keys?: string[];
+    dx?: number;
+    dy?: number;
+    ms?: number;
+    window?: string;
+    marks?: boolean;
+    mark?: number;
+  },
+  ctx: z.RefinementCtx,
+) {
   const required: string[] = ['move','click','double_click','right_click','drag'].includes(a.action) ? ['x','y'] : [];
   if (a.action === 'drag') required.push('toX','toY');
   if (a.action === 'select_monitor') required.push('monitor');
@@ -32,8 +45,68 @@ export const desktopSchema = z.object({
   if (a.action === 'key') required.push('keys');
   if (a.action === 'scroll' && a.dx === undefined && a.dy === undefined) required.push('dy');
   for (const field of required) if (a[field as keyof typeof a] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${a.action} requires ${field}` });
+}
+
+export const desktopStepSchema = z.object({
+  action: stepActionEnum,
+  monitor: z.number().int().nonnegative().optional(),
+  toMonitor: z.number().int().nonnegative().optional(),
+  x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
+  toX: z.number().finite().nonnegative().optional(), toY: z.number().finite().nonnegative().optional(),
+  text: z.string().max(1000).optional(), keys: z.array(keyName).min(1).max(4).optional(),
+  dx: z.number().finite().min(-2000).max(2000).optional(), dy: z.number().finite().min(-2000).max(2000).optional(),
+  ms: z.number().int().min(0).max(3000).optional(),
+  mark: z.number().int().positive().optional(),
+  pauseMs: z.number().int().min(0).max(1500).optional(),
+  expect: stepExpectSchema.optional(),
+}).superRefine((a, ctx) => validateSingleActionFields(a, ctx));
+
+export const desktopSchema = z.object({
+  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','close','stop','list_monitors','select_monitor','elements','click_mark','steps']),
+  monitor: z.number().int().nonnegative().optional(),
+  toMonitor: z.number().int().nonnegative().optional(),
+  x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
+  toX: z.number().finite().nonnegative().optional(), toY: z.number().finite().nonnegative().optional(),
+  text: z.string().max(1000).optional(), keys: z.array(keyName).min(1).max(4).optional(),
+  dx: z.number().finite().min(-2000).max(2000).optional(), dy: z.number().finite().min(-2000).max(2000).optional(),
+  ms: z.number().int().min(0).max(5000).optional(),
+  window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
+  marks: z.boolean().optional(),
+  mark: z.number().int().positive().optional(),
+  format: z.enum(['png', 'jpeg']).optional(),
+  quality: z.number().int().min(1).max(100).optional(),
+  steps: z.array(desktopStepSchema).min(1).max(5).optional(),
+}).superRefine((a, ctx) => {
+  if (a.action === 'steps') {
+    if (!a.steps || a.steps.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'steps requires at least 1 step' });
+      return;
+    }
+    let totalWait = 0;
+    let targetMonitor = a.monitor;
+    a.steps.forEach((step, idx) => {
+      if (step.action === 'click_mark' && idx > 0) {
+        ctx.addIssue({ code: 'custom', path: ['steps', idx, 'action'], message: 'click_mark is only allowed at index 0 of steps' });
+      }
+      if (step.monitor !== undefined) {
+        if (targetMonitor === undefined) targetMonitor = step.monitor;
+        else if (step.monitor !== targetMonitor) {
+          ctx.addIssue({ code: 'custom', path: ['steps', idx, 'monitor'], message: 'All steps in a batch must target the same monitor' });
+        }
+      }
+      totalWait += (step.ms ?? 0) + (step.pauseMs ?? 0);
+    });
+    if (totalWait > 4000) {
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait/pause time across steps must not exceed 4000ms' });
+    }
+    return;
+  }
+  if (a.steps !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['steps'], message: 'steps is only valid when action is steps' });
+  }
+  validateSingleActionFields(a, ctx);
 });
-type Reply = { ok: boolean; image?: string; error?: string; [key: string]: unknown };
+type Reply = { ok: boolean; image?: string; error?: string; status?: string; captured?: boolean; workerTiming?: Record<string, unknown>; [key: string]: unknown };
 
 function defaultDesktopWorker() {
   if (process.platform === 'win32') {
@@ -81,7 +154,7 @@ export class DesktopSession {
     private writeScreenshot: typeof writeFile = writeFile,
   ) {}
 
-  stop(reason = 'Stopped by caller') {
+  stop(reason = 'Stopped by caller'): Promise<void> {
     this.generation++;
     this.stopped = true;
     this.stopReason = reason;
@@ -89,21 +162,31 @@ export class DesktopSession {
     const pending = this.pending;
     this.pending = undefined;
     if (pending) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
-    // Give the worker a brief chance to release held inputs/sessions before SIGKILL.
+    // Give the worker time to tear down overlay/notify and release held inputs before emergency SIGKILL.
     const child = this.child;
     this.child = undefined;
-    if (child) {
+    if (!child) return Promise.resolve();
+    return new Promise<void>(resolveStop => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killTimer);
+        resolveStop();
+      };
+      const killTimer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        done();
+      }, 3500);
+      killTimer.unref?.();
+      child.once?.('exit', done);
+      child.once?.('close', done);
       try {
         if (child.stdin?.writable) {
           child.stdin.write('{"action":"stop"}\n');
           child.stdin.end();
         }
       } catch {}
-      const killTimer = setTimeout(() => {
-        try { child.kill('SIGKILL'); } catch {}
-      }, 50);
-      killTimer.unref?.();
-      child.once?.('exit', () => clearTimeout(killTimer));
       if (process.platform === 'win32') {
         const winWorker = defaultDesktopWorker();
         if (this.command === winWorker.command && this.args.length === winWorker.args.length && this.args.every((arg, i) => arg === winWorker.args[i])) {
@@ -120,11 +203,12 @@ export class DesktopSession {
           }
         }
       }
-    }
+      if (child.exitCode !== null || child.killed) done();
+    });
   }
 
   private async audit(
-    action: z.infer<typeof desktopSchema>,
+    action: Record<string, unknown>,
     before: string | null,
     after: string | null,
     started: number,
@@ -134,10 +218,13 @@ export class DesktopSession {
     if (!this.auditDir) return;
     const dir = resolve(this.auditDir);
     await mkdir(dir, { recursive: true });
+    const ended = Date.now();
     await appendFile(
       resolve(dir, 'desktop.jsonl'),
       JSON.stringify({
-        timestamp: new Date().toISOString(),
+        timestamp: new Date(ended).toISOString(),
+        startedAt: new Date(started).toISOString(),
+        endedAt: new Date(ended).toISOString(),
         step: this.steps,
         platform: process.platform,
         harness: this.harness,
@@ -145,12 +232,47 @@ export class DesktopSession {
         params: action,
         before,
         after,
-        durationMs: Date.now() - started,
+        durationMs: ended - started,
         ok,
         stopReason: this.stopped ? this.stopReason : null,
         ...extra,
       }) + '\n',
     );
+  }
+
+  private sendWorkerCommand(payload: Record<string, unknown>): Promise<Reply> {
+    return new Promise<Reply>((resolvePromise, rejectPromise) => {
+      const timer = setTimeout(() => this.stop('Desktop request timed out'), this.limits.requestMs);
+      this.pending = { resolve: resolvePromise, reject: rejectPromise, timer };
+      this.child!.stdin.write(JSON.stringify(payload) + '\n');
+    });
+  }
+
+  private async persistAuditScreenshot(actionName: string, imageBase64: string, format: unknown, ensureActive: () => void) {
+    const buf = Buffer.from(imageBase64, 'base64');
+    let after: string | null = this.lastScreenshot;
+    if (this.auditDir) {
+      const dir = resolve(this.auditDir);
+      await mkdir(dir, { recursive: true });
+      const ext = format === 'jpeg' ? 'jpg' : 'png';
+      const file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
+      await this.writeScreenshot(resolve(dir, file), buf);
+      ensureActive();
+      after = file;
+      this.lastScreenshot = file;
+    }
+    return { after, imageBytes: buf.length };
+  }
+
+  private captureDefaults(action: { format?: 'png' | 'jpeg'; quality?: number }) {
+    const envFmt = process.env.ECHOFLOW_CAPTURE_FORMAT;
+    const format = action.format ?? (envFmt === 'jpeg' || envFmt === 'png' ? envFmt : undefined);
+    const envQ = Number.parseInt(process.env.ECHOFLOW_CAPTURE_QUALITY ?? '', 10);
+    const quality = action.quality ?? (Number.isInteger(envQ) && envQ >= 1 && envQ <= 100 ? envQ : undefined);
+    return {
+      ...(format ? { format } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+    };
   }
 
   async execute(input: unknown): Promise<Reply> {
@@ -164,7 +286,7 @@ export class DesktopSession {
     };
     try {
       if (action.action === 'stop' || action.action === 'close') {
-        this.stop('Stopped by caller');
+        await this.stop('Stopped by caller');
         const reply: Reply = {
           ok: true,
           stopped: true,
@@ -179,7 +301,7 @@ export class DesktopSession {
       operation = Symbol('desktop action');
       this.operation = operation;
       if (action.action === 'open') {
-        this.stop('Reopening session');
+        await this.stop('Reopening session');
         generation = this.generation;
         this.stopped = false;
         this.steps = 0;
@@ -215,37 +337,134 @@ export class DesktopSession {
         this.deadline = setTimeout(() => this.stop('Desktop session time limit reached; open a new session'), this.limits.sessionMs);
       }
       if (this.stopped || !this.child) throw new Error('Desktop is stopped; call open first');
+
+      if (action.action === 'steps') {
+        const steps = action.steps!;
+        if (this.steps + steps.length > this.limits.steps) {
+          this.stop('Desktop action limit reached');
+          throw new Error('Desktop action limit reached');
+        }
+        const batchId = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        let attempted = 0;
+        let completed = 0;
+        let lastReply: Reply | undefined;
+        let lastAfter: string | null = before;
+        let lastImageBytes: number | undefined;
+        for (let i = 0; i < steps.length; i++) {
+          ensureActive();
+          const sub = steps[i];
+          const subStarted = Date.now();
+          const subBefore = this.lastScreenshot;
+          const isLast = i === steps.length - 1;
+          const shouldCapture = isLast || Boolean(sub.expect);
+          const capOpts = shouldCapture ? this.captureDefaults(action) : {};
+          const payload: Record<string, unknown> = {
+            ...sub,
+            ...(sub.monitor === undefined && action.monitor !== undefined ? { monitor: action.monitor } : {}),
+            ...capOpts,
+            capture: shouldCapture,
+            settleMs: shouldCapture ? (sub.pauseMs ?? 150) : (sub.pauseMs ?? 50),
+          };
+          ++this.steps;
+          attempted++;
+          const rawSubReply = await this.sendWorkerCommand(payload);
+          ensureActive();
+          const domainFailed = rawSubReply.status === 'expectation_failed';
+          if (domainFailed && typeof rawSubReply.image !== 'string') {
+            const fallbackFrame = await this.sendWorkerCommand({
+              action: 'screenshot',
+              ...(payload.monitor !== undefined ? { monitor: payload.monitor } : {}),
+              ...this.captureDefaults(action),
+              capture: true,
+              settleMs: 0,
+            });
+            Object.assign(rawSubReply, fallbackFrame, { status: 'expectation_failed', error: rawSubReply.error });
+          }
+          let subAfter: string | null = null;
+          let imageBytes: number | undefined;
+          if (typeof rawSubReply.image === 'string') {
+            const saved = await this.persistAuditScreenshot(sub.action, rawSubReply.image, rawSubReply.format, ensureActive);
+            subAfter = saved.after;
+            imageBytes = saved.imageBytes;
+            lastAfter = subAfter;
+            lastImageBytes = imageBytes;
+          }
+          const subDurationMs = Date.now() - subStarted;
+          const subCaptured = Boolean(subAfter);
+          if (!domainFailed) completed++;
+          lastReply = {
+            ...rawSubReply,
+            step: this.steps,
+            durationMs: subDurationMs,
+            captured: subCaptured,
+            ...(subAfter ? { screenshot: subAfter } : {}),
+            ...(imageBytes !== undefined ? { imageBytes } : {}),
+          };
+          if (this.auditDir) {
+            const { image: _image, ...result } = lastReply;
+            await this.audit(sub, subBefore, subAfter, subStarted, !domainFailed, {
+              captured: subCaptured,
+              batchId,
+              batchIndex: i,
+              batchSize: steps.length,
+              result,
+            });
+          }
+          if (domainFailed) {
+            return {
+              ...lastReply,
+              ok: true,
+              status: 'expectation_failed',
+              attempted,
+              completed,
+              abortedAt: i,
+              durationMs: Date.now() - started,
+              ...(lastAfter ? { screenshot: lastAfter } : {}),
+              ...(lastImageBytes !== undefined ? { imageBytes: lastImageBytes } : {}),
+            };
+          }
+        }
+        return {
+          ...(lastReply ?? { ok: true }),
+          attempted,
+          completed,
+          durationMs: Date.now() - started,
+          ...(lastAfter ? { screenshot: lastAfter } : {}),
+          ...(lastImageBytes !== undefined ? { imageBytes: lastImageBytes } : {}),
+        };
+      }
+
       if (++this.steps > this.limits.steps) {
         this.stop('Desktop action limit reached');
         throw new Error('Desktop action limit reached');
       }
-      const rawReply = await new Promise<Reply>((resolvePromise, rejectPromise) => {
-        const timer = setTimeout(() => this.stop('Desktop request timed out'), this.limits.requestMs);
-        this.pending = { resolve: resolvePromise, reject: rejectPromise, timer };
-        this.child!.stdin.write(JSON.stringify(action) + '\n');
-      });
+      const rawReply = await this.sendWorkerCommand({ ...action, ...this.captureDefaults(action) });
       ensureActive();
       const durationMs = Date.now() - started;
       let after = this.lastScreenshot;
-      if (this.auditDir && typeof rawReply.image === 'string') {
-        const dir = resolve(this.auditDir);
-        await mkdir(dir, { recursive: true });
-        const file = `${String(++this.auditSeq).padStart(3, '0')}-${action.action}.png`;
-        await this.writeScreenshot(resolve(dir, file), Buffer.from(rawReply.image, 'base64'));
-        ensureActive();
-        after = file;
-        this.lastScreenshot = file;
+      let imageBytes: number | undefined;
+      if (typeof rawReply.image === 'string') {
+        const saved = await this.persistAuditScreenshot(action.action, rawReply.image, rawReply.format, ensureActive);
+        after = saved.after;
+        imageBytes = saved.imageBytes;
       }
-      const reply: Reply = { ...rawReply, step: this.steps, durationMs, ...(after ? { screenshot: after } : {}) };
+      const reply: Reply = {
+        ...rawReply,
+        step: this.steps,
+        durationMs,
+        captured: Boolean(typeof rawReply.image === 'string'),
+        ...(after ? { screenshot: after } : {}),
+        ...(imageBytes !== undefined ? { imageBytes } : {}),
+      };
       if (this.auditDir) {
         const { image: _image, ...result } = reply;
-        await this.audit(action, before, after, started, true, { result });
+        await this.audit(action, before, after, started, true, { captured: reply.captured, result });
       }
       ensureActive();
       return reply;
     } catch (error) {
-      if (operation && generation === this.generation && !this.stopped) this.stop((error as Error).message);
-      if (this.auditDir) await this.audit(action, before, this.lastScreenshot, started, false, { error: (error as Error).message });
+      if (operation && generation === this.generation && !this.stopped) await this.stop((error as Error).message);
+      if (this.auditDir) await this.audit(action, before, null, started, false, { captured: false, error: (error as Error).message });
       throw error;
     } finally {
       if (operation && this.operation === operation) this.operation = undefined;
@@ -256,14 +475,15 @@ export class DesktopSession {
 export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, and toMonitor for drag destination. Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => {
     try {
       const { image, ...report } = await session.execute(input);
+      const mimeType = report.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
       return { content: [{ type: 'text' as const, text: JSON.stringify(report) },
-        ...(image ? [{ type: 'image' as const, mimeType: 'image/png', data: image }] : [])] };
+        ...(image ? [{ type: 'image' as const, mimeType, data: image }] : [])] };
     } catch (error) {
       return { isError: true, content: [{ type: 'text' as const, text: (error as Error).message }] };
     }

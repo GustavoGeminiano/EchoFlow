@@ -21,15 +21,31 @@ export function gradeDesktopAutonomous({ records, observations, bytes, events, e
   const reset = observations.findIndex((o,i) => i > downloaded && o.kind === 'reset'
     && o.value === '' && o.success === 'false' && o.result === 'Aguardando confirmação');
   const modelActions = calls.map(c => c.arguments?.action);
-  const frameNames = input.map(r => r.after);
+  const capturedFrames = input.filter(r => r.captured !== false);
+  const frameNames = capturedFrames.map(r => r.after);
+  const groupedAudit = [];
+  for (const r of successfulAudit) {
+    if (r.batchId && groupedAudit.length && groupedAudit.at(-1).batchId === r.batchId) {
+      groupedAudit.at(-1).steps.push(r.params);
+    } else if (r.batchId) {
+      groupedAudit.push({ batchId: r.batchId, action: 'steps', params: { action: 'steps', steps: [r.params] }, steps: [r.params] });
+    } else {
+      groupedAudit.push({ batchId: null, action: r.action, params: r.params });
+    }
+  }
+  const callsMatchAudit = groupedAudit.length > 0 && groupedAudit.length === calls.length
+    && groupedAudit.every((entry, i) => {
+      const callArgs = calls[i].arguments ?? {};
+      if (!entry.batchId) return signature(callArgs) === signature(entry.params);
+      return callArgs.action === 'steps' && Array.isArray(callArgs.steps) && callArgs.steps.length === entry.steps.length;
+    });
   const criteria = {
     modelExitedSuccessfully: exitCode === 0 && (run ? run.turnCompleted : events.some(e => e.type === 'turn.completed')),
-    desktopMcpCalls: calls.length > 0 && ['open','click','type'].every(a => modelActions.includes(a)),
+    desktopMcpCalls: calls.length > 0 && ['open','click','type'].every(a => modelActions.includes(a) || input.some(r => r.action === a)),
     inputGranted: input.some(r => r.action === 'open' && r.result?.inputGranted === true && r.result?.grantedDevices === 3),
-    auditedModelActions: successfulAudit.length > 0 && successfulAudit.length === calls.length
-      && successfulAudit.every((r,i) => signature(calls[i].arguments) === signature(r.params)),
-    freshScreenshots: input.length > 0 && new Set(frameNames).size === frameNames.length
-      && input.every(r => screenshots?.some(s => s.file === r.after && s.validPng === true
+    auditedModelActions: callsMatchAudit,
+    freshScreenshots: capturedFrames.length > 0 && new Set(frameNames).size === frameNames.length
+      && capturedFrames.every(r => screenshots?.some(s => s.file === r.after && (s.validImage ?? s.validPng) === true
         && s.width === r.result?.width && s.height === r.result?.height)),
     formConfirmed: confirmed >= 0,
     exactDownload: confirmed >= 0 && downloaded > confirmed && Boolean(bytes?.equals(Buffer.from('id,name\n1,EchoFlow\n'))),

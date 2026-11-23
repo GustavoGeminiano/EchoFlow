@@ -1,8 +1,10 @@
 """Portable worker contract tests with fake portal/PipeWire, no graphical session."""
 import importlib.util
+import os
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -37,6 +39,12 @@ class Pipeline:
 
 class MonitorsTest(unittest.TestCase):
     def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.env_patch = patch.dict(os.environ, {
+            'ECHOFLOW_PORTAL_TOKEN_FILE': str(Path(self.tmp_dir.name) / 'portal-token'),
+            'ECHOFLOW_OVERLAY': '0',
+            'ECHOFLOW_NOTIFY': '0',
+        }).start()
         self.desktop = portal.Desktop()
         self.pipelines = [Pipeline(1440, 900), Pipeline(1700, 960)]
         self.desktop.request = Mock(side_effect=[{'session_handle':'/test'}, {}, {}, {'devices':3,'streams':[
@@ -51,6 +59,7 @@ class MonitorsTest(unittest.TestCase):
     def tearDown(self):
         self.desktop.close()
         patch.stopall()
+        self.tmp_dir.cleanup()
     def test_multiple_granted_streams_and_each_fresh_capture(self):
         options=self.desktop.request.call_args_list[2].args[3][-1]
         self.assertIs(options['multiple'],True)
@@ -104,5 +113,103 @@ class MonitorsTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Invalid PNG'):d.open()
         self.assertEqual(d.monitors,[])
         self.close_fd.assert_any_call(99)
+
+    def test_persist_mode_saves_reuses_and_recovers_stale_restore_token(self):
+        token_file = Path(self.tmp_dir.name) / 'nested' / 'restore-token'
+        with patch.dict(os.environ, {'ECHOFLOW_PORTAL_TOKEN_FILE': str(token_file), 'ECHOFLOW_OVERLAY': '0', 'ECHOFLOW_NOTIFY': '0'}):
+            d = portal.Desktop()
+            d.request = Mock(side_effect=[
+                {'session_handle': '/s1'}, {}, {},
+                {'devices': 3, 'restore_token': 'tok-abc-1', 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+            ])
+            d.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 55))
+            d.call = Mock(return_value=())
+            with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                res1 = d.open()
+            self.assertTrue(res1['permissionPersisted'])
+            self.assertFalse(res1['restoredWithoutPrompt'])
+            self.assertEqual(token_file.read_text(encoding='utf-8'), 'tok-abc-1')
+            select_opts_1 = d.request.call_args_list[1].args[3][-1]
+            self.assertEqual(select_opts_1['persist_mode'], 2)
+            self.assertNotIn('restore_token', select_opts_1)
+            d.close()
+
+            # Second open sends tok-abc-1 and persists rotated tok-abc-2
+            d2 = portal.Desktop()
+            d2.request = Mock(side_effect=[
+                {'session_handle': '/s2'}, {}, {},
+                {'devices': 3, 'restore_token': 'tok-abc-2', 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+            ])
+            d2.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 56))
+            d2.call = Mock(return_value=())
+            with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                res2 = d2.open()
+            self.assertTrue(res2['permissionPersisted'])
+            self.assertTrue(res2['restoredWithoutPrompt'])
+            select_opts_2 = d2.request.call_args_list[1].args[3][-1]
+            self.assertEqual(select_opts_2['restore_token'], 'tok-abc-1')
+            self.assertEqual(token_file.read_text(encoding='utf-8'), 'tok-abc-2')
+            d2.close()
+
+            # Third open: if saved token causes Start to fail, clear token and retry once cleanly without restore_token
+            d3 = portal.Desktop()
+            d3.request = Mock(side_effect=[
+                {'session_handle': '/s3-fail'}, {}, {}, RuntimeError('stale token rejected'),
+                {'session_handle': '/s3-ok'}, {}, {}, {'devices': 3, 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+            ])
+            d3.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 57))
+            d3.call = Mock(return_value=())
+            with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                res3 = d3.open()
+            self.assertFalse(res3['restoredWithoutPrompt'])
+            self.assertFalse(token_file.exists())
+            d3.close()
+
+    def test_close_sends_completion_notification_only_after_successful_open(self):
+        with patch.dict(os.environ, {'ECHOFLOW_OVERLAY': '0', 'ECHOFLOW_NOTIFY': '1', 'DISPLAY': ':0'}):
+            d = portal.Desktop()
+            d.request = Mock(side_effect=[
+                {'session_handle': '/s-notify'}, {}, {},
+                {'devices': 3, 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+            ])
+            d.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 58))
+            d.call = Mock(return_value=())
+            with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                d.open()
+            d.close()
+            notify_calls = [c for c in d.bus.call_sync.call_args_list if c.args[0] == portal.NOTIFICATIONS_BUS and c.args[3] == 'Notify']
+            self.assertEqual(len(notify_calls), 1)
+            self.assertEqual(notify_calls[0].args[4][3], 'EchoFlow concluído')
+
+    def test_capture_false_and_expect_domain_failure_preserve_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token_file = os.path.join(tmp, 'restore-token')
+            with open(token_file, 'w', encoding='utf-8') as f:
+                f.write('saved-tok')
+            with patch.dict(os.environ, {'ECHOFLOW_PORTAL_TOKEN_FILE': token_file, 'ECHOFLOW_OVERLAY': '0', 'ECHOFLOW_NOTIFY': '0'}):
+                d = portal.Desktop()
+                # User cancel (response 1) must not clear saved restore token.
+                d.request = Mock(side_effect=[{'session_handle': '/s-cancel'}, {}, {}, RuntimeError('Portal permission cancelled or denied (response 1)')])
+                with self.assertRaises(RuntimeError):
+                    d.open()
+                self.assertTrue(os.path.exists(token_file))
+
+                d.request = Mock(side_effect=[
+                    {'session_handle': '/s-batch'}, {}, {},
+                    {'devices': 3, 'streams': [(101, {'size': (1440, 900), 'position': (0, 0)})]},
+                ])
+                d.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 58))
+                d.call = Mock(return_value=())
+                with patch.object(portal.Gst, 'parse_launch', return_value=Pipeline(1440, 900), create=True):
+                    d.open()
+                r1 = d.action({'action': 'click', 'x': 10, 'y': 20, 'capture': False, 'settleMs': 0})
+                self.assertEqual(r1['captured'], False)
+                self.assertIn('workerTiming', r1)
+                r2 = d.action({'action': 'click', 'x': 10, 'y': 20, 'expect': {'kind': 'window_title_contains', 'text': 'Chrome'}})
+                self.assertEqual(r2['status'], 'expectation_failed')
+                self.assertIsNotNone(d.session)
+                r3 = d.action({'action': 'screenshot'})
+                self.assertEqual(r3['width'], 1440)
+                d.close()
 
 if __name__=='__main__':unittest.main()

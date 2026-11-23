@@ -5,6 +5,99 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+const verifiedStepSchema = z.object({
+  action: z.enum(['click', 'fill']),
+  selector: z.string().min(1).max(200),
+  text: z.string().max(2000).optional(),
+  expect: z.object({
+    selector: z.string().min(1).max(200),
+    kind: z.enum(['text', 'value']),
+    equals: z.string().max(2000),
+  }),
+}).superRefine((s, ctx) => {
+  if (s.action === 'fill' && s.text === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['text'], message: 'fill step requires text' });
+  }
+});
+
+async function readPageState(page: Page) {
+  return page.evaluate(() => {
+    const msg = document.querySelector('#message') as HTMLInputElement | HTMLTextAreaElement | null;
+    const res = document.querySelector('#result') as HTMLElement | null;
+    return {
+      value: msg && typeof msg.value === 'string' ? msg.value : null,
+      result: res ? res.textContent : null,
+      success: res ? res.getAttribute('data-success') : null,
+    };
+  });
+}
+
+async function collectInteractiveElements(page: Page, limit = 100) {
+  return page.evaluate((maxItems: number) => {
+    const isVisible = (el: Element) => {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    const uniqueSelector = (el: Element): string | null => {
+      const esc = (v: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(v) : v.replace(/([^\w-])/g, '\\$1'));
+      const candidates: string[] = [];
+      const id = el.getAttribute('id');
+      if (id) candidates.push(`#${esc(id)}`);
+      const testId = el.getAttribute('data-testid');
+      if (testId) candidates.push(`[data-testid="${testId.replace(/"/g, '\\"')}"]`);
+      const name = el.getAttribute('name');
+      if (name) candidates.push(`${el.tagName.toLowerCase()}[name="${name.replace(/"/g, '\\"')}"]`);
+      const aria = el.getAttribute('aria-label');
+      if (aria) candidates.push(`${el.tagName.toLowerCase()}[aria-label="${aria.replace(/"/g, '\\"')}"]`);
+      for (const sel of candidates) {
+        try {
+          if (document.querySelectorAll(sel).length === 1) return sel;
+        } catch {}
+      }
+      // Fallback CSS path using nth-of-type when unique attributes are absent.
+      const parts: string[] = [];
+      let cur: Element | null = el;
+      while (cur && cur.nodeType === 1 && cur !== document.body) {
+        let seg = cur.tagName.toLowerCase();
+        const parent: Element | null = cur.parentElement;
+        if (parent) {
+          const sameTag = Array.from(parent.children).filter(c => c.tagName === cur!.tagName);
+          if (sameTag.length > 1) seg += `:nth-of-type(${sameTag.indexOf(cur) + 1})`;
+        }
+        parts.unshift(seg);
+        const full = parts.join(' > ');
+        try {
+          if (document.querySelectorAll(full).length === 1) return full;
+        } catch {}
+        cur = parent;
+      }
+      return null;
+    };
+    const nodes = Array.from(document.querySelectorAll('a, button, input, select, textarea, [role="button"], [role="link"], [role="textbox"], [tabindex]'));
+    const visible = nodes.filter(isVisible);
+    const items = [];
+    for (const el of visible) {
+      if (items.length >= maxItems) break;
+      const selector = uniqueSelector(el);
+      if (!selector) continue;
+      const inputEl = el as HTMLInputElement;
+      const isPassword = el.tagName.toLowerCase() === 'input' && inputEl.type?.toLowerCase() === 'password';
+      items.push({
+        tag: el.tagName.toLowerCase(),
+        role: el.getAttribute('role') ?? (el.tagName.toLowerCase() === 'a' ? 'link' : el.tagName.toLowerCase() === 'button' ? 'button' : null),
+        type: el.tagName.toLowerCase() === 'input' ? (inputEl.type || 'text') : null,
+        name: (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().slice(0, 80),
+        selector,
+        disabled: Boolean((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true'),
+        ...(isPassword ? {} : 'value' in inputEl && typeof inputEl.value === 'string' && inputEl.value.length > 0 ? { value: inputEl.value.slice(0, 120) } : {}),
+      });
+    }
+    return { elements: items, totalVisible: visible.length, truncated: visible.length > items.length };
+  }, limit);
+}
+
 export function registerBrowser(server: McpServer) {
   const origin = new URL(process.env.ECHOFLOW_FIXTURE_URL ?? 'http://127.0.0.1:4317').origin;
   if (new URL(origin).hostname !== '127.0.0.1') throw new Error('Fixture must use IPv4 loopback');
@@ -14,34 +107,86 @@ export function registerBrowser(server: McpServer) {
   let auditSequence = 0;
   const close = async () => { await browser?.close(); browser = undefined; page = undefined; };
   server.registerTool('browser', {
-    description: 'Operate an isolated local fixture browser. Actions: open, fill, click, download, observe, close. Browser automation only, not OS input.',
-    inputSchema: { action: z.enum(['open', 'fill', 'click', 'download', 'observe', 'close']),
-      selector: z.string().max(200).optional(), text: z.string().max(2000).optional() },
-  }, async ({ action, selector, text }) => {
+    description: 'Operate an isolated local fixture browser. Actions: open, fill, click, download, observe, elements, verified_steps, close. Use elements to list interactive DOM controls with unique selectors; use verified_steps for 1..5 click/fill steps with postconditions (preserves session and returns screenshot on mismatch). Browser automation only, not OS input.',
+    inputSchema: {
+      action: z.enum(['open', 'fill', 'click', 'download', 'observe', 'elements', 'verified_steps', 'close']),
+      selector: z.string().max(200).optional(),
+      text: z.string().max(2000).optional(),
+      url: z.string().max(500).optional(),
+      steps: z.array(verifiedStepSchema).min(1).max(5).optional(),
+      includeImage: z.boolean().optional(),
+      format: z.enum(['png', 'jpeg']).optional(),
+      quality: z.number().int().min(1).max(100).optional(),
+    },
+  }, async ({ action, selector, text, url, steps, includeImage = true, format = 'png', quality = 75 }) => {
     if (busy) return { isError: true, content: [{ type: 'text', text: 'Browser is busy' }] };
     busy = true;
     const started = Date.now();
     try {
       if (action === 'close') { await close(); return { content: [{ type: 'text', text: 'closed' }] }; }
       if (action === 'open') {
+        const targetUrl = url ? new URL(url, origin) : new URL(origin);
+        if (targetUrl.origin !== origin) throw new Error('Target URL must stay within the configured loopback fixture origin');
         await close();
         browser = await chromium.launch({ headless: process.env.ECHOFLOW_HEADED !== '1' });
         const context = await browser.newContext({ acceptDownloads: true });
         await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
         page = await context.newPage(); page.setDefaultTimeout(10000);
-        await page.goto(origin, { waitUntil: 'load' });
+        await page.goto(targetUrl.href, { waitUntil: 'load' });
       }
       if (!page) throw new Error('Call open first');
       let downloadReport = {};
-      if (action === 'fill') {
+      let elementsReport: Record<string, unknown> = {};
+      let batchReport: Record<string, unknown> = {};
+      let forceDiagnosticImage = false;
+
+      if (action === 'elements') {
+        elementsReport = await collectInteractiveElements(page);
+      } else if (action === 'verified_steps') {
+        if (!steps || steps.length === 0) throw new Error('Provide 1..5 steps for verified_steps');
+        let attempted = 0;
+        let completed = 0;
+        for (let i = 0; i < steps.length; i++) {
+          const step = steps[i];
+          const target = page.locator(step.selector);
+          const count = await target.count();
+          if (count !== 1) throw new Error(`Step ${i + 1} selector matched ${count} elements; observe before retrying`);
+          attempted++;
+          if (step.action === 'fill') await target.fill(step.text!);
+          else await target.click();
+
+          const observed = page.locator(step.expect.selector);
+          const deadline = Date.now() + 500;
+          let actual: string | null = null;
+          while (true) {
+            actual = step.expect.kind === 'value' ? await observed.inputValue() : await observed.textContent();
+            if (actual === step.expect.equals || Date.now() >= deadline) break;
+            await new Promise(r => setTimeout(r, 40));
+          }
+          if (actual !== step.expect.equals) {
+            forceDiagnosticImage = true;
+            batchReport = {
+              ok: true,
+              status: 'expectation_failed',
+              attempted,
+              completed,
+              abortedAt: i,
+              error: `Step ${i + 1} acted but postcondition failed (expected=${JSON.stringify(step.expect.equals)}, actual=${JSON.stringify(actual)})`,
+            };
+            break;
+          }
+          completed++;
+        }
+        if (!batchReport.status) {
+          batchReport = { ok: true, status: 'completed', attempted, completed };
+        }
+      } else if (action === 'fill') {
         if (!selector || text === undefined) throw new Error('fill requires selector and text');
         await page.locator(selector).fill(text);
-      }
-      if (action === 'click') {
+      } else if (action === 'click') {
         if (!selector) throw new Error('click requires selector');
         await page.locator(selector).click();
-      }
-      if (action === 'download') {
+      } else if (action === 'download') {
         if (!selector) throw new Error('download requires selector');
         const pending = page.waitForEvent('download');
         const [download] = await Promise.all([pending, page.locator(selector).click()]);
@@ -50,20 +195,50 @@ export function registerBrowser(server: McpServer) {
         const bytes = await readFile(path);
         downloadReport = { download: { path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } };
       }
-      const state = { method: 'playwright-browser', desktopInput: false, url: page.url(),
-        value: await page.locator('#message').inputValue(),
-        result: await page.locator('#result').textContent(),
-        success: await page.locator('#result').getAttribute('data-success'), ...downloadReport };
-      const screenshot = await page.screenshot({ type: 'png' });
+
+      const domState = await readPageState(page);
+      const emitImage = includeImage || forceDiagnosticImage;
+      const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+      const screenshot = emitImage
+        ? await page.screenshot(format === 'jpeg' ? { type: 'jpeg', quality } : { type: 'png' })
+        : null;
+      const state = {
+        method: 'playwright-browser',
+        desktopInput: false,
+        url: page.url(),
+        ...domState,
+        ...downloadReport,
+        ...elementsReport,
+        ...batchReport,
+        captured: Boolean(screenshot),
+        ...(screenshot ? { format, mimeType, imageBytes: screenshot.length } : {}),
+      };
       if (process.env.ECHOFLOW_AUDIT_DIR) {
         const dir = resolve(process.env.ECHOFLOW_AUDIT_DIR); await mkdir(dir, { recursive: true });
-        const file = `${String(auditSequence++).padStart(3, '0')}-${action}.png`;
-        await writeFile(resolve(dir, file), screenshot);
-        await appendFile(resolve(dir, 'browser.jsonl'), JSON.stringify({ timestamp: new Date().toISOString(),
-          action: { action, selector, text }, state, durationMs: Date.now() - started, screenshot: file }) + '\n');
+        let file: string | null = null;
+        if (screenshot) {
+          const ext = format === 'jpeg' ? 'jpg' : 'png';
+          file = `${String(auditSequence++).padStart(3, '0')}-${action}.${ext}`;
+          await writeFile(resolve(dir, file), screenshot);
+        }
+        await appendFile(resolve(dir, 'browser.jsonl'), JSON.stringify({
+          timestamp: new Date().toISOString(),
+          startedAt: new Date(started).toISOString(),
+          endedAt: new Date().toISOString(),
+          action: { action, selector, text, steps },
+          state,
+          durationMs: Date.now() - started,
+          captured: Boolean(screenshot),
+          screenshot: file,
+        }) + '\n');
       }
-      return { structuredContent: state, content: [{ type: 'text', text: JSON.stringify(state) },
-        { type: 'image', data: screenshot.toString('base64'), mimeType: 'image/png' }] };
+      return {
+        structuredContent: state,
+        content: [
+          { type: 'text', text: JSON.stringify(state) },
+          ...(screenshot ? [{ type: 'image' as const, data: screenshot.toString('base64'), mimeType }] : []),
+        ],
+      };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
     } finally { busy = false; }

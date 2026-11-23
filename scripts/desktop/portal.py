@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import subprocess
 import sys
 import time
 import uuid
@@ -15,6 +16,9 @@ BUS = 'org.freedesktop.portal.Desktop'
 PATH = '/org/freedesktop/portal/desktop'
 RD = 'org.freedesktop.portal.RemoteDesktop'
 SC = 'org.freedesktop.portal.ScreenCast'
+NOTIFICATIONS_BUS = 'org.freedesktop.Notifications'
+NOTIFICATIONS_PATH = '/org/freedesktop/Notifications'
+
 
 class Desktop:
     def __init__(self):
@@ -23,6 +27,10 @@ class Desktop:
         self.monitors = []
         self.selected = 0
         self.fd = None
+        self.overlay_proc = None
+        self.permission_persisted = False
+        self.restored_without_prompt = False
+        self._notify_on_close = False
 
     def call(self, interface, method, signature, args, path=PATH):
         return self.bus.call_sync(BUS, path, interface, method, GLib.Variant(signature, args),
@@ -59,39 +67,182 @@ class Desktop:
             if GLib.MainContext.default().find_source_by_id(timer):
                 GLib.source_remove(timer)
 
-    def open(self, monitor_index=0):
-        self.close()
+    def _persist_enabled(self):
+        return os.environ.get('ECHOFLOW_PORTAL_PERSIST', '1') != '0'
+
+    def _token_path(self):
+        override = os.environ.get('ECHOFLOW_PORTAL_TOKEN_FILE')
+        if override:
+            return override
+        return os.path.expanduser('~/.config/echoflow/portal-restore-token')
+
+    def _load_restore_token(self):
+        if not self._persist_enabled():
+            return None
         try:
-            self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
-                'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
-            self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, {'types': GLib.Variant('u', 3)}])
-            self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
-                'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', True),
-                'cursor_mode': GLib.Variant('u', 2)}])
-            result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
-            self.devices = result.get('devices', 0)
-            streams = result.get('streams', [])
-            if not streams:
-                raise RuntimeError('No monitor was granted by the portal')
-            reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
-                GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
-            self.fd = fds.get(reply.unpack()[0])
-            for index, (node, props) in enumerate(streams):
-                size = props.get('logical_size', props.get('size'))
-                if not size or len(size) != 2 or min(size) <= 0:
-                    raise RuntimeError('Portal monitor has no valid logical size')
-                monitor = {'id': index, 'node': node, 'size': size,
-                           'position': props.get('position'), 'pixels': None,
-                           'sourceId': props.get('id')}
-                self.monitors.append(monitor)
-                pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
-                monitor['pipeline'] = pipeline
-                monitor['sink'] = pipeline.get_by_name('frame')
-                pipeline.set_state(Gst.State.PLAYING)
-            self.select(monitor_index)
-            return self.capture()
+            with open(self._token_path(), 'r', encoding='utf-8') as f:
+                token = f.read().strip()
+                return token or None
+        except OSError:
+            return None
+
+    def _save_restore_token(self, token):
+        if not self._persist_enabled() or not token:
+            return
+        path = self._token_path()
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = f'{path}.tmp.{os.getpid()}'
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            f.write(token.strip())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+
+    def _clear_restore_token(self):
+        try:
+            os.remove(self._token_path())
+        except OSError:
+            pass
+
+    def _has_graphical_env(self):
+        return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
+
+    def _start_overlay(self):
+        self._stop_overlay()
+        if os.environ.get('ECHOFLOW_OVERLAY', '1') == '0' or os.environ.get('ECHOFLOW_HEADLESS') == '1':
+            return
+        if not self._has_graphical_env():
+            return
+        overlay_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'overlay.py')
+        if not os.path.exists(overlay_script):
+            return
+        try:
+            self.overlay_proc = subprocess.Popen(
+                [sys.executable, '-B', overlay_script],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         except Exception:
+            self.overlay_proc = None
+
+    def _stop_overlay(self):
+        proc = self.overlay_proc
+        self.overlay_proc = None
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                try:
+                    proc.stdin.write(b'stop\n')
+                    proc.stdin.flush()
+                except OSError:
+                    pass
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            proc.wait(timeout=0.5)
+        except Exception:
+            try:
+                proc.terminate()
+                proc.wait(timeout=0.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _notify_desktop(self, summary, body):
+        if os.environ.get('ECHOFLOW_NOTIFY', '1') == '0' or os.environ.get('ECHOFLOW_HEADLESS') == '1':
+            return
+        if not self._has_graphical_env():
+            return
+        try:
+            self.bus.call_sync(
+                NOTIFICATIONS_BUS,
+                NOTIFICATIONS_PATH,
+                NOTIFICATIONS_BUS,
+                'Notify',
+                GLib.Variant('(susssasa{sv}i)', ('EchoFlow', 0, 'dialog-information', summary, body, [], {}, 4500)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+            )
+        except Exception:
+            pass
+
+    def _open_once(self, monitor_index=0, restore_token=None, fmt='png', quality=75):
+        self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
+            'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
+        select_opts = {'types': GLib.Variant('u', 3)}
+        if self._persist_enabled():
+            select_opts['persist_mode'] = GLib.Variant('u', 2)
+            if restore_token:
+                select_opts['restore_token'] = GLib.Variant('s', restore_token)
+        self.request(RD, 'SelectDevices', '(oa{sv})', [self.session, select_opts])
+        self.request(SC, 'SelectSources', '(oa{sv})', [self.session, {
+            'types': GLib.Variant('u', 1), 'multiple': GLib.Variant('b', True),
+            'cursor_mode': GLib.Variant('u', 2)}])
+        result = self.request(RD, 'Start', '(osa{sv})', [self.session, '', {}])
+        new_token = result.get('restore_token')
+        if isinstance(new_token, str) and new_token.strip():
+            self._save_restore_token(new_token)
+            self.permission_persisted = True
+            self.restored_without_prompt = bool(restore_token)
+        else:
+            self.permission_persisted = False
+            self.restored_without_prompt = False
+        self.devices = result.get('devices', 0)
+        streams = result.get('streams', [])
+        if not streams:
+            raise RuntimeError('No monitor was granted by the portal')
+        reply, fds = self.bus.call_with_unix_fd_list_sync(BUS, PATH, SC, 'OpenPipeWireRemote',
+            GLib.Variant('(oa{sv})', (self.session, {})), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+        self.fd = fds.get(reply.unpack()[0])
+        for index, (node, props) in enumerate(streams):
+            size = props.get('logical_size', props.get('size'))
+            if not size or len(size) != 2 or min(size) <= 0:
+                raise RuntimeError('Portal monitor has no valid logical size')
+            monitor = {'id': index, 'node': node, 'size': size,
+                       'position': props.get('position'), 'pixels': None,
+                       'sourceId': props.get('id')}
+            self.monitors.append(monitor)
+            pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! pngenc ! appsink name=frame sync=false max-buffers=1 drop=true')
+            monitor['pipeline'] = pipeline
+            monitor['sink'] = pipeline.get_by_name('frame')
+            pipeline.set_state(Gst.State.PLAYING)
+        self.select(monitor_index)
+        first = self.capture(fmt=fmt, quality=quality)
+        self._notify_on_close = True
+        self._start_overlay()
+        return {**first, 'permissionPersisted': self.permission_persisted, 'restoredWithoutPrompt': self.restored_without_prompt}
+
+    def open(self, monitor_index=0, fmt='png', quality=75):
+        self.close()
+        t_start = time.perf_counter()
+        saved_token = self._load_restore_token()
+        try:
+            res = self._open_once(monitor_index, restore_token=saved_token, fmt=fmt, quality=quality)
+            if isinstance(res.get('workerTiming'), dict):
+                res['workerTiming']['openTotalMs'] = round((time.perf_counter() - t_start) * 1000, 1)
+            return res
+        except Exception as exc:
             self.close()
+            msg = str(exc)
+            user_cancelled = 'response 1' in msg or 'cancelled or denied' in msg.lower()
+            if saved_token and not user_cancelled and self.session is None:
+                self._clear_restore_token()
+                try:
+                    return self._open_once(monitor_index, restore_token=None, fmt=fmt, quality=quality)
+                except Exception:
+                    self.close()
+                    raise
             raise
 
     def select(self, index):
@@ -107,7 +258,7 @@ class Desktop:
                  'height': m['pixels'][1] if m['pixels'] else None}
                 for m in self.monitors]
 
-    def capture(self):
+    def capture(self, fmt='png', quality=75):
         if not self.monitors:
             raise RuntimeError('Call open first')
         monitor = self.monitors[self.selected]
@@ -126,8 +277,20 @@ class Desktop:
         if monitor['pixels'] is not None and pixels != monitor['pixels']:
             raise RuntimeError('Monitor resolution changed; reopen the portal session')
         monitor['pixels'] = pixels
+        mime_type = 'image/png'
+        out_fmt = 'png'
+        if fmt == 'jpeg':
+            from io import BytesIO
+            from PIL import Image
+            with Image.open(BytesIO(data)) as img:
+                out = BytesIO()
+                img.convert('RGB').save(out, format='JPEG', quality=int(quality), optimize=True)
+                data = out.getvalue()
+            mime_type = 'image/jpeg'
+            out_fmt = 'jpeg'
         return {'image': base64.b64encode(data).decode(), 'width': pixels[0], 'height': pixels[1],
                 'logicalWidth': monitor['size'][0], 'logicalHeight': monitor['size'][1],
+                'format': out_fmt, 'mimeType': mime_type,
                 'monitor': self.selected, 'monitors': self.metadata(),
                 'coordinateSpace': 'screenshot-pixels', 'backend': 'xdg-desktop-portal',
                 'grantedDevices': self.devices, 'inputGranted': self.devices & 3 == 3}
@@ -159,9 +322,12 @@ class Desktop:
         self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
 
     def action(self, a):
+        t_action0 = time.perf_counter()
         action = a['action']
+        fmt = a.get('format', 'png')
+        quality = a.get('quality', 75)
         if action == 'open':
-            return self.open(a.get('monitor', 0))
+            return self.open(a.get('monitor', 0), fmt=fmt, quality=quality)
         if action == 'close':
             self.close()
             return {'closed': True}
@@ -225,10 +391,59 @@ class Desktop:
                 self.notify('NotifyPointerAxisDiscrete', 'ui', [1, 1 if dx > 0 else -1])
         elif action == 'wait':
             time.sleep(a.get('ms', 250)/1000)
-        time.sleep(.15)
-        return self.capture()
+
+        t_after_action = time.perf_counter()
+        do_capture = a.get('capture', True)
+        read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait')
+        settle_ms = a.get('settleMs')
+        if settle_ms is None:
+            settle_ms = 0 if (not do_capture or read_only_action) else 150
+        if settle_ms > 0:
+            time.sleep(settle_ms / 1000.0)
+        t_after_settle = time.perf_counter()
+
+        expect = a.get('expect')
+        if isinstance(expect, dict) and expect.get('kind') == 'window_title_contains':
+            frame = self.capture(fmt=fmt, quality=quality)
+            return {
+                **frame,
+                'status': 'expectation_failed',
+                'error': 'window_title_contains is not supported on Ubuntu Wayland',
+                'workerTiming': {
+                    'actionMs': round((t_after_action - t_action0) * 1000, 1),
+                    'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+                    'captureMs': round((time.perf_counter() - t_after_settle) * 1000, 1),
+                    'imageBytes': int(len(frame['image']) * 3 / 4),
+                    'base64Bytes': len(frame['image']),
+                },
+            }
+
+        if not do_capture:
+            return {
+                'captured': False,
+                'monitor': self.selected,
+                'workerTiming': {
+                    'actionMs': round((t_after_action - t_action0) * 1000, 1),
+                    'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+                    'captureMs': 0.0,
+                },
+            }
+
+        frame = self.capture(fmt=fmt, quality=quality)
+        t_after_capture = time.perf_counter()
+        frame['workerTiming'] = {
+            'actionMs': round((t_after_action - t_action0) * 1000, 1),
+            'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+            'captureMs': round((t_after_capture - t_after_settle) * 1000, 1),
+            'imageBytes': int(len(frame['image']) * 3 / 4),
+            'base64Bytes': len(frame['image']),
+        }
+        return frame
 
     def close(self):
+        should_notify = self._notify_on_close
+        self._notify_on_close = False
+        self._stop_overlay()
         for monitor in self.monitors:
             if monitor.get('pipeline'):
                 monitor['pipeline'].set_state(Gst.State.NULL)
@@ -243,6 +458,11 @@ class Desktop:
             except GLib.Error:
                 pass
             self.session = None
+        if should_notify:
+            self._notify_desktop(
+                'EchoFlow concluído',
+                'Controle da tela encerrado. Você já pode usar o mouse e o teclado.',
+            )
 
 if __name__ == '__main__':
     desktop = Desktop()
