@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -173,10 +174,30 @@ function isDomainFailure(status: unknown) {
 
 type Reply = { ok: boolean; image?: string; error?: string; status?: string; captured?: boolean; workerTiming?: Record<string, unknown>; [key: string]: unknown };
 
-function defaultDesktopWorker() {
-  if (process.platform === 'win32') {
+export const RUST_WORKER_CANDIDATES = [
+  fileURLToPath(new URL('../dist/echoflow-win-worker.exe', import.meta.url)),
+  fileURLToPath(new URL('../native/win-worker/target/release/echoflow-win-worker.exe', import.meta.url)),
+];
+
+/**
+ * Windows: ECHOFLOW_WINDOWS_WORKER=auto (default) spawns the native Rust worker when built and falls back
+ * to windows.ps1; `rust` requires the binary; `ps1`/`powershell` (or an explicit ECHOFLOW_POWERSHELL) forces PowerShell.
+ */
+export function defaultDesktopWorker(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, exists: (p: string) => boolean = existsSync) {
+  if (platform === 'win32') {
+    const choice = (env.ECHOFLOW_WINDOWS_WORKER || 'auto').trim().toLowerCase();
+    if (!['auto', 'rust', 'ps1', 'powershell'].includes(choice)) {
+      throw new Error(`Unsupported ECHOFLOW_WINDOWS_WORKER=${env.ECHOFLOW_WINDOWS_WORKER}; use auto, rust or ps1`);
+    }
+    if (choice === 'rust' || (choice === 'auto' && env.ECHOFLOW_POWERSHELL === undefined)) {
+      const exe = RUST_WORKER_CANDIDATES.find(p => exists(p));
+      if (exe) return { command: exe, args: [] as string[] };
+      if (choice === 'rust') {
+        throw new Error(`ECHOFLOW_WINDOWS_WORKER=rust but echoflow-win-worker.exe was not found (${RUST_WORKER_CANDIDATES.join(', ')}); run npm run build:win-worker`);
+      }
+    }
     return {
-      command: process.env.ECHOFLOW_POWERSHELL ?? 'powershell.exe',
+      command: env.ECHOFLOW_POWERSHELL ?? 'powershell.exe',
       args: [
         '-NoProfile',
         '-NonInteractive',
@@ -188,7 +209,7 @@ function defaultDesktopWorker() {
     };
   }
   return {
-    command: process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
+    command: env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
     args: [fileURLToPath(new URL('../scripts/desktop/portal.py', import.meta.url))],
   };
 }
@@ -253,8 +274,10 @@ export class DesktopSession {
         }
       } catch {}
       if (process.platform === 'win32') {
-        const winWorker = defaultDesktopWorker();
-        if (this.command === winWorker.command && this.args.length === winWorker.args.length && this.args.every((arg, i) => arg === winWorker.args[i])) {
+        let winWorker: { command: string; args: string[] } | undefined;
+        try { winWorker = defaultDesktopWorker(); } catch {}
+        // Both windows.ps1 and echoflow-win-worker.exe accept -ReleaseOnly.
+        if (winWorker && this.command === winWorker.command && this.args.length === winWorker.args.length && this.args.every((arg, i) => arg === winWorker.args[i])) {
           try {
             const release = spawn(this.command, [...this.args, '-ReleaseOnly'], {
               detached: true,

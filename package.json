@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "build:win-worker": "cargo build --release --manifest-path native/win-worker/Cargo.toml && node -e \"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('native/win-worker/target/release/echoflow-win-worker.exe','dist/echoflow-win-worker.exe')\"",
     "start": "node dist/index.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "check": "tsc --noEmit",
