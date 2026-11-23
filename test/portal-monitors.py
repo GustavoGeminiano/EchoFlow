@@ -212,4 +212,105 @@ class MonitorsTest(unittest.TestCase):
                 self.assertEqual(r3['width'], 1440)
                 d.close()
 
+class RawPipeline(Pipeline):
+    """Raw RGB appsink sample (no pngenc): caps carry the size, rows padded to 4 bytes."""
+    def __init__(self, width, height, fill=0):
+        super().__init__(width, height)
+        self.width, self.height = width, height
+        self.set_fill(fill)
+        structure = Mock()
+        structure.get_value.side_effect = lambda k: {'width': width, 'height': height}[k]
+        self.sample.get_caps.return_value.get_structure.return_value = structure
+    def set_fill(self, fill, rows=None):
+        stride = (self.width * 3 + 3) // 4 * 4
+        data = bytearray([fill]) * (stride * self.height)
+        self.stride = stride
+        buffer = self.sample.get_buffer.return_value
+        buffer.get_size.return_value = len(data)
+        buffer.extract_dup.return_value = bytes(data)
+    def set_bytes(self, data):
+        buffer = self.sample.get_buffer.return_value
+        buffer.get_size.return_value = len(data)
+        buffer.extract_dup.return_value = bytes(data)
+
+class RawFrameTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        patch.dict(os.environ, {'ECHOFLOW_PORTAL_TOKEN_FILE': str(Path(self.tmp_dir.name) / 'tok'),
+                                'ECHOFLOW_OVERLAY': '0', 'ECHOFLOW_NOTIFY': '0'}).start()
+        self.desktop = portal.Desktop()
+        self.pipe = RawPipeline(641, 400, fill=10)
+        self.desktop.request = Mock(side_effect=[{'session_handle': '/raw'}, {}, {}, {'devices': 3, 'streams': [
+            (101, {'size': (1282, 800), 'position': (0, 0)})]}])
+        self.desktop.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 7))
+        patch.object(portal.os, 'close').start()
+        self.launches = []
+        patch.object(portal.Gst, 'parse_launch', side_effect=lambda desc: self.launches.append(desc) or self.pipe, create=True).start()
+        patch.object(portal.time, 'sleep').start()
+        self.desktop.call = Mock(return_value=())
+    def tearDown(self):
+        self.desktop.close()
+        patch.stopall()
+        self.tmp_dir.cleanup()
+    def test_pipeline_has_no_pngenc_and_png_is_encoded_on_demand(self):
+        r = self.desktop.open()
+        self.assertNotIn('pngenc', self.launches[0])
+        png = portal.base64.b64decode(r['image'])
+        self.assertTrue(png.startswith(portal.PNG_SIGNATURE))
+        self.assertEqual(struct.unpack('>II', png[16:24]), (641, 400))
+        self.assertEqual((r['width'], r['coordinateWidth'], r['scale']), (641, 641, 1.0))
+        raw = portal.zlib.decompress(png[41:-16])  # single IDAT after 8-byte signature + 25-byte IHDR
+        self.assertEqual(len(raw), 400 * (1 + 641 * 3))
+    def test_include_image_false_open_and_actions_skip_encoding(self):
+        with patch.object(portal, 'encode_png_rgb', side_effect=AssertionError('encoded')):
+            r = self.desktop.open(capture=False)
+            self.assertEqual((r['captured'], r['width']), (False, 641))
+            self.assertNotIn('image', r)
+            r = self.desktop.action({'action': 'list_monitors', 'capture': False})
+            self.assertEqual(r['captured'], False)
+    def test_downscaled_capture_maps_pointer_back_to_native(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest('Pillow not installed')
+        self.desktop.open()
+        r = self.desktop.action({'action': 'screenshot', 'maxWidth': 320, 'format': 'jpeg', 'quality': 60})
+        self.assertEqual((r['width'], r['height'], r['coordinateWidth'], r['coordinateHeight']), (320, 200, 641, 400))
+        self.assertEqual(r['format'], 'jpeg')
+        self.desktop.action({'action': 'move', 'x': 160, 'y': 100, 'capture': False})
+        # screenshot px 160 -> logical 160 * 1282 / 320 = 641
+        self.assertEqual(self.desktop.call.call_args.args[3][2:], (101, 641.0, 400.0))
+        with self.assertRaises(ValueError):
+            self.desktop.action({'action': 'move', 'x': 400, 'y': 10})
+    def test_key_repeat_and_type_clear_first(self):
+        self.desktop.open()
+        self.desktop.action({'action': 'key', 'keys': ['Down'], 'repeat': 3, 'capture': False})
+        syms = [c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1] == 'NotifyKeyboardKeysym']
+        self.assertEqual(syms, [(0xff54, 1), (0xff54, 0)] * 3)
+        self.desktop.call.reset_mock()
+        self.desktop.action({'action': 'type', 'text': 'x', 'clearFirst': True, 'capture': False})
+        syms = [c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1] == 'NotifyKeyboardKeysym']
+        self.assertEqual(syms, [(0xffe3, 1), (0x61, 1), (0x61, 0), (0xffe3, 0), (0xff08, 1), (0xff08, 0), (120, 1), (120, 0)])
+    def test_wait_until_screen_conditions_and_unsupported_keep_session(self):
+        self.desktop.open()
+        frames = iter([10, 200])
+        orig_grab = self.desktop.grab
+        def grab():
+            self.pipe.set_fill(next(frames, 200))
+            return orig_grab()
+        self.desktop.grab = grab
+        r = self.desktop.action({'action': 'wait_until', 'condition': 'screen_changed', 'timeoutMs': 2000, 'capture': False})
+        self.assertEqual((r['status'], r['matched'], r['baseline']), ('matched', True, 'last_capture'))
+        with patch.object(portal.time, 'monotonic', side_effect=[0, 0, 0.2, 0.3, 0.6, 0.7, 0.8, 1, 1.2]):
+            r = self.desktop.action({'action': 'wait_until', 'condition': 'screen_stable', 'stableMs': 400, 'capture': False})
+        self.assertEqual(r['status'], 'matched')
+        self.desktop.action({'action': 'screenshot'})  # new baseline = unchanged screen
+        with patch.object(portal.time, 'monotonic', side_effect=[0, 0, 0.3, 0.3, 0.6, 0.6]):
+            r = self.desktop.action({'action': 'wait_until', 'condition': 'screen_changed', 'timeoutMs': 500, 'capture': False})
+        self.assertEqual((r['ok'] if 'ok' in r else True, r['status'], r['matched']), (True, 'timeout', False))
+        r = self.desktop.action({'action': 'wait_until', 'condition': 'window_title_contains', 'text': 'x'})
+        self.assertEqual(r['status'], 'unsupported')
+        self.assertIn('image', r)
+        self.assertIsNotNone(self.desktop.session)
+
 if __name__=='__main__':unittest.main()
