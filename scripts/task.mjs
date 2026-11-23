@@ -11,6 +11,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
 import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
+import { elementAtPoint, findAnchoredElement } from './executor/act.mjs';
+import { chooseMethod } from './executor/route.mjs';
+import { createProvider } from './grounding/providers.mjs';
 
 export const TASK_VERSION = '1.0';
 export const DEFAULT_HASH_THRESHOLD = 16;
@@ -313,9 +316,26 @@ function browserExpectFromState(state = {}) {
   return expect;
 }
 
+const isPngFile = name => typeof name === 'string' && /\.png$/i.test(name);
+
+/** Semantic UIA anchor of a recorded desktop step: click_mark target, or the element under a point click. */
+function anchorFor(rec, args, recentElements) {
+  const t = rec.result?.target;
+  if (t && typeof t === 'object' && (t.name || t.automationId)) {
+    return cleanObject({ windowTitle: t.windowTitle || undefined, name: t.name || undefined, controlType: t.controlType || undefined, automationId: t.automationId || undefined });
+  }
+  const point = pointOfStep(args);
+  if (!point || !recentElements) return undefined;
+  const el = elementAtPoint(recentElements.elements, point.x, point.y);
+  if (!el) return undefined;
+  return cleanObject({ windowTitle: recentElements.windowTitle || undefined, name: el.name || undefined, controlType: el.controlType || undefined, automationId: el.automationId || undefined });
+}
+
 export async function stepsFromAuditRecords(auditDir, tool, records) {
   const steps = [];
   let prevAfter = null;
+  let recentElements = null;
+  let sinceElements = 0;
   for (const rec of records) {
     if (tool === 'browser') {
       if (!rec.action || typeof rec.action !== 'object') continue;
@@ -327,7 +347,8 @@ export async function stepsFromAuditRecords(auditDir, tool, records) {
       if (rec.ok !== true || !rec.params || typeof rec.params !== 'object') continue;
       const args = cleanObject(rec.params);
       let expect;
-      if (args.action === 'stop' || args.action === 'close' || !rec.after) {
+      // Only PNG frames are decodable for aHash/patch checks; JPEG frames (profiles) keep ok-only expects.
+      if (args.action === 'stop' || args.action === 'close' || !rec.after || !isPngFile(rec.after)) {
         expect = { ok: true };
       } else {
         const pngPath = resolve(auditDir, rec.after);
@@ -337,7 +358,14 @@ export async function stepsFromAuditRecords(auditDir, tool, records) {
       const step = { args, expect };
       const point = pointOfStep(args);
       const beforeFile = rec.before ?? prevAfter;
-      if (point && beforeFile) {
+      // Elements are trusted for anchors only right after they were listed (the screen may have changed since).
+      const anchor = anchorFor(rec, args, sinceElements <= 2 ? recentElements : null);
+      if (anchor) step.anchor = anchor;
+      if (args.action === 'elements' && Array.isArray(rec.result?.elements)) {
+        recentElements = { elements: rec.result.elements, windowTitle: rec.result.windowTitle };
+        sinceElements = 0;
+      } else sinceElements++;
+      if (point && beforeFile && isPngFile(beforeFile)) {
         const gray = computePatchGray(await readFile(resolve(auditDir, beforeFile)), point.x, point.y);
         step.precondition = {
           ...point, size: PRECONDITION_SIZE, grid: PRECONDITION_GRID, gray, maxMeanDiff: PRECONDITION_MAX_MEAN_DIFF,
@@ -389,6 +417,15 @@ export function proposeDoneCriterion(task) {
   };
 }
 
+/** Capture settings of the recorded session ({ format, maxWidth, scale, width, height }) so replay matches coordinates. */
+export function captureFromAuditRecords(records) {
+  const rec = records.find(r => r?.ok === true && r.result && typeof r.result.format === 'string' && !r.params?.crop);
+  if (!rec) return null;
+  const { format, scale, width, height } = rec.result;
+  const maxWidth = rec.params?.maxWidth ?? (Number.isFinite(scale) && scale < 1 && Number.isInteger(width) ? width : undefined);
+  return cleanObject({ format, maxWidth, scale, width, height });
+}
+
 export async function recordTask({ auditDir, tool, goal, name, start = {} }) {
   if (!['browser', 'desktop'].includes(tool)) {
     throw new Error(`--tool must be 'browser' or 'desktop', got ${JSON.stringify(tool)}`);
@@ -417,6 +454,10 @@ export async function recordTask({ auditDir, tool, goal, name, start = {} }) {
   } else {
     if (!resolvedStart.platform) resolvedStart.platform = records[0]?.platform ?? process.platform;
     if (!resolvedStart.notes) resolvedStart.notes = 'EchoFlow desktop session';
+    if (!resolvedStart.capture) {
+      const capture = captureFromAuditRecords(records);
+      if (capture) resolvedStart.capture = capture;
+    }
   }
 
   const draftTask = {
@@ -716,6 +757,102 @@ export function applyFallback(task, deviation, fallbackSteps, harness) {
   };
 }
 
+/** Replay must capture like the recording: PNG whenever hashes/patches were recorded, and the same maxWidth. */
+export function replayCaptureOptions(task) {
+  if (task?.tool !== 'desktop') return {};
+  const rec = task.start?.capture ?? {};
+  const needsPng = task.steps.some(st => typeof st.expect?.hash === 'string' || st.precondition?.gray !== undefined)
+    || typeof task.done?.check?.hash === 'string';
+  const format = needsPng ? 'png' : (rec.format === 'jpeg' ? 'jpeg' : 'png');
+  return cleanObject({ format, maxWidth: Number.isInteger(rec.maxWidth) ? rec.maxWidth : undefined });
+}
+
+function withCapture(args, capture) {
+  if (!capture.format || args.action === 'stop' || args.action === 'close') return args;
+  return { ...args, ...capture };
+}
+
+function anchorInstruction(anchor) {
+  return `clique no ${anchor.controlType || 'elemento'} "${anchor.name}"`;
+}
+
+function sameWindow(a, b) {
+  const na = String(a ?? '').trim().toLowerCase();
+  const nb = String(b ?? '').trim().toLowerCase();
+  return !na || !nb || na.includes(nb) || nb.includes(na);
+}
+
+/** UIA relocation ($0, ~100 ms): exact anchor match first, then the router's confident UIA match. */
+async function relocateByAnchor(client, anchor) {
+  const reply = await client.callTool({ name: 'desktop', arguments: { action: 'elements', includeImage: false } });
+  if (reply?.isError) return null;
+  const report = extractState(reply) ?? {};
+  const elements = Array.isArray(report.elements) ? report.elements : [];
+  if (!elements.length || !sameWindow(anchor.windowTitle, report.windowTitle)) return null;
+  const exact = findAnchoredElement(elements, anchor);
+  if (exact) return exact;
+  if (!anchor.name) return null;
+  const decision = chooseMethod({ instruction: anchorInstruction(anchor), elements, capabilities: { code: false, uia: true, vision: false } });
+  return decision.method === 'uia' ? elements.find(e => e.id === decision.target) ?? null : null;
+}
+
+function repairedArgs(args, { mark, point }) {
+  const keepMonitor = args.monitor !== undefined ? { monitor: args.monitor } : {};
+  if (mark !== undefined && (args.action === 'click' || args.action === 'click_mark')) return { action: 'click_mark', mark, ...keepMonitor };
+  if (!point) return null;
+  if (args.action === 'click_mark') return { action: 'click', x: point.x, y: point.y, ...keepMonitor };
+  const dx = point.x - args.x;
+  const dy = point.y - args.y;
+  return {
+    ...args, x: point.x, y: point.y,
+    ...(args.action === 'drag' ? { toX: Math.max(0, args.toX + dx), toY: Math.max(0, args.toY + dy) } : {}),
+  };
+}
+
+function imageSize(base64, report = {}) {
+  if (Number.isInteger(report.width) && Number.isInteger(report.height)) return { width: report.width, height: report.height };
+  const buf = Buffer.from(base64, 'base64');
+  if (buf.length >= 24 && buf.readUInt32BE(12) === 0x49484452) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  return null;
+}
+
+/** Single-step self-healing: UIA anchor first, then local visual grounding of just this step. Null = escalate. */
+async function repairDesktopStep({ client, step, imageBase64, capture, provider }) {
+  if (step.anchor) {
+    const el = await relocateByAnchor(client, step.anchor).catch(() => null);
+    if (el) {
+      const args = repairedArgs(step.args, { mark: el.id, point: el.center });
+      if (args) return { method: 'uia', args, to: el.center ? { x: el.center.x, y: el.center.y, mark: el.id } : { mark: el.id } };
+    }
+  }
+  const instruction = step.description ?? (step.anchor?.name ? anchorInstruction(step.anchor) : null);
+  if (!provider || !instruction) return null;
+  let image = imageBase64;
+  let report = {};
+  if (!image) {
+    const shot = await client.callTool({ name: 'desktop', arguments: withCapture({ action: 'screenshot' }, capture) });
+    image = extractImageBase64(shot);
+    report = extractState(shot) ?? {};
+  }
+  const size = image ? imageSize(image, report) : null;
+  if (!size) return null;
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-repair-'));
+  let located;
+  try {
+    const imagePath = join(dir, Buffer.from(image, 'base64')[0] === 0x89 ? 'frame.png' : 'frame.jpg');
+    await writeFile(imagePath, Buffer.from(image, 'base64'));
+    located = await provider.locate({ imagePath, ...size, instruction });
+  } catch {
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  if (!Number.isInteger(located?.x) || !Number.isInteger(located?.y) || located.x < 0 || located.y < 0
+    || located.x >= size.width || located.y >= size.height) return null;
+  const args = repairedArgs(step.args, { point: located });
+  return args ? { method: 'local-vlm', args, to: { x: located.x, y: located.y } } : null;
+}
+
 export async function replayTask(task, options = {}) {
   validateTask(task);
   if (task.tool === 'desktop' && !options.allowUnverified) {
@@ -749,6 +886,17 @@ export async function replayTask(task, options = {}) {
   }
   if (auditDir) childEnv.ECHOFLOW_AUDIT_DIR = auditDir;
   else delete childEnv.ECHOFLOW_AUDIT_DIR;
+  const capture = replayCaptureOptions(task);
+  if (task.tool === 'desktop') {
+    // A profile inherited from the shell must not change the recorded capture format/scale.
+    delete childEnv.ECHOFLOW_PROFILE;
+    if (capture.format) childEnv.ECHOFLOW_CAPTURE_FORMAT = capture.format;
+    if (capture.maxWidth) childEnv.ECHOFLOW_CAPTURE_MAX_WIDTH = String(capture.maxWidth);
+    else delete childEnv.ECHOFLOW_CAPTURE_MAX_WIDTH;
+  }
+  const repairProvider = options.localRepairProvider
+    ?? (options.localRepair ? createProvider('ollama', { model: options.localRepairModel ?? 'lfm3-vl' }) : null);
+  const repairs = [];
 
   const client = options.client ?? new Client({ name: 'echoflow-task-replay', version: '0.1.0' });
   const transport = options.client ? undefined : new StdioClientTransport({
@@ -767,14 +915,34 @@ export async function replayTask(task, options = {}) {
     await client.connect(transport);
     for (let i = 0; i < task.steps.length; i++) {
       const step = task.steps[i];
-      if (task.tool === 'desktop' && step.precondition) {
-        const pre = checkDesktopPrecondition(step.precondition, lastImageBase64);
-        if (!pre.ok) {
-          deviation = { stepIndex: i, args: step.args, reason: pre.reason, expected: pre.expected, actual: pre.actual };
-          break;
+      let args = step.args;
+      let repaired = false;
+      if (task.tool === 'desktop') {
+        const pre = step.precondition ? checkDesktopPrecondition(step.precondition, lastImageBase64) : { ok: true };
+        // Marks are renumbered on every elements call, so anchored click_mark steps are always re-resolved.
+        if (!pre.ok || (step.anchor && step.args.action === 'click_mark')) {
+          const fix = await repairDesktopStep({ client, step, imageBase64: lastImageBase64, capture, provider: repairProvider });
+          const changed = fix && (!pre.ok || fix.args.action !== step.args.action || fix.args.mark !== step.args.mark);
+          if (fix) args = fix.args;
+          if (changed) {
+            repaired = true;
+            repairs.push(cleanObject({
+              timestamp: new Date().toISOString(),
+              event: 'step-repaired',
+              stepIndex: i,
+              method: fix.method,
+              reason: pre.ok ? 'UIA mark renumbered' : pre.reason,
+              from: pointOfStep(step.args) ?? (step.args.mark !== undefined ? { mark: step.args.mark } : undefined),
+              to: fix.to,
+              anchor: step.anchor,
+            }));
+          } else if (!pre.ok) {
+            deviation = { stepIndex: i, args: step.args, reason: pre.reason, expected: pre.expected, actual: pre.actual };
+            break;
+          }
         }
       }
-      const result = await client.callTool({ name: task.tool, arguments: step.args });
+      const result = await client.callTool({ name: task.tool, arguments: task.tool === 'desktop' ? withCapture(args, capture) : args });
       if (result.isError) {
         const msg = (result.content ?? []).find(c => c.type === 'text')?.text ?? 'MCP tool returned isError';
         deviation = { stepIndex: i, args: step.args, reason: `Tool error: ${msg}`, expected: step.expect, actual: { isError: true, error: msg } };
@@ -782,9 +950,10 @@ export async function replayTask(task, options = {}) {
       }
       const state = extractState(result);
       const imageBase64 = extractImageBase64(result);
+      // A relocated step legitimately lands on a shifted screen: verify ok only; later preconditions/done still guard.
       const check = task.tool === 'browser'
         ? checkBrowserExpect(step.expect, state)
-        : checkDesktopExpect(step.expect, state, imageBase64);
+        : checkDesktopExpect(repaired ? { ok: true } : step.expect, state, imageBase64);
       if (!check.ok) {
         deviation = { stepIndex: i, args: step.args, reason: check.reason, expected: check.expected, actual: check.actual };
         break;
@@ -813,12 +982,17 @@ export async function replayTask(task, options = {}) {
     if (tempArtifacts) await rm(tempArtifacts, { recursive: true, force: true });
   }
 
+  if (repairs.length) {
+    task = { ...task, history: [...task.history, ...repairs] };
+    if (!deviation && options.taskPath) await writeFile(resolve(options.taskPath), JSON.stringify(task, null, 2) + '\n', 'utf8');
+  }
+
   if (!deviation) {
-    return { ok: true, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, task };
+    return { ok: true, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, repairs, task };
   }
 
   if (!options.fallback) {
-    return { ok: false, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, deviation, task };
+    return { ok: false, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, repairs, deviation, task };
   }
 
   const fb = await runFallbackHarness({ task, harness: options.fallback, deviation, fixtureUrl });
@@ -1138,6 +1312,8 @@ function parseFlags(args) {
       flags.yes = true;
     } else if (a === '--allow-unverified') {
       flags.allowUnverified = true;
+    } else if (a === '--local-repair') {
+      flags.localRepair = true;
     } else if (a.startsWith('--') || a === '-o') {
       const key = a === '-o' ? 'output' : a.slice(2);
       const val = args[i + 1];
@@ -1156,7 +1332,7 @@ function usage() {
     'Usage:',
     '  node scripts/task.mjs record <audit-dir> --tool browser|desktop --goal "..." [-o task.json] [--name "..."]',
     '  node scripts/task.mjs compile <task.json> [-o replay.mjs]',
-    '  node scripts/task.mjs replay <task.json> [--fallback claude|agy] [--allow-unverified]',
+    '  node scripts/task.mjs replay <task.json> [--fallback claude|agy] [--allow-unverified] [--local-repair]',
     '  node scripts/task.mjs criterion <task.json> [--yes]',
   ].join('\n');
 }
@@ -1206,6 +1382,7 @@ async function main() {
       fallback: flags.fallback,
       fixtureUrl: flags['fixture-url'],
       allowUnverified: Boolean(flags.allowUnverified),
+      localRepair: Boolean(flags.localRepair),
     });
     const { task: _task, ...summary } = result;
     console.log(JSON.stringify(summary));

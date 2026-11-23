@@ -24,6 +24,7 @@ import { PRECONDITION_SIZE,
   patchMeanDiff,
   proposeDoneCriterion,
   recordTask,
+  replayCaptureOptions,
   replayTask,
   validateTask,
 } from '../scripts/task.mjs';
@@ -434,4 +435,102 @@ test('fallback replaces all steps (no duplicated open/prefix) and records accura
   assert.equal(h.newTailCount, 3);
   assert.equal(h.totalSteps, 3);
   assert.equal(task.steps.length, 4, 'input task is not mutated');
+});
+
+// Stateful fake: shows `before` until a click/click_mark lands, then `after`; elements returns `elements`.
+function healingClient({ before, after, elements = [], windowTitle = 'Formulário' }) {
+  const calls = [];
+  let screen = before;
+  return {
+    calls,
+    connect: async () => {},
+    close: async () => {},
+    callTool: async ({ arguments: args }) => {
+      calls.push(args);
+      if (args.action === 'stop' || args.action === 'close') return { content: [{ type: 'text', text: '{"ok":true}' }] };
+      if (args.action === 'elements') return { content: [{ type: 'text', text: JSON.stringify({ ok: true, windowTitle, elements }) }] };
+      if (args.action === 'click' || args.action === 'click_mark') screen = after;
+      return { content: [{ type: 'text', text: '{"ok":true}' }, { type: 'image', data: screen.toString('base64'), mimeType: 'image/png' }] };
+    },
+  };
+}
+
+test('record keeps JPEG sessions replayable: start.capture, ok-only expects, UIA anchors; replay pins format/maxWidth', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-task-jpeg-'));
+  try {
+    await writeFile(join(dir, '001-open.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    await writeFile(join(dir, '003-click_mark.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const elements = [{ id: 4, name: 'Enviar', controlType: 'Button', automationId: 'send', bounds: { x: 90, y: 50, width: 40, height: 20 }, center: { x: 110, y: 60 } }];
+    const records = [
+      { ok: true, platform: 'win32', action: 'open', params: { action: 'open' }, after: '001-open.jpg', result: { format: 'jpeg', scale: 0.666667, width: 1280, height: 720 } },
+      { ok: true, platform: 'win32', action: 'elements', params: { action: 'elements', includeImage: false }, after: null, result: { windowTitle: 'Formulário', elements } },
+      { ok: true, platform: 'win32', action: 'click_mark', params: { action: 'click_mark', mark: 4 }, after: '003-click_mark.jpg', result: { format: 'jpeg', target: { name: 'Enviar', controlType: 'Button', automationId: 'send', windowTitle: 'Formulário' } } },
+      { ok: true, platform: 'win32', action: 'click', params: { action: 'click', x: 100, y: 60 }, before: '003-click_mark.jpg', after: null, result: {} },
+      { ok: true, platform: 'win32', action: 'stop', params: { action: 'stop' }, after: null, result: {} },
+    ];
+    await writeFile(join(dir, 'desktop.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    const task = await recordTask({ auditDir: dir, tool: 'desktop', goal: 'Enviar formulário' });
+    assert.deepEqual(task.start.capture, { format: 'jpeg', maxWidth: 1280, scale: 0.666667, width: 1280, height: 720 });
+    assert.deepEqual(task.steps[0].expect, { ok: true }, 'JPEG frames are not hashed (decodePng would throw)');
+    assert.deepEqual(task.steps[2].anchor, { windowTitle: 'Formulário', name: 'Enviar', controlType: 'Button', automationId: 'send' });
+    assert.equal(task.steps[3].precondition, undefined, 'no PNG before-frame, no patch');
+    assert.equal(task.steps[3].anchor.automationId, 'send', 'point click inherits the element under it');
+    assert.deepEqual(replayCaptureOptions(task), { format: 'jpeg', maxWidth: 1280 });
+    assert.deepEqual(replayCaptureOptions({ ...task, steps: [{ args: { action: 'open' }, expect: { hash: 'a'.repeat(64) } }] }), { format: 'png', maxWidth: 1280 }, 'PNG hashes force PNG');
+
+    const client = healingClient({ before: formScreen(), after: formScreen(), elements: [{ ...elements[0], id: 9 }] });
+    const res = await replayTask(task, { client, artifactDir: tmpdir(), allowUnverified: true });
+    assert.equal(res.ok, true, JSON.stringify(res.deviation));
+    const captured = client.calls.filter(c => c.action === 'open' || c.action === 'click');
+    assert.ok(captured.length === 2 && captured.every(c => c.format === 'jpeg' && c.maxWidth === 1280), JSON.stringify(captured));
+    const clickMark = client.calls.find(c => c.action === 'click_mark');
+    assert.equal(clickMark.mark, 9, 'renumbered mark re-resolved from the anchor');
+    assert.equal(res.repairs[0].reason, 'UIA mark renumbered');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('replay self-heals a shifted point click via UIA anchor ($0) without fallback and records step-repaired', async () => {
+  const task = desktopTask();
+  task.steps[1].anchor = { windowTitle: 'Formulário', name: 'Nome', controlType: 'Edit', automationId: 'name' };
+  task.steps[2].expect = { ok: true };
+  const client = healingClient({
+    before: indexScreen(), // window moved: patch at (100,60) no longer matches
+    after: formScreen(),
+    elements: [{ id: 3, name: 'Nome', controlType: 'Edit', automationId: 'name', bounds: { x: 120, y: 80, width: 80, height: 20 }, center: { x: 160, y: 90 } }],
+  });
+  const res = await replayTask(task, { client, artifactDir: tmpdir(), fallback: undefined });
+  assert.equal(res.ok, true, JSON.stringify(res.deviation));
+  assert.equal(res.fallbackUsed, false);
+  assert.ok(!client.calls.some(c => c.action === 'click'), 'recorded pixel click never sent');
+  assert.deepEqual(client.calls.find(c => c.action === 'click_mark'), { action: 'click_mark', mark: 3, format: 'png' });
+  const ev = res.task.history.at(-1);
+  assert.equal(ev.event, 'step-repaired');
+  assert.deepEqual([ev.stepIndex, ev.method, ev.from, ev.to], [1, 'uia', { x: 100, y: 60 }, { x: 160, y: 90, mark: 3 }]);
+  assert.match(ev.reason, /differs from recording/);
+});
+
+test('replay single-step local VLM repair (mock provider) relocates just that step before any full fallback', async () => {
+  const task = desktopTask();
+  task.steps[1].description = 'campo Nome do formulário';
+  task.steps[2].expect = { ok: true };
+  const located = [];
+  const provider = { name: 'mock-ollama', async locate(q) { located.push(q); return { x: 130, y: 75 }; } };
+  const client = healingClient({ before: indexScreen(), after: formScreen() });
+  const res = await replayTask(task, { client, artifactDir: tmpdir(), localRepairProvider: provider, fallback: 'claude' });
+  assert.equal(res.ok, true, JSON.stringify(res.deviation));
+  assert.equal(res.fallbackUsed, false, 'no claude/agy fallback was needed');
+  assert.equal(located.length, 1);
+  assert.equal(located[0].instruction, 'campo Nome do formulário');
+  assert.deepEqual([located[0].width, located[0].height], [SCREEN_W, SCREEN_H]);
+  const click = client.calls.find(c => c.action === 'click');
+  assert.deepEqual([click.x, click.y], [130, 75]);
+  assert.equal(res.repairs[0].method, 'local-vlm');
+
+  // Out-of-frame answers are rejected and the original deviation is reported.
+  const bad = { async locate() { return { x: 99999, y: 1 }; } };
+  const res2 = await replayTask(desktopTask(), { client: healingClient({ before: indexScreen(), after: formScreen() }), artifactDir: tmpdir(), localRepairProvider: bad });
+  assert.equal(res2.ok, false);
+  assert.equal(res2.deviation.stepIndex, 1);
 });

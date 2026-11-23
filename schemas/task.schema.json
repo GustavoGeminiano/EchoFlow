@@ -57,6 +57,33 @@
         },
         "notes": {
           "type": "string"
+        },
+        "capture": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Desktop capture settings of the recording; replay pins the same format/maxWidth so coordinates and hashes match.",
+          "properties": {
+            "format": {
+              "type": "string",
+              "enum": [
+                "png",
+                "jpeg"
+              ]
+            },
+            "maxWidth": {
+              "type": "integer",
+              "minimum": 320
+            },
+            "scale": {
+              "type": "number"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            }
+          }
         }
       },
       "additionalProperties": true
@@ -186,6 +213,29 @@
                 "description": "Maximum allowed mean absolute difference (0-255) between stored and live patch."
               }
             }
+          },
+          "anchor": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Desktop only: semantic UI Automation anchor of the step target (click_mark element or element under a point click), used to relocate the step when the window moved or marks were renumbered.",
+            "properties": {
+              "windowTitle": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "controlType": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              }
+            }
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional natural-language target description used by single-step local visual repair."
           }
         }
       }
