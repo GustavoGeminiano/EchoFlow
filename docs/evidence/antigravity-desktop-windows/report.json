@@ -1,0 +1,143 @@
+﻿{
+    "timestamp":  "2026-11-23T20:01:59.282Z",
+    "platform":  "win32",
+    "node":  "v24.18.0",
+    "harness":  "antigravity-desktop",
+    "interactiveHarness":  true,
+    "toolRestrictionVerifiedByCliTrace":  false,
+    "autonomousModel":  true,
+    "desktopInput":  true,
+    "dualMonitor":  false,
+    "auditDir":  "\u003clocal-audit-dir\u003e",
+    "success":  true,
+    "fixtures":  [
+                     {
+                         "id":  "default",
+                         "filename":  "echoflow-sample.csv",
+                         "physical":  null
+                     }
+                 ],
+    "cancelled":  false,
+    "criteria":  {
+                     "harnessMatched":  true,
+                     "desktopMcpCalls":  true,
+                     "inputGranted":  true,
+                     "freshScreenshots":  true,
+                     "formConfirmed":  true,
+                     "exactDownload":  true,
+                     "resetObserved":  true,
+                     "withinSessionWindow":  true,
+                     "sessionStopped":  true
+                 },
+    "mcpCalls":  10,
+    "failedMcpCalls":  0,
+    "steps":  10,
+    "failedOpenAttempts":  0,
+    "latency":  {
+                    "count":  8,
+                    "openDurationMs":  1119,
+                    "minMs":  160,
+                    "avgMs":  346,
+                    "p95Ms":  582,
+                    "maxMs":  641
+                },
+    "openState":  {
+                      "scale":  1,
+                      "grantedDevices":  3,
+                      "coordinateWidth":  1600,
+                      "inputGranted":  true,
+                      "logicalWidth":  1600,
+                      "width":  1600,
+                      "logicalHeight":  900,
+                      "monitors":  [
+                                       {
+                                           "id":  0,
+                                           "left":  0,
+                                           "deviceName":  "\\\\.\\DISPLAY1",
+                                           "top":  0,
+                                           "width":  1600,
+                                           "height":  900,
+                                           "primary":  true
+                                       }
+                                   ],
+                      "coordinateSpace":  "screenshot-pixels",
+                      "ok":  true,
+                      "coordinateHeight":  900,
+                      "height":  900,
+                      "dpiAwareness":  "per-monitor-v2",
+                      "backend":  "win32-user32",
+                      "mimeType":  "image/png",
+                      "format":  "png",
+                      "monitor":  0,
+                      "step":  1,
+                      "durationMs":  1117,
+                      "captured":  true,
+                      "screenshot":  "004-open.png",
+                      "imageBytes":  200676
+                  },
+    "screenshots":  [
+                        {
+                            "file":  "004-open.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "08555502f04fdce42a94b71b3fc0412c7b5469fb6addca2b791647dbee903dfe"
+                        },
+                        {
+                            "file":  "005-elements.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "52999d5c73459b71b2280a4599e58b9f11089c2851c7af17b0d2872ee6259d5f"
+                        },
+                        {
+                            "file":  "006-click.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "32d41a88b5193498b14d69e928f72c0ad96f511219bafc7a5aa2e3080ebe5778"
+                        },
+                        {
+                            "file":  "007-type.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "9b8a125c0478e3d4bdd21a3eb00cacdcdf5c64e19e0a46bdc3c55e8d06300116"
+                        },
+                        {
+                            "file":  "008-click.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "1802520efa8fc3832ecae73514a8111e06ae1660f43f51c22b423ed4b910edc0"
+                        },
+                        {
+                            "file":  "009-elements.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "8a7fedc164bc92ba3a5b2deadf9f2a762d2736ab76bd48d4dfbd8aec0b979989"
+                        },
+                        {
+                            "file":  "010-click.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "c65f49037b49a2a0d62a6da643185407bd0ba6255d18ee46ea9945eb523aed86"
+                        },
+                        {
+                            "file":  "011-click.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "d389334c6a767d38533fce6fa502674df6beadfa95121e6f3f9c1155d853331e"
+                        },
+                        {
+                            "file":  "012-elements.png",
+                            "validPng":  true,
+                            "width":  1600,
+                            "height":  900,
+                            "sha256":  "c513028c5a4833cbf7fd26717b9365185ef32b7fef82c28a2e91c7a944c94bc2"
+                        }
+                    ]
+}
