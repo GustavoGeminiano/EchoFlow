@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createAcceptanceServer } from '../scripts/acceptance-server.mjs';
-import { killProcessTree } from '../scripts/harness-run.mjs';
+import { killProcessTree, runHarnessGoal } from '../scripts/harness-run.mjs';
+import { AgyAcpSessionHost, supportsAgyAcp } from '../scripts/acp-client.mjs';
+import { resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
+import { PROFILE_NAMES } from '../dist/profiles.js';
 import { recordTask, replayTask, slugify, validateTask } from '../scripts/task.mjs';
 
 const APP_DIR = fileURLToPath(new URL('./', import.meta.url));
@@ -328,6 +331,19 @@ export function createAppServer(options = {}) {
   const onDesktopStopFn = options.onDesktopStop ?? defaultDesktopStop;
   const harnessEnv = options.harnessEnv ?? {};
   const replayTaskFn = options.replayTask ?? replayTask;
+  const runHarnessGoalFn = options.runHarnessGoal ?? runHarnessGoal;
+
+  // One warm agy ACP host per app instance, created on the first agy run and reused by every later one.
+  let acpHost = null;
+  function sharedAcpHost() {
+    if (acpHost) return acpHost;
+    if ((harnessEnv.ECHOFLOW_AGY_ACP ?? process.env.ECHOFLOW_AGY_ACP) === '0') return null;
+    const bin = options.agyBin ?? harnessEnv.ECHOFLOW_AGY_BIN ?? resolveHarnessBinary('agy').command;
+    if (!supportsAgyAcp(bin, { ...process.env, ...harnessEnv })) return null;
+    const HostClass = options.AcpHostClass ?? AgyAcpSessionHost;
+    acpHost = new HostClass({ bin, env: { ...process.env, ...harnessEnv } });
+    return acpHost;
+  }
 
   const runs = new Map();
   let runSeq = 0;
@@ -342,6 +358,8 @@ export function createAppServer(options = {}) {
       harness: run.harness,
       mode: run.mode,
       monitor: run.monitor,
+      profile: run.profile ?? null,
+      acp: run.acp ?? null,
       taskId: run.taskId ?? null,
       fallback: run.fallback ?? null,
       auditDir: run.auditDir,
@@ -412,6 +430,9 @@ export function createAppServer(options = {}) {
       harness: meta.harness ?? 'claude',
       mode: meta.mode ?? 'desktop',
       monitor: meta.monitor ?? 0,
+      profile: meta.profile ?? null,
+      acp: null,
+      acpPromise: null,
       taskId: meta.taskId ?? null,
       fallback: meta.fallback ?? null,
       outDir: meta.outDir ?? null,
@@ -532,6 +553,17 @@ export function createAppServer(options = {}) {
       killProcessTree(run.child.pid);
       processKilled = true;
     }
+    if (run.acpPromise && acpHost) {
+      // Cancel the ACP prompt; if the agent ignores it, kill the warm host (recreated lazily next run).
+      acpHost.cancelAll();
+      const settled = await Promise.race([run.acpPromise.then(() => true, () => true), new Promise(r => setTimeout(() => r(false), 5000))]);
+      if (!settled) {
+        const host = acpHost;
+        acpHost = null;
+        await host.close().catch(() => {});
+      }
+      processKilled = true;
+    }
     let desktopStop = { ok: true, called: false };
     if (run.mode === 'desktop') {
       desktopStop = await onDesktopStopFn(run);
@@ -623,8 +655,12 @@ export function createAppServer(options = {}) {
       const harness = body.harness === 'agy' ? 'agy' : (body.harness === 'claude' ? 'claude' : null);
       const mode = body.mode === 'browser' ? 'browser' : (body.mode === 'desktop' ? 'desktop' : null);
       const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10);
+      const profile = body.profile === undefined || body.profile === null || body.profile === '' ? null : body.profile;
 
       if (!goal) return sendJson(res, 400, { error: 'Informe o objetivo da tarefa.' });
+      if (profile !== null && !PROFILE_NAMES.includes(profile)) {
+        return sendJson(res, 400, { error: `Perfil inválido. Use ${PROFILE_NAMES.join(', ')}.` });
+      }
       if (!harness) return sendJson(res, 400, { error: 'Harness inválido. Use claude ou agy.' });
       if (!mode) return sendJson(res, 400, { error: 'Modo inválido. Use desktop ou browser.' });
       if (body.criterionConfirmed !== true || !criterion) {
@@ -652,6 +688,7 @@ export function createAppServer(options = {}) {
         harness,
         mode,
         monitor: mode === 'desktop' && Number.isInteger(monitor) && monitor >= 0 ? monitor : 0,
+        profile,
         outDir,
         auditDir,
       });
@@ -668,6 +705,50 @@ export function createAppServer(options = {}) {
       if (mode === 'desktop') cliArgs.push('--monitor', String(run.monitor));
       if (typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim()) {
         cliArgs.push('--fixture-url', body.fixtureUrl.trim());
+      }
+      if (profile) cliArgs.push('--profile', profile);
+      if (body.allowExecutor === true && mode === 'desktop') cliArgs.push('--allow-executor');
+
+      const finishRun = async (code, error) => {
+        run.exitCode = code;
+        run.child = null;
+        if (error && !run.error) run.error = error;
+        await syncRunAudit(run).catch(() => {});
+        if (!run.stopRequested) {
+          run.status = code === 0 ? 'completed' : 'failed';
+          if (code !== 0 && !run.error) {
+            run.error = `Harness encerrou com código ${code}`;
+          }
+          run.finishedAt = run.finishedAt ?? new Date().toISOString();
+          broadcast(run, 'status', serializeRun(run));
+          broadcast(run, 'done', serializeRun(run));
+        }
+        stopAuditWatcherIfIdle(run);
+      };
+
+      const host = harness === 'agy' ? sharedAcpHost() : null;
+      if (host) {
+        // In-process so the ACP process stays warm across runs (same args as the CLI path).
+        const warm = host.running;
+        run.acp = { warm };
+        ensureAuditWatcher(run);
+        run.acpPromise = runHarnessGoalFn({
+          harness, mode, goal, criterion, outDir, auditDir,
+          ...(mode === 'desktop' ? { monitor: run.monitor } : {}),
+          ...(typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim() ? { fixtureUrl: body.fixtureUrl.trim() } : {}),
+          ...(profile ? { profile } : {}),
+          ...(body.allowExecutor === true ? { allowExecutor: true } : {}),
+          acpHost: host,
+        }).then(async report => {
+          run.acp = { warm, ...(report.acp ?? {}) };
+          const entry = { timestamp: new Date().toISOString(), stream: 'stdout', text: JSON.stringify(report) + '\n' };
+          run.logs.push(entry);
+          if (run.logs.length > 200) run.logs.shift();
+          broadcast(run, 'output', entry);
+          const failed = report.error || report.timedOut || (report.exitCode !== 0 && report.exitCode !== null);
+          await finishRun(failed ? (report.exitCode || 1) : 0, report.error ?? null);
+        }, async err => finishRun(1, String(err?.message ?? err)));
+        return sendJson(res, 201, { run: serializeRun(run) });
       }
 
       const child = spawn(process.execPath, cliArgs, {
@@ -692,21 +773,7 @@ export function createAppServer(options = {}) {
       child.on('error', err => {
         run.error = String(err?.message ?? err);
       });
-      child.on('close', async code => {
-        run.exitCode = code;
-        run.child = null;
-        await syncRunAudit(run).catch(() => {});
-        if (!run.stopRequested) {
-          run.status = code === 0 ? 'completed' : 'failed';
-          if (code !== 0 && !run.error) {
-            run.error = `Harness encerrou com código ${code}`;
-          }
-          run.finishedAt = run.finishedAt ?? new Date().toISOString();
-          broadcast(run, 'status', serializeRun(run));
-          broadcast(run, 'done', serializeRun(run));
-        }
-        stopAuditWatcherIfIdle(run);
-      });
+      child.on('close', code => finishRun(code));
 
       return sendJson(res, 201, { run: serializeRun(run) });
     }
@@ -1025,6 +1092,12 @@ export function createAppServer(options = {}) {
           try { clientRes.end(); } catch {}
         }
         run.clients.clear();
+      }
+      if (acpHost) {
+        acpHost.cancelAll();
+        const host = acpHost;
+        acpHost = null;
+        await host.close().catch(() => {});
       }
       await new Promise(resolveClose => server.close(resolveClose));
     },

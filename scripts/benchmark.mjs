@@ -13,6 +13,9 @@ import { normalizeEvents } from './grade-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
 import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
+import { AgyAcpSessionHost, supportsAgyAcp } from './acp-client.mjs';
+import { PROFILE_HINTS } from './harness-run.mjs';
+import { resolveProfile } from '../dist/profiles.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const TASKS_PATH = resolve(root, 'fixtures/benchmark/tasks.json');
@@ -24,16 +27,24 @@ export function parseBenchmarkArgs(argv) {
   let mode;
   let only = null;
   let outDir = null;
+  let profile = null;
+  let acp = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--harness') harness = argv[++i];
+    if (arg === '--profile') {
+      const p = resolveProfile(argv[++i] ?? '');
+      if (!p) throw new Error('--profile must be eco, balanced or max');
+      profile = p.name;
+    } else if (arg === '--acp') acp = true;
+    else if (arg === '--no-acp') acp = false;
+    else if (arg === '--harness') harness = argv[++i];
     else if (arg === '--mode') mode = argv[++i];
     else if (arg === '--only') only = (argv[++i] ?? '').split(',').map(s => s.trim()).filter(Boolean);
     else if (arg === '--out') outDir = argv[++i];
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!['claude', 'agy'].includes(harness) || !['desktop', 'browser'].includes(mode)) {
-    throw new Error('Usage: benchmark.mjs --harness claude|agy --mode desktop|browser [--only id1,id2] [--out dir]');
+    throw new Error('Usage: benchmark.mjs --harness claude|agy --mode desktop|browser [--profile eco|balanced|max] [--acp|--no-acp] [--only id1,id2] [--out dir]');
   }
   if (only && only.length === 0) {
     throw new Error('--only requires at least one task id');
@@ -42,7 +53,9 @@ export function parseBenchmarkArgs(argv) {
     harness,
     mode,
     only,
-    outDir: resolve(outDir ?? `artifacts/benchmark-${harness}-${mode}-${Date.now()}`),
+    profile,
+    acp,
+    outDir: resolve(outDir ?? `artifacts/benchmark-${harness}-${mode}${profile ? `-${profile}` : ''}-${Date.now()}`),
   };
 }
 
@@ -56,7 +69,7 @@ export function selectTasks(tasks, only) {
   return only.map(id => byId.get(id));
 }
 
-export function buildTaskPrompt(task, { harness, mode, platform = process.platform }) {
+export function buildTaskPrompt(task, { harness, mode, platform = process.platform, profile = null }) {
   if (mode === 'browser') {
     const tool = harness === 'agy'
       ? "the echoflow MCP server's browser tool (call_mcp_tool with ServerName echoflow and ToolName browser)"
@@ -75,9 +88,11 @@ export function buildTaskPrompt(task, { harness, mode, platform = process.platfo
     ].join(' ');
   }
   const osLabel = platform === 'win32' ? 'Windows' : 'Ubuntu';
+  const executor = profile === 'eco';
   const toolRef = harness === 'agy'
-    ? 'the echoflow MCP server desktop tool (call_mcp_tool ServerName echoflow, ToolName desktop)'
-    : 'the echoflow desktop MCP tool';
+    ? (executor ? 'the echoflow MCP server desktop and target_act tools (call_mcp_tool ServerName echoflow, ToolName desktop or target_act)'
+      : 'the echoflow MCP server desktop tool (call_mcp_tool ServerName echoflow, ToolName desktop)')
+    : (executor ? 'the echoflow desktop and target_act MCP tools' : 'the echoflow desktop MCP tool');
   const consent = platform === 'win32'
     ? 'On Windows open starts control immediately (no dialog); the fixture is maximized on monitor 0.'
     : 'open requests the Ubuntu portal permission; the human may accept that system dialog, but must not perform the task.';
@@ -92,6 +107,7 @@ export function buildTaskPrompt(task, { harness, mode, platform = process.platfo
     'Stay within the fixture window; if it is not visible, stop and report honestly.',
     'Click the intended field before typing. Do not open other apps/sites or interact with personal desktop content.',
     'The outer harness independently verifies the final page state.',
+    ...(PROFILE_HINTS[profile] ? [PROFILE_HINTS[profile].trim()] : []),
   ].join(' ');
 }
 
@@ -219,11 +235,30 @@ export function buildSummaryMarkdown(summary) {
   return lines.join('\n') + '\n';
 }
 
-async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeoutMs = DEFAULT_TIMEOUT_MS, profile = null, acpHost = null }) {
+  const profileCfg = profile ? resolveProfile(profile) : undefined;
+  if (harness === 'agy' && acpHost) {
+    const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
+    try {
+      const r = await acpHost.runTask({
+        cwd: workDir,
+        mcpServers: [{ name: NAME, ...server, env }],
+        model: process.env.ECHOFLOW_AGY_MODEL ?? null,
+        effort: process.env.ECHOFLOW_AGY_EFFORT ?? profileCfg?.agyEffort ?? 'low',
+        prompt,
+        timeoutMs,
+      });
+      return { exitCode: r.stopReason === 'end_turn' ? 0 : 1, timedOut: false, events: r.events, output: r.eventsOutput, errors: acpHost.stderr.slice(-12000), fallbackModel: r.modelId };
+    } catch (error) {
+      const timedOut = /timed out/i.test(String(error?.message));
+      return { exitCode: 1, timedOut, events: [], output: '', errors: `${error?.message ?? error}\n${acpHost.stderr.slice(-8000)}`, fallbackModel: null };
+    }
+  }
   const { command: bin } = resolveHarnessBinary(harness);
   const server = { command: process.execPath, args: [resolve(root, 'dist/index.js')] };
   const toolName = mode === 'desktop' ? 'desktop' : 'browser';
-  const allowedTool = `mcp__echoflow__${toolName}`;
+  const allowedTool = mode === 'desktop' && env.ECHOFLOW_EXECUTOR === '1'
+    ? 'mcp__echoflow__desktop,mcp__echoflow__target_act' : `mcp__echoflow__${toolName}`;
   const events = [];
   let output = '';
   let errors = '';
@@ -249,7 +284,7 @@ async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeou
     if (harness === 'claude') {
       const mcpConfig = resolve(taskDir, 'mcp-config.json');
       await writeFile(mcpConfig, JSON.stringify({ mcpServers: { [NAME]: { ...server, env } } }));
-      model = process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
+      model = process.env.ECHOFLOW_CLAUDE_MODEL ?? profileCfg?.claudeModel ?? 'sonnet';
       exitCode = await spawnCli([
         '-p', prompt, '--mcp-config', mcpConfig, '--strict-mcp-config', '--tools', '',
         '--allowedTools', allowedTool, '--permission-mode', 'dontAsk', '--no-session-persistence',
@@ -269,6 +304,7 @@ async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeou
         () => spawnCli([
           '-p', prompt, '--output-format', 'stream-json', '--dangerously-skip-permissions',
           ...(process.env.ECHOFLOW_AGY_MODEL ? ['--model', process.env.ECHOFLOW_AGY_MODEL] : []),
+          ...(profileCfg && !process.env.ECHOFLOW_AGY_MODEL ? ['--effort', process.env.ECHOFLOW_AGY_EFFORT ?? profileCfg.agyEffort] : []),
         ])
       );
     }
@@ -279,7 +315,7 @@ async function runHarness({ harness, mode, prompt, env, workDir, taskDir, timeou
   }
 }
 
-async function runDesktopTask(task, { harness, taskDir, auditDir, workDir }) {
+async function runDesktopTask(task, { harness, taskDir, auditDir, workDir, profile = null, acpHost = null }) {
   const fixture = createAcceptanceServer();
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');
@@ -316,13 +352,17 @@ async function runDesktopTask(task, { harness, taskDir, auditDir, workDir }) {
       await page.bringToFront();
     }
 
-    const env = { ECHOFLOW_DESKTOP: '1', ECHOFLOW_AUDIT_DIR: auditDir, ECHOFLOW_HARNESS: `${harness}-desktop` };
-    for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON']) {
+    const env = {
+      ECHOFLOW_DESKTOP: '1', ECHOFLOW_AUDIT_DIR: auditDir, ECHOFLOW_HARNESS: `${harness}-desktop`,
+      ...(profile ? { ECHOFLOW_PROFILE: profile } : {}),
+      ...(profile === 'eco' ? { ECHOFLOW_EXECUTOR: '1' } : {}),
+    };
+    for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_OLLAMA_URL', 'ECHOFLOW_GROUNDING_PROVIDER']) {
       if (process.env[key]) env[key] = process.env[key];
     }
-    const prompt = buildTaskPrompt(task, { harness, mode: 'desktop' });
+    const prompt = buildTaskPrompt(task, { harness, mode: 'desktop', profile });
     await writeFile(resolve(taskDir, 'prompt.txt'), prompt);
-    const cli = await runHarness({ harness, mode: 'desktop', prompt, env, workDir, taskDir });
+    const cli = await runHarness({ harness, mode: 'desktop', prompt, env, workDir, taskDir, profile, acpHost });
     await page.evaluate(() => new Promise(r => setTimeout(r, 50))).catch(() => {});
     await Promise.all(downloads);
     const observed = await page.evaluate(() => window.__bench?.state ?? null).catch(() => null);
@@ -335,7 +375,7 @@ async function runDesktopTask(task, { harness, taskDir, auditDir, workDir }) {
   }
 }
 
-async function runBrowserTask(task, { harness, taskDir, auditDir, workDir }) {
+async function runBrowserTask(task, { harness, taskDir, auditDir, workDir, acpHost = null }) {
   const fixture = createAcceptanceServer({ rootBenchId: task.id });
   fixture.listen(0, '127.0.0.1');
   await once(fixture, 'listening');
@@ -350,7 +390,7 @@ async function runBrowserTask(task, { harness, taskDir, auditDir, workDir }) {
     };
     const prompt = buildTaskPrompt(task, { harness, mode: 'browser' });
     await writeFile(resolve(taskDir, 'prompt.txt'), prompt);
-    const cli = await runHarness({ harness, mode: 'browser', prompt, env, workDir, taskDir });
+    const cli = await runHarness({ harness, mode: 'browser', prompt, env, workDir, taskDir, acpHost });
     const auditText = await readFile(resolve(auditDir, 'browser.jsonl'), 'utf8').catch(() => '');
     const records = parseJsonlSafe(auditText);
     const observed = extractBrowserObservedState(records);
@@ -360,7 +400,7 @@ async function runBrowserTask(task, { harness, taskDir, auditDir, workDir }) {
   }
 }
 
-async function executeTask(task, { harness, mode, outDir }) {
+async function executeTask(task, { harness, mode, outDir, profile = null, acpHost = null }) {
   if (mode === 'browser' && !task.browserCompatible) {
     return {
       id: task.id,
@@ -388,8 +428,8 @@ async function executeTask(task, { harness, mode, outDir }) {
   let error = null;
   try {
     runResult = mode === 'desktop'
-      ? await runDesktopTask(task, { harness, taskDir, auditDir, workDir })
-      : await runBrowserTask(task, { harness, taskDir, auditDir, workDir });
+      ? await runDesktopTask(task, { harness, taskDir, auditDir, workDir, profile, acpHost })
+      : await runBrowserTask(task, { harness, taskDir, auditDir, workDir, acpHost });
   } catch (err) {
     error = String(err);
     runResult = { exitCode: 1, timedOut: false, events: [], output: '', errors: '', observed: null, records: [], downloadErrors: [] };
@@ -427,6 +467,7 @@ async function executeTask(task, { harness, mode, outDir }) {
     title: task.title,
     harness,
     mode,
+    profile,
     model: usage.model ?? runResult.fallbackModel ?? null,
     skipped: false,
     pass,
@@ -450,18 +491,27 @@ async function executeTask(task, { harness, mode, outDir }) {
 }
 
 async function main() {
-  const { harness, mode, only, outDir } = parseBenchmarkArgs(process.argv.slice(2));
+  const { harness, mode, only, outDir, profile, acp } = parseBenchmarkArgs(process.argv.slice(2));
   const tasks = selectTasks(JSON.parse(await readFile(TASKS_PATH, 'utf8')), only);
   await mkdir(dirname(outDir), { recursive: true });
   await mkdir(outDir); // Refuse existing directory so stale runs never mix.
   const resultsPath = resolve(outDir, 'results.jsonl');
   const results = [];
-  for (const task of tasks) {
-    const res = await executeTask(task, { harness, mode, outDir });
-    results.push(res);
-    await appendFile(resultsPath, JSON.stringify(res) + '\n');
+  // One warm agy ACP process for the whole battery (no per-task CLI start, no global mcp_config.json edits).
+  const agyBin = harness === 'agy' ? resolveHarnessBinary('agy').command : null;
+  const acpHost = harness === 'agy' && acp !== false && supportsAgyAcp(agyBin) ? new AgyAcpSessionHost({ bin: agyBin }) : null;
+  try {
+    for (const task of tasks) {
+      const res = await executeTask(task, { harness, mode, outDir, profile, acpHost });
+      results.push(res);
+      await appendFile(resultsPath, JSON.stringify(res) + '\n');
+    }
+  } finally {
+    await acpHost?.close();
   }
   const summary = summarizeResults(results, { harness, mode });
+  summary.profile = profile;
+  summary.acp = Boolean(acpHost);
   await writeFile(resolve(outDir, 'summary.json'), JSON.stringify(summary, null, 2));
   await writeFile(resolve(outDir, 'summary.md'), buildSummaryMarkdown(summary));
   console.log(JSON.stringify({

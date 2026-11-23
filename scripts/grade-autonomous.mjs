@@ -30,6 +30,8 @@ const normalizers = {
   },
   claude(events, tool) {
     const ECHOFLOW_TOOL = `mcp__echoflow__${tool}`;
+    // target_act (opt-in hybrid executor) drives the same desktop session, so it is not a foreign tool.
+    const companion = tool === 'desktop' ? 'mcp__echoflow__target_act' : null;
     const results = new Map();
     for (const e of events) if (e.type === 'user') for (const b of e.message?.content ?? [])
       if (b.type === 'tool_result') results.set(b.tool_use_id, !b.is_error);
@@ -41,10 +43,10 @@ const normalizers = {
       }
     const result = events.find(e => e.type === 'result');
     return {
-      echoflowCalls: trace.filter(t => t.name === ECHOFLOW_TOOL && t.ok).length,
+      echoflowCalls: trace.filter(t => (t.name === ECHOFLOW_TOOL || t.name === companion) && t.ok).length,
       calls: trace.filter(t => t.name === ECHOFLOW_TOOL && t.ok).map(t => t.input),
       turnCompleted: result?.subtype === 'success' && result.is_error === false,
-      foreignTools: trace.filter(t => t.name !== ECHOFLOW_TOOL && t.name !== 'ToolSearch').map(t => t.name),
+      foreignTools: trace.filter(t => t.name !== ECHOFLOW_TOOL && t.name !== companion && t.name !== 'ToolSearch').map(t => t.name),
       trace: trace.map(({ name, input, ...t }) => t),
     };
   },
@@ -59,7 +61,8 @@ const normalizers = {
     for (const s of steps.values()) {
       const p = s.tool_info?.parameters;
       const ok = s.state === 'DONE' && !s.error && !s.tool_info?.error;
-      const isEchoflow = s.tool_name === 'call_mcp_tool' && p?.ServerName === 'echoflow' && p?.ToolName === tool;
+      const isEchoflow = s.tool_name === 'call_mcp_tool' && p?.ServerName === 'echoflow'
+        && (p?.ToolName === tool || (tool === 'desktop' && p?.ToolName === 'target_act'));
       const isMcp = s.tool_name === 'call_mcp_tool';
       trace.push({ tool: isMcp ? p?.ToolName ?? 'call_mcp_tool' : s.tool_name, server: isMcp ? p?.ServerName ?? null : null, ok });
       if (isEchoflow) continue;
@@ -68,10 +71,11 @@ const normalizers = {
     }
     const result = events.find(e => e.event === 'result');
     const done = [...steps.values()].filter(s => s.tool_name === 'call_mcp_tool' && s.tool_info?.parameters?.ServerName === 'echoflow'
-      && s.tool_info.parameters.ToolName === tool && s.state === 'DONE' && !s.error && !s.tool_info.error);
+      && (s.tool_info.parameters.ToolName === tool || (tool === 'desktop' && s.tool_info.parameters.ToolName === 'target_act'))
+      && s.state === 'DONE' && !s.error && !s.tool_info.error);
     return {
       echoflowCalls: done.length,
-      calls: done.map(s => s.tool_info.parameters.Arguments),
+      calls: done.filter(s => s.tool_info.parameters.ToolName === tool).map(s => s.tool_info.parameters.Arguments),
       turnCompleted: result?.result?.status === 'SUCCESS',
       foreignTools,
       trace,

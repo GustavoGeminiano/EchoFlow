@@ -8,6 +8,8 @@ import { createAcceptanceServer } from './acceptance-server.mjs';
 import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
+import { AgyAcpSessionHost, supportsAgyAcp } from './acp-client.mjs';
+import { resolveProfile } from '../dist/profiles.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 300000;
@@ -51,7 +53,13 @@ export function killProcessTree(pid) {
   }
 }
 
-export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps = false }) {
+export const PROFILE_HINTS = {
+  eco: ' Accessibility-first (eco profile): first call elements with includeImage: false and act with click_mark (or target_act when available) on the matching UI Automation element; actions return no screenshot by default, so request action="screenshot" (or includeImage: true) only when UI Automation returns no elements, an ambiguous match, or you must verify the result visually. Batch predictable sequences with action="steps".',
+  balanced: ' Balanced profile: screenshots are 1280 px JPEG. Batch predictable sequences with action="steps", use wait_until instead of fixed waits, type with clearFirst: true to replace a field, key repeat for repeated keys, and elements/click_mark when UI Automation exposes the target.',
+  max: ' High-precision profile: screenshots are native PNG. For tiny or dense icons call screenshot with crop {x, y, width, height} around the area to see it 1:1 before clicking, then click at crop.x + px * crop.width / imageWidth (and likewise for y); the crop does not change the coordinate space.',
+};
+
+export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps = false, profile, executor = false }) {
   const os = process.platform === 'win32' ? 'Windows' : 'Ubuntu';
   const normalizedGoal = String(goal ?? '').trim();
   const normalizedCriterion = String(criterion ?? '').trim();
@@ -68,8 +76,12 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, a
   }
 
   const toolRef = harness === 'agy'
-    ? 'the echoflow MCP server desktop tool (call_mcp_tool ServerName echoflow, ToolName desktop)'
-    : 'the echoflow desktop MCP tool (mcp__echoflow__desktop)';
+    ? (executor
+        ? 'the echoflow MCP server desktop and target_act tools (call_mcp_tool ServerName echoflow, ToolName desktop or target_act)'
+        : 'the echoflow MCP server desktop tool (call_mcp_tool ServerName echoflow, ToolName desktop)')
+    : (executor
+        ? 'the echoflow desktop and target_act MCP tools (mcp__echoflow__desktop, mcp__echoflow__target_act)'
+        : 'the echoflow desktop MCP tool (mcp__echoflow__desktop)');
   const forbidden = harness === 'agy'
     ? 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents; the only file you may read is the echoflow tool schema.'
     : 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents.';
@@ -83,8 +95,12 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, a
   const stepsHint = allowSteps
     ? ' For predictable sequences on one monitor (such as clicking an address bar, typing text, and pressing Enter), you may batch 2 to 5 actions in one call using action="steps" with steps=[...] to minimize roundtrips; never batch exploratory clicks before a target window is visible.'
     : '';
+  const profileHint = PROFILE_HINTS[profile] ?? '';
+  const executorHint = executor
+    ? ' target_act (after open) locates a target from a natural-language instruction via UI Automation first and visual grounding only as fallback; use op fill with text to click a field and type in one call.'
+    : '';
 
-  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart} Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint}${stepsHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If the target app or window is not visible or cannot be safely automated, stop and report honestly. Always stop the desktop session when finished and summarize only what you observed.`;
+  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart} Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint}${stepsHint}${profileHint}${executorHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If the target app or window is not visible or cannot be safely automated, stop and report honestly. Always stop the desktop session when finished and summarize only what you observed.`;
 }
 
 export function parseCliArgs(argv) {
@@ -101,9 +117,13 @@ export function parseCliArgs(argv) {
     effort: process.env.ECHOFLOW_AGY_EFFORT ?? 'low',
     model: undefined,
     allowSteps: process.env.ECHOFLOW_ALLOW_STEPS === '1',
-    captureFormat: process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png',
-    captureQuality: process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75',
+    captureFormat: undefined,
+    captureQuality: undefined,
+    profile: undefined,
+    acp: undefined,
+    allowExecutor: process.env.ECHOFLOW_EXECUTOR === '1',
   };
+  let effortGiven = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -127,6 +147,17 @@ export function parseCliArgs(argv) {
       opts.timeoutMs = parsed;
     } else if (arg === '--effort') {
       opts.effort = next();
+      effortGiven = true;
+    } else if (arg === '--profile') {
+      const profile = resolveProfile(next());
+      if (!profile) throw new Error('--profile must be eco, balanced or max');
+      opts.profile = profile.name;
+    } else if (arg === '--acp') {
+      opts.acp = true;
+    } else if (arg === '--no-acp') {
+      opts.acp = false;
+    } else if (arg === '--allow-executor') {
+      opts.allowExecutor = true;
     } else if (arg === '--model') {
       opts.model = next();
     } else if (arg === '--allow-steps') {
@@ -138,6 +169,12 @@ export function parseCliArgs(argv) {
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
+  }
+  if (opts.profile && !effortGiven && process.env.ECHOFLOW_AGY_EFFORT === undefined) opts.effort = resolveProfile(opts.profile).agyEffort;
+  // Without a profile keep the legacy native PNG q75 defaults; with one, the server applies the profile.
+  if (!opts.profile) {
+    opts.captureFormat ??= process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png';
+    opts.captureQuality ??= process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75';
   }
   return opts;
 }
@@ -216,10 +253,14 @@ export async function runHarnessGoal(options) {
   const criterion = String(options.criterion ?? '').trim();
   const monitor = Number.isInteger(options.monitor) && options.monitor >= 0 ? options.monitor : undefined;
   const timeoutMs = Number.isInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
-  const allowSteps = Boolean(options.allowSteps ?? (process.env.ECHOFLOW_ALLOW_STEPS === '1'));
-  const captureFormat = options.captureFormat ?? process.env.ECHOFLOW_CAPTURE_FORMAT ?? 'png';
-  const captureQuality = String(options.captureQuality ?? process.env.ECHOFLOW_CAPTURE_QUALITY ?? '75');
-  const effort = options.effort !== undefined ? String(options.effort ?? '').trim() : (process.env.ECHOFLOW_AGY_EFFORT ?? 'low').trim();
+  const profile = options.profile ? resolveProfile(String(options.profile)) : undefined;
+  const allowSteps = Boolean(options.allowSteps ?? (process.env.ECHOFLOW_ALLOW_STEPS === '1')) || Boolean(profile);
+  // A profile owns capture defaults unless the caller/env pins them explicitly.
+  const captureFormat = options.captureFormat ?? process.env.ECHOFLOW_CAPTURE_FORMAT ?? (profile ? undefined : 'png');
+  const rawQuality = options.captureQuality ?? process.env.ECHOFLOW_CAPTURE_QUALITY ?? (profile ? undefined : '75');
+  const captureQuality = rawQuality === undefined ? undefined : String(rawQuality);
+  const effort = options.effort !== undefined ? String(options.effort ?? '').trim() : (process.env.ECHOFLOW_AGY_EFFORT ?? profile?.agyEffort ?? 'low').trim();
+  const executor = mode === 'desktop' && (Boolean(options.allowExecutor) || profile?.name === 'eco');
 
   if (!['claude', 'agy'].includes(harness)) {
     throw new Error('harness must be "claude" or "agy"');
@@ -260,18 +301,20 @@ export async function runHarnessGoal(options) {
         ECHOFLOW_DESKTOP: '1',
         ECHOFLOW_AUDIT_DIR: auditDir,
         ECHOFLOW_HARNESS: `${harness}-desktop-app`,
-        ECHOFLOW_CAPTURE_FORMAT: captureFormat,
-        ECHOFLOW_CAPTURE_QUALITY: captureQuality,
+        ...(captureFormat !== undefined ? { ECHOFLOW_CAPTURE_FORMAT: captureFormat } : {}),
+        ...(captureQuality !== undefined ? { ECHOFLOW_CAPTURE_QUALITY: captureQuality } : {}),
+        ...(profile ? { ECHOFLOW_PROFILE: profile.name } : {}),
+        ...(executor ? { ECHOFLOW_EXECUTOR: '1' } : {}),
       };
 
   if (mode === 'desktop') {
-    for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON']) {
+    for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_OLLAMA_URL', 'ECHOFLOW_GROUNDING_PROVIDER']) {
       if (process.env[key]) env[key] = process.env[key];
     }
   }
 
   const server = { command: process.execPath, args: [resolve(ROOT, 'dist/index.js')] };
-  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps });
+  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps, profile: profile?.name, executor });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
   const { command: bin } = resolveHarnessBinary(harness);
@@ -298,6 +341,9 @@ export async function runHarnessGoal(options) {
     harness,
     harnessVersion,
     mode,
+    profile: profile?.name ?? null,
+    executor,
+    acp: null,
     monitor: monitor ?? null,
     goal,
     criterion: criterion || null,
@@ -315,9 +361,16 @@ export async function runHarnessGoal(options) {
   let errors = '';
   const marks = { runStartMs, versionCheckMs, mcpSetupMs: 0, childSpawnMs: null, childExitMs: null, runEndMs: null };
 
+  const agyBin = harness === 'agy' ? bin : null;
+  const useAcp = harness === 'agy' && (Boolean(options.acpHost)
+    || ((options.acp ?? process.env.ECHOFLOW_AGY_ACP === '1') && supportsAgyAcp(agyBin)));
+  const ownAcpHost = useAcp && !options.acpHost;
+  const acpHost = useAcp ? (options.acpHost ?? new AgyAcpSessionHost({ bin: agyBin })) : null;
+
   const onSignal = sig => {
     report.stoppedBySignal = sig;
     if (child?.pid) killProcessTree(child.pid);
+    acpHost?.cancelAll();
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
@@ -356,8 +409,9 @@ export async function runHarnessGoal(options) {
     if (harness === 'claude') {
       const mcpConfig = resolve(outDir, 'mcp-config.json');
       await writeFile(mcpConfig, JSON.stringify({ mcpServers: { [NAME]: { ...server, env } } }, null, 2), 'utf8');
-      report.model = options.model ?? process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
-      const allowedTool = mode === 'browser' ? 'mcp__echoflow__browser' : 'mcp__echoflow__desktop';
+      report.model = options.model ?? process.env.ECHOFLOW_CLAUDE_MODEL ?? profile?.claudeModel ?? 'sonnet';
+      const allowedTool = mode === 'browser' ? 'mcp__echoflow__browser'
+        : executor ? 'mcp__echoflow__desktop,mcp__echoflow__target_act' : 'mcp__echoflow__desktop';
       report.exitCode = await runChild([
         '-p', prompt,
         '--mcp-config', mcpConfig,
@@ -370,6 +424,33 @@ export async function runHarnessGoal(options) {
         '--verbose',
         '--model', report.model,
       ]);
+    } else if (acpHost) {
+      // Warm ACP: MCP servers are passed per session, so the global agy mcp_config.json is never touched.
+      report.model = options.model ?? process.env.ECHOFLOW_AGY_MODEL ?? null;
+      const warm = acpHost.running;
+      marks.childSpawnMs = Date.now();
+      try {
+        const r = await acpHost.runTask({
+          cwd: workDir,
+          mcpServers: [{ name: NAME, ...server, env }],
+          model: report.model,
+          effort,
+          prompt,
+          timeoutMs,
+        });
+        output = r.eventsOutput;
+        marks.mcpSetupMs = r.mcpSetupMs;
+        report.model = r.modelId ?? report.model;
+        report.exitCode = r.stopReason === 'end_turn' ? 0 : 1;
+        report.acp = { warm, sessionId: r.sessionId, stopReason: r.stopReason, initializeCount: acpHost.initializeCount };
+      } catch (error) {
+        if (/timed out/i.test(String(error?.message))) report.timedOut = true;
+        report.acp = { warm, error: String(error?.message ?? error) };
+        throw error;
+      } finally {
+        marks.childExitMs = Date.now();
+        errors = acpHost.stderr.slice(-16000);
+      }
     } else {
       report.model = options.model ?? process.env.ECHOFLOW_AGY_MODEL ?? null;
       const envFlags = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
@@ -398,6 +479,7 @@ export async function runHarnessGoal(options) {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     if (child?.pid && child.exitCode === null) killProcessTree(child.pid);
+    if (ownAcpHost) await acpHost.close().catch(() => {});
     if (fixture) await new Promise(r => fixture.close(r));
     await writeFile(resolve(outDir, 'events.jsonl'), output, 'utf8').catch(() => {});
     await writeFile(resolve(outDir, 'stderr.txt'), errors, 'utf8').catch(() => {});

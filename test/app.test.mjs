@@ -553,3 +553,74 @@ test('parseCliArgs defaults agy effort to low and accepts explicit --effort', ()
   const explicit = parseCliArgs(['--harness', 'agy', '--goal', 'Abrir Chrome', '--effort', 'high']);
   assert.equal(explicit.effort, 'high');
 });
+
+test('POST /api/runs validates profile, forwards --profile (eco -> haiku + target_act) and reuses ONE warm ACP host for agy runs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-profile-'));
+  const argvFile = join(dir, 'argv.json');
+  const fakeBin = join(dir, 'fake-claude.mjs');
+  await writeFile(fakeBin, `
+import { writeFileSync } from 'node:fs';
+if (process.argv.includes('--version')) { console.log('fake'); process.exit(0); }
+writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify({ argv: process.argv.slice(2), profile: process.env.ECHOFLOW_PROFILE ?? null }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false }));
+`, 'utf8');
+
+  const hosts = [];
+  class FakeHost {
+    constructor(opts) { this.opts = opts; this.cancelled = 0; this.closed = 0; this.running = false; hosts.push(this); }
+    cancelAll() { this.cancelled++; this.release?.(); }
+    async close() { this.closed++; this.running = false; }
+  }
+  const calls = [];
+  const runHarnessGoal = async opts => {
+    calls.push(opts);
+    if (opts.goal === 'hang') await new Promise(r => { opts.acpHost.release = r; });
+    opts.acpHost.running = true;
+    return { exitCode: 0, error: null, timedOut: false, acp: { sessionId: `s${calls.length}` } };
+  };
+  const app = createAppServer({
+    port: 0, runsDir: join(dir, 'runs'), tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+    harnessEnv: { ECHOFLOW_CLAUDE_BIN: fakeBin },
+    agyBin: 'agy.exe', AcpHostClass: FakeHost, runHarnessGoal,
+  });
+  const post = body => rawHttp({
+    port: app.port, path: `/api/runs?token=${app.token}`, method: 'POST',
+    headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ criterion: 'feito', criterionConfirmed: true, mode: 'desktop', monitor: 0, ...body }),
+  });
+  const getRun = async id => JSON.parse((await rawHttp({ port: app.port, path: `/api/runs/${id}?token=${app.token}`, headers: { Host: `127.0.0.1:${app.port}` } })).body).run;
+  try {
+    await app.start();
+    assert.equal((await post({ goal: 'x', harness: 'claude', profile: 'turbo' })).statusCode, 400);
+
+    const eco = JSON.parse((await post({ goal: 'Abrir', harness: 'claude', profile: 'eco' })).body).run;
+    assert.equal(eco.profile, 'eco');
+    await waitUntil(async () => (await getRun(eco.id)).status !== 'running', 15000);
+    const seen = JSON.parse(await readFile(argvFile, 'utf8'));
+    assert.equal(seen.profile, 'eco');
+    assert.equal(seen.argv[seen.argv.indexOf('--model') + 1], 'haiku');
+    assert.equal(seen.argv[seen.argv.indexOf('--allowedTools') + 1], 'mcp__echoflow__desktop,mcp__echoflow__target_act');
+
+    for (const goal of ['a1', 'a2']) {
+      const r = JSON.parse((await post({ goal, harness: 'agy', profile: 'balanced' })).body).run;
+      await waitUntil(async () => (await getRun(r.id)).status === 'completed', 5000);
+    }
+    assert.equal(hosts.length, 1, 'one shared host');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].acpHost, calls[1].acpHost);
+    assert.equal(calls[1].profile, 'balanced');
+    const hangId = JSON.parse((await post({ goal: 'hang', harness: 'agy' })).body).run.id;
+    assert.equal((await getRun(hangId)).status, 'running');
+    assert.equal(calls.at(-1).goal, 'hang');
+    const stopped = await rawHttp({ port: app.port, path: `/api/runs/${hangId}/stop?token=${app.token}`, method: 'POST', headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(stopped.statusCode, 200);
+    assert.equal(hosts[0].cancelled, 1, 'stop cancels the active ACP prompt');
+    assert.equal(hosts[0].closed, 0, 'a cooperative cancel keeps the host warm');
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+  assert.equal(hosts[0].closed, 1, 'app.close() closes the warm host');
+});

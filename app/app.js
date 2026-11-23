@@ -25,6 +25,7 @@ const els = {
   newTaskForm: document.getElementById('new-task-form'),
   goalInput: document.getElementById('goal-input'),
   harnessSelect: document.getElementById('harness-select'),
+  profileSelect: document.getElementById('profile-select'),
   modeSelect: document.getElementById('mode-select'),
   monitorField: document.getElementById('monitor-field'),
   monitorSelect: document.getElementById('monitor-select'),
@@ -243,6 +244,7 @@ async function handleNewTaskSubmit(event) {
   const harness = els.harnessSelect.value;
   const mode = els.modeSelect.value;
   const monitor = Number.parseInt(els.monitorSelect.value, 10) || 0;
+  const profile = els.profileSelect?.value || 'balanced';
 
   els.startTaskBtn.disabled = true;
   try {
@@ -250,10 +252,10 @@ async function handleNewTaskSubmit(event) {
       method: 'POST',
       body: { goal, mode, monitor },
     });
-    state.pendingTask = { goal, harness, mode, monitor };
+    state.pendingTask = { goal, harness, mode, monitor, profile };
     els.confirmGoalText.textContent = proposal.goal;
     const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
-    els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix}`;
+    els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profile}`;
     els.criterionInput.value = proposal.criterion;
     els.criterionChecklist.textContent = '';
     for (const item of proposal.checklist ?? []) {
@@ -311,7 +313,7 @@ function renderRunHeader(run) {
   applyStatusPill(els.liveStatusBadge, run.status);
   applyStatusPill(els.globalStatus, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
-  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}`;
+  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}`;
   els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
   els.liveRunIdLabel.textContent = run.id;
   els.stopRunBtn.disabled = run.status !== 'running';

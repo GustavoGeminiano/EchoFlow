@@ -89,6 +89,16 @@
           </div>
 
           <div class="field">
+            <label for="profile-select">Perfil de execução</label>
+            <select id="profile-select" name="profile" aria-describedby="profile-hint">
+              <option value="eco">Eco — acessibilidade primeiro, menor custo</option>
+              <option value="balanced" selected>Balanced — recomendado (1280 px JPEG)</option>
+              <option value="max">Max — alta precisão (PNG nativo + zoom)</option>
+            </select>
+            <small id="profile-hint" class="field-hint">Eco usa UI Automation e só pede screenshot quando precisa; Max serve para apps visuais densos.</small>
+          </div>
+
+          <div class="field">
             <label for="mode-select">Modo de execução</label>
             <select id="mode-select" name="mode">
               <option value="desktop">Desktop real</option>
