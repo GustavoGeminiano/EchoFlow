@@ -350,6 +350,14 @@ async function runDesktopTask(task, { harness, taskDir, auditDir, workDir, profi
     } else {
       await page.evaluate(() => document.documentElement.requestFullscreen()).catch(() => {});
       await page.bringToFront();
+      const title = `EchoFlow-bench-${task.id}-${process.pid}-${Date.now()}`;
+      await page.evaluate(t => { document.title = t; }, title).catch(() => {});
+      try {
+        execFileSync(process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3', [
+          '-B', fileURLToPath(new URL('./desktop/linux-raise.py', import.meta.url)),
+          '--title', title, '--once', '--best-effort',
+        ], { stdio: 'ignore' });
+      } catch {}
     }
 
     const env = {

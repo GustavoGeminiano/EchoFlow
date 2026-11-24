@@ -74,7 +74,38 @@ npm run build
 
 # 5. Imprimir comandos de configuração dos harnesses (NUNCA altera configs automaticamente)
 echo ""
-echo "[4/4] Comandos para conectar Claude Code / Antigravity (nenhuma configuração foi alterada):"
+echo "[4/4] Verificando dependências Python do desktop Ubuntu (não altera pacotes do sistema)..."
+PY_BIN="${ECHOFLOW_PYTHON:-/usr/bin/python3}"
+if command -v "$PY_BIN" >/dev/null 2>&1; then
+  MISSING_MODS="$("$PY_BIN" -c "
+missing = []
+try:
+    import gi
+    for ns, ver in [('Gst', '1.0'), ('Atspi', '2.0')]:
+        try:
+            gi.require_version(ns, ver)
+        except Exception:
+            missing.append(f'{ns}-{ver}')
+except Exception:
+    missing.append('gi')
+try:
+    import PIL
+except Exception:
+    missing.append('PIL')
+print(' '.join(missing))
+" 2>/dev/null || echo "gi")"
+  if [ -n "$MISSING_MODS" ]; then
+    echo "Aviso: módulos Python ausentes para captura/AT-SPI2/Set-of-Mark ($MISSING_MODS)."
+    echo "Instale no Ubuntu com: sudo apt install python3-gi gir1.2-gst-plugins-base-1.0 gir1.2-atspi-2.0 python3-pil"
+  else
+    echo "Módulos Python Ubuntu verificados (gi, Gst, Atspi, PIL)."
+  fi
+else
+  echo "Aviso: $PY_BIN não encontrado (necessário para captura desktop no Ubuntu Wayland)."
+fi
+
+echo ""
+echo "Comandos para conectar Claude Code / Antigravity (nenhuma configuração foi alterada):"
 "$NODE_BIN" "$REPO_ROOT/scripts/harness-config.mjs" --desktop
 
 # 6. Criar lançador .desktop (pergunta antes, salvo --yes)

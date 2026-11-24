@@ -326,4 +326,81 @@ class RawFrameTest(unittest.TestCase):
         self.assertIn('image', r)
         self.assertIsNotNone(self.desktop.session)
 
+    def test_atspi_elements_marks_click_mark_and_wait_until(self):
+        class Rect:
+            def __init__(self, x, y, width, height):
+                self.x, self.y, self.width, self.height = x, y, width, height
+
+        class Node:
+            def __init__(self, name, role, rect, children=(), active=False, acc_id=''):
+                self._name, self._role, self._rect = name, role, Rect(*rect)
+                self._children, self._active, self._acc_id = list(children), active, acc_id
+            def get_name(self): return self._name
+            def get_role(self): return self._role
+            def get_role_name(self): return self._role
+            def get_child_count(self): return len(self._children)
+            def get_child_at_index(self, idx): return self._children[idx]
+            def get_accessible_id(self): return self._acc_id
+            def get_state_set(self):
+                active = self._active
+                return types.SimpleNamespace(contains=lambda st: active and st == 1)
+
+        btn = Node('Confirmar', 'push button', (20, 40, 120, 36), acc_id='submit-btn')
+        inp = Node('Campo', 'entry', (20, 90, 220, 34), acc_id='input-field')
+        win = Node('EchoFlow Fixture', 'frame', (0, 0, 707, 788), [btn, inp], active=True)
+        app = Node('EchoFlowApp', 'application', (0, 0, 0, 0), [win])
+        actor = Node('Wayland window', 'panel', (1440, 132, 707, 788))
+        win_grp = Node('Window group', 'panel', (0, 0, 0, 0), [actor])
+        shell_root = Node('root', 'panel', (0, 0, 0, 0), [win_grp])
+        shell_stage = Node('stage', 'window', (0, 0, 0, 0), [shell_root])
+        gnome_shell = Node('gnome-shell', 'application', (0, 0, 0, 0), [shell_stage])
+        atspi_desktop = Node('desktop', 'desktop frame', (0, 0, 0, 0), [gnome_shell, app])
+
+        fake_atspi = types.SimpleNamespace(
+            Role=types.SimpleNamespace(FRAME='frame', WINDOW='window', DIALOG='dialog'),
+            CoordType=types.SimpleNamespace(SCREEN=0),
+            StateType=types.SimpleNamespace(ACTIVE=1),
+            Component=types.SimpleNamespace(get_extents=staticmethod(lambda node, _ct: node._rect)),
+            get_desktop=lambda _idx: atspi_desktop,
+        )
+
+        pipes = [RawPipeline(1440, 900), RawPipeline(1360, 768)]
+        d = portal.Desktop()
+        d.request = Mock(side_effect=[{'session_handle': '/s-atspi'}, {}, {}, {'devices': 3, 'streams': [
+            (101, {'size': (1440, 900), 'position': (0, 0)}),
+            (202, {'size': (1360, 768), 'position': (1440, 132)})]}])
+        d.bus.call_with_unix_fd_list_sync.return_value = (Mock(unpack=lambda: (0,)), Mock(get=lambda _: 77))
+        d.call = Mock(return_value=())
+
+        with patch.dict(os.environ, {'ECHOFLOW_FORCE_ATSPI': '1'}), \
+             patch.object(repo, 'Atspi', fake_atspi, create=True), \
+             patch.object(portal.Gst, 'parse_launch', side_effect=pipes, create=True):
+            d.open(monitor_index=1)
+            res = d.action({'action': 'elements', 'maxWidth': 680, 'marks': True})
+            self.assertEqual(res['monitor'], 1)
+            self.assertEqual(res['windowTitle'], 'EchoFlow Fixture')
+            self.assertEqual(res['elementsCount'], 2)
+            self.assertTrue(res['marksDrawn'])
+            self.assertEqual(res['elements'][0]['name'], 'Confirmar')
+            self.assertEqual(res['elements'][0]['controlType'], 'Button')
+            # Native center (80, 58) downscaled by 680/1360 = 0.5 -> (40, 29)
+            self.assertEqual(res['elements'][0]['center'], {'x': 40, 'y': 29})
+
+            d.call.reset_mock()
+            clicked = d.action({'action': 'click_mark', 'mark': 1, 'capture': False})
+            self.assertEqual(clicked['target'], {'name': 'Confirmar', 'controlType': 'Button', 'automationId': 'submit-btn', 'windowTitle': 'EchoFlow Fixture'})
+            move_args = next(c.args[3][2:] for c in d.call.call_args_list if c.args[1] == 'NotifyPointerMotionAbsolute')
+            self.assertEqual(move_args, (202, 80.0, 58.0))
+
+            w1 = d.action({'action': 'wait_until', 'condition': 'window_title_contains', 'text': 'Fixture', 'capture': False})
+            self.assertEqual((w1['status'], w1['matched'], w1['matchedTitle']), ('matched', True, 'EchoFlow Fixture'))
+            w2 = d.action({'action': 'wait_until', 'condition': 'element_appears', 'text': 'Confirmar', 'capture': False})
+            self.assertEqual((w2['status'], w2['matched'], w2['element']['automationId']), ('matched', True, 'submit-btn'))
+
+            ex_ok = d.action({'action': 'click', 'x': 10, 'y': 10, 'expect': {'kind': 'window_title_contains', 'text': 'Fixture'}})
+            self.assertNotIn('status', ex_ok)
+            ex_fail = d.action({'action': 'click', 'x': 10, 'y': 10, 'expect': {'kind': 'window_title_contains', 'text': 'Missing'}})
+            self.assertEqual(ex_fail['status'], 'expectation_failed')
+            d.close()
+
 if __name__=='__main__':unittest.main()

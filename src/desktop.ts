@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolveProfile } from './profiles.js';
 
-const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt'].includes(k), 'Unsupported key');
+const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt','Super','Space'].includes(k), 'Unsupported key');
 const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
 const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable']);
 
@@ -217,7 +217,15 @@ export function defaultDesktopWorker(env: NodeJS.ProcessEnv = process.env, platf
 function defaultLimits() {
   const envSessionMs = Number(process.env.ECHOFLOW_SESSION_MS);
   const sessionMs = Number.isFinite(envSessionMs) && envSessionMs > 0 ? envSessionMs : 300000;
-  return { steps: 100, sessionMs, requestMs: 55000 };
+  const rawSteps = process.env.ECHOFLOW_MAX_STEPS?.trim();
+  let steps = 100;
+  if (rawSteps === '0' || rawSteps?.toLowerCase() === 'infinity') {
+    steps = Number.POSITIVE_INFINITY;
+  } else if (rawSteps !== undefined && rawSteps !== '') {
+    const parsed = Number(rawSteps);
+    if (Number.isFinite(parsed) && parsed > 0) steps = parsed;
+  }
+  return { steps, sessionMs, requestMs: 55000 };
 }
 
 export class DesktopSession {
@@ -603,7 +611,7 @@ export function registerDesktop(server: McpServer) {
   if (process.env.ECHOFLOW_EXECUTOR === '1') {
     const executorUrl = new URL('../scripts/executor/act.mjs', import.meta.url).href;
     server.registerTool('target_act', {
-      description: 'Hybrid executor on the same desktop session (call desktop action="open" first): finds the target by Windows UI Automation (elements without image + click_mark, ~100 ms, no vision tokens), re-validating an in-session anchor cache, and only falls back to visual grounding (local Ollama lfm3-vl when reachable, else ECHOFLOW_GROUNDING_PROVIDER/claude). instruction describes the target in natural language (quote exact labels, e.g. clique no botão "Salvar"). op: click (default), double_click, right_click, fill (click + type text, clearFirst optional) or select (click, then type text + Enter when text is given). Returns method (uia|vision), mark or x/y and the desktop report; no image.',
+      description: 'Hybrid executor on the same desktop session (call desktop action="open" first): finds the target via native accessibility (Windows UI Automation or Ubuntu AT-SPI2: elements without image + click_mark, ~100 ms, no vision tokens), re-validating an in-session anchor cache, and only falls back to visual grounding (local Ollama lfm3-vl when reachable, else ECHOFLOW_GROUNDING_PROVIDER/claude). instruction describes the target in natural language (quote exact labels, e.g. clique no botão "Salvar"). op: click (default), double_click, right_click, fill (click + type text, clearFirst optional) or select (click, then type text + Enter when text is given). Returns method (uia|vision), mark or x/y and the desktop report; no image.',
       inputSchema: targetActSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     }, async input => {
@@ -625,7 +633,7 @@ export function registerDesktop(server: McpServer) {
     });
   }
   server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session; Windows uses win32-user32. Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Windows also supports elements (UI Automation elements of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). screenshot accepts crop {x,y,width,height} (screenshot pixels of the last full capture) and returns that region at native 1:1 resolution to zoom on tiny icons; it does not change the coordinate space, so click at crop.x + px*crop.width/imageWidth. ECHOFLOW_PROFILE=eco|balanced|max sets capture defaults (eco: 1024px JPEG and no image unless screenshot/marks/includeImage:true; balanced: 1280px JPEG; max: native PNG). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text, Windows) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls.',
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session (+ AT-SPI2 accessibility); Windows uses win32-user32 (+ UI Automation). Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Both backends also support elements (UI Automation on Windows / AT-SPI2 on Ubuntu of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). screenshot accepts crop {x,y,width,height} (screenshot pixels of the last full capture) and returns that region at native 1:1 resolution to zoom on tiny icons; it does not change the coordinate space, so click at crop.x + px*crop.width/imageWidth. ECHOFLOW_PROFILE=eco|balanced|max sets capture defaults (eco: 1024px JPEG and no image unless screenshot/marks/includeImage:true; balanced: 1280px JPEG; max: native PNG). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls (ECHOFLOW_MAX_STEPS=0 disables).',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => callDesktop(input));

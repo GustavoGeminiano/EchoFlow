@@ -254,9 +254,9 @@ export async function runFast({
   try {
     const opened = await exec({ action: 'open', ...capture, ...(monitor !== undefined ? { monitor } : {}), ...(profile.accessibilityFirst ? { includeImage: false } : {}) });
     if (profile.accessibilityFirst) {
-      const el = platform === 'win32' ? await elements().catch(() => null) : null;
+      const el = (platform === 'win32' || platform === 'linux') ? await elements().catch(() => null) : null;
       if (el && (el.elements?.length ?? 0) > 0) buffer.addObservation({ text: summarizeElements(el) });
-      else await screenshot('no UI Automation elements');
+      else await screenshot('no accessibility elements');
     } else {
       stats.screenshots++;
       buffer.addObservation({ text: `Opened: ${resultLine(opened)}`, image: opened.image, mimeType: opened.mimeType, action: 'open', result: 'ok' });

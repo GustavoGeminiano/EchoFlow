@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "build:win-worker": "cargo build --release --manifest-path native/win-worker/Cargo.toml && node -e \"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('native/win-worker/target/release/echoflow-win-worker.exe','dist/echoflow-win-worker.exe')\"",
+    "build:win-worker": "node -e \"const {execSync}=require('node:child_process'),fs=require('node:fs');if(process.platform!=='win32'){console.error('build:win-worker targets Windows win32 APIs (run on Windows or use a Windows cross-target).');process.exit(1)}execSync('cargo build --release --manifest-path native/win-worker/Cargo.toml',{stdio:'inherit'});fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('native/win-worker/target/release/echoflow-win-worker.exe','dist/echoflow-win-worker.exe')\"",
     "start": "node dist/index.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "check": "tsc --noEmit",

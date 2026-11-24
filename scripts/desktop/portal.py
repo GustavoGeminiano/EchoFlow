@@ -69,18 +69,74 @@ def diff_pct(a, b):
     return 100.0 * sum(1 for x, y in zip(a, b) if abs(x - y) > 24) / len(a)
 
 
+def _get_atspi():
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) and os.environ.get('ECHOFLOW_FORCE_ATSPI') != '1':
+        return None
+    try:
+        gi.require_version('Atspi', '2.0')
+        from gi.repository import Atspi
+        return Atspi
+    except Exception:
+        return None
+
+
+def _atspi_extents(Atspi, node):
+    comp = getattr(Atspi, 'Component', None)
+    screen = getattr(getattr(Atspi, 'CoordType', None), 'SCREEN', 0)
+    if comp is not None and hasattr(comp, 'get_extents'):
+        return comp.get_extents(node, screen)
+    return node.get_extents(screen)
+
+
+def _map_role_to_control_type(role_name):
+    r = (role_name or '').strip().lower()
+    mapping = {
+        'push button': 'Button',
+        'button': 'Button',
+        'toggle button': 'Button',
+        'text': 'Edit',
+        'entry': 'Edit',
+        'password text': 'Edit',
+        'paragraph': 'Edit',
+        'check box': 'CheckBox',
+        'radio button': 'RadioButton',
+        'combo box': 'ComboBox',
+        'menu item': 'MenuItem',
+        'check menu item': 'MenuItem',
+        'radio menu item': 'MenuItem',
+        'link': 'Hyperlink',
+        'page tab': 'TabItem',
+        'list item': 'ListItem',
+        'heading': 'Text',
+        'label': 'Text',
+        'spin button': 'Spinner',
+        'slider': 'Slider',
+    }
+    if r in mapping:
+        return mapping[r]
+    return r.title().replace(' ', '') or 'Control'
+
+
 class Desktop:
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.session = None
         self.monitors = []
         self.selected = 0
+        self.last_elements = []
+        self.last_elements_monitor = None
+        self.last_elements_window_title = ''
+        self.has_last_elements = False
         self.fd = None
         self.overlay_proc = None
         self.permission_persisted = False
         self.restored_without_prompt = False
         self._notify_on_close = False
         self.last_thumbs = {}
+        self.last_elements = []
+        self.last_elements_monitor = None
+        self.last_elements_window_title = ''
+        self.has_last_elements = False
 
     def call(self, interface, method, signature, args, path=PATH):
         return self.bus.call_sync(BUS, path, interface, method, GLib.Variant(signature, args),
@@ -228,6 +284,10 @@ class Desktop:
             pass
 
     def _open_once(self, monitor_index=0, restore_token=None, fmt='png', quality=75, opts=None, capture=True):
+        self.last_elements = []
+        self.last_elements_monitor = None
+        self.last_elements_window_title = ''
+        self.has_last_elements = False
         self.session = self.request(RD, 'CreateSession', '(a{sv})', [{
             'session_handle_token': GLib.Variant('s', 'echoflow_' + uuid.uuid4().hex)}])['session_handle']
         select_opts = {'types': GLib.Variant('u', 3)}
@@ -346,17 +406,17 @@ class Desktop:
         monitor['pixels'] = pixels
         return frame
 
-    def encode(self, frame, out_w, out_h, fmt, quality):
+    def encode(self, frame, out_w, out_h, fmt, quality, marks=None):
         resize = (out_w, out_h) != (frame['width'], frame['height'])
-        if fmt != 'jpeg' and not resize:
+        if fmt != 'jpeg' and not resize and not marks:
             if frame['raw'] is None:
                 return frame['data'], 'png', out_w, out_h
             return encode_png_rgb(frame['width'], frame['height'], frame['stride'], frame['raw']), 'png', out_w, out_h
         try:
             from io import BytesIO
-            from PIL import Image
+            from PIL import Image, ImageDraw
         except ImportError:
-            # shortcut: without Pillow there is no resize/JPEG; native PNG keeps coordinates exact. Install python3-pil to enable.
+            # shortcut: without Pillow there is no resize/JPEG/marks; native PNG keeps coordinates exact. Install python3-pil to enable.
             frame_png = frame['data'] if frame['raw'] is None else encode_png_rgb(
                 frame['width'], frame['height'], frame['stride'], frame['raw'])
             return frame_png, 'png', frame['width'], frame['height']
@@ -366,6 +426,20 @@ class Desktop:
             img = Image.frombuffer('RGB', (frame['width'], frame['height']), frame['raw'], 'raw', 'RGB', frame['stride'], 1)
         if resize:
             img = img.resize((out_w, out_h), Image.BILINEAR, reducing_gap=2.0)
+        if marks:
+            draw = ImageDraw.Draw(img)
+            for m in marks:
+                b = m.get('bounds') or {}
+                x0 = max(0, int(b.get('x', 0)))
+                y0 = max(0, int(b.get('y', 0)))
+                x1 = min(out_w - 1, x0 + max(1, int(b.get('width', 1))))
+                y1 = min(out_h - 1, y0 + max(1, int(b.get('height', 1))))
+                draw.rectangle([x0, y0, x1, y1], outline=(255, 200, 0), width=2)
+                label = str(m.get('id', ''))
+                tx = x0
+                ty = max(0, y0 - 14)
+                draw.rectangle([tx, ty, min(out_w - 1, tx + max(14, len(label) * 7 + 6)), min(out_h - 1, ty + 14)], fill=(255, 200, 0))
+                draw.text((tx + 3, ty + 1), label, fill=(0, 0, 0))
         out = BytesIO()
         if fmt == 'jpeg':
             img.save(out, format='JPEG', quality=int(quality), optimize=False)
@@ -376,6 +450,309 @@ class Desktop:
     def coord(self, monitor):
         """Screenshot-pixel size that incoming x/y refer to (last capture of this monitor)."""
         return monitor.get('coord') or monitor['pixels']
+
+    def _scaled_elements(self, elements, monitor):
+        native = monitor.get('pixels')
+        cs = self.coord(monitor) if native else None
+        if not native or not cs or tuple(cs) == tuple(native):
+            return elements
+        fx = cs[0] / float(native[0])
+        fy = cs[1] / float(native[1])
+        scaled = []
+        for el in elements:
+            b = el['bounds']
+            c = el['center']
+            scaled.append({
+                'id': el['id'],
+                'name': el['name'],
+                'controlType': el['controlType'],
+                'automationId': el['automationId'],
+                'bounds': {
+                    'x': int(b['x'] * fx),
+                    'y': int(b['y'] * fy),
+                    'width': max(1, round(b['width'] * fx)),
+                    'height': max(1, round(b['height'] * fy)),
+                },
+                'center': {
+                    'x': min(cs[0] - 1, int(c['x'] * fx)),
+                    'y': min(cs[1] - 1, int(c['y'] * fy)),
+                },
+            })
+        return scaled
+
+    def _query_gnome_window_group(self, Atspi, desktop):
+        actors = []
+        try:
+            for i in range(desktop.get_child_count()):
+                app = desktop.get_child_at_index(i)
+                if app is None or (app.get_name() or '').strip().lower() != 'gnome-shell':
+                    continue
+                stage = app.get_child_at_index(0) if app.get_child_count() > 0 else None
+                root = stage.get_child_at_index(0) if (stage is not None and stage.get_child_count() > 0) else None
+                if root is None:
+                    break
+                for j in range(root.get_child_count()):
+                    grp = root.get_child_at_index(j)
+                    if grp is None or (grp.get_name() or '') != 'Window group':
+                        continue
+                    for k in range(grp.get_child_count()):
+                        w = grp.get_child_at_index(k)
+                        if w is None:
+                            continue
+                        kind = w.get_name() or ''
+                        if kind not in ('Wayland window', 'X11 window'):
+                            continue
+                        try:
+                            e = _atspi_extents(Atspi, w)
+                        except Exception:
+                            continue
+                        if e.width >= 100 and e.height >= 80:
+                            actors.append({
+                                'z': k,
+                                'kind': kind,
+                                'x': int(e.x),
+                                'y': int(e.y),
+                                'width': int(e.width),
+                                'height': int(e.height),
+                                'used': False,
+                            })
+                    break
+                break
+        except Exception:
+            pass
+        return actors
+
+    def _list_atspi_windows(self, Atspi, desktop=None):
+        wins = []
+        try:
+            if desktop is None:
+                desktop = Atspi.get_desktop(0)
+            actor_rects = self._query_gnome_window_group(Atspi, desktop)
+            win_roles = {
+                r for r in (
+                    getattr(getattr(Atspi, 'Role', None), 'FRAME', None),
+                    getattr(getattr(Atspi, 'Role', None), 'WINDOW', None),
+                    getattr(getattr(Atspi, 'Role', None), 'DIALOG', None),
+                ) if r is not None
+            }
+            mon_sizes = [
+                (int((m.get('pixels') or m['size'])[0]), int((m.get('pixels') or m['size'])[1]))
+                for m in self.monitors
+            ]
+            cands = []
+            for i in range(desktop.get_child_count()):
+                if len(cands) >= 25:
+                    break
+                app = desktop.get_child_at_index(i)
+                if app is None:
+                    continue
+                app_name = (app.get_name() or '').strip()[:80]
+                app_low = app_name.lower()
+                if not app_name or app_low in ('gnome-shell', 'mutter-x11-frames'):
+                    continue
+                for j in range(app.get_child_count()):
+                    if len(cands) >= 25:
+                        break
+                    child = app.get_child_at_index(j)
+                    if child is None:
+                        continue
+                    try:
+                        if win_roles and child.get_role() not in win_roles:
+                            continue
+                        title = (child.get_name() or app_name).strip()[:120]
+                        if app_low == 'gjs' and title.startswith('Desktop Icons'):
+                            continue
+                        ext = _atspi_extents(Atspi, child)
+                        if ext.width < 100 or ext.height < 100:
+                            continue
+                        is_active = False
+                        try:
+                            active_state = getattr(getattr(Atspi, 'StateType', None), 'ACTIVE', None)
+                            st = child.get_state_set() if hasattr(child, 'get_state_set') else None
+                            if st is not None and active_state is not None:
+                                is_active = bool(st.contains(active_state))
+                        except Exception:
+                            is_active = False
+                        cands.append({
+                            'ord': len(cands),
+                            'node': child,
+                            'app_name': app_name,
+                            'title': title,
+                            'ext': ext,
+                            'is_active': is_active,
+                            'zOrder': None,
+                        })
+                    except Exception:
+                        continue
+
+            def _is_desktop_bg_actor(a, ew, eh):
+                if a['z'] > 2:
+                    return False
+                for mw, mh in mon_sizes:
+                    if a['width'] == mw and a['height'] == mh:
+                        return not (ew >= mw - 80 and eh >= mh - 80)
+                return False
+
+            for c in cands:
+                ext = c['ext']
+                if ext.x == 0 and ext.y == 0:
+                    continue
+                c['gx'], c['gy'], c['gw'], c['gh'] = int(ext.x), int(ext.y), int(ext.width), int(ext.height)
+                best = None
+                best_score = None
+                for a in actor_rects:
+                    if a['used']:
+                        continue
+                    dw = a['width'] - ext.width
+                    dh = a['height'] - ext.height
+                    if -32 <= dw <= 96 and -40 <= dh <= 96:
+                        score = abs(a['x'] - ext.x) + abs(a['y'] - ext.y) + abs(dw) + abs(dh)
+                        if best_score is None or score < best_score:
+                            best, best_score = a, score
+                if best is not None and abs(best['x'] - ext.x) <= 96 and abs(best['y'] - ext.y) <= 96:
+                    best['used'] = True
+                    c['zOrder'] = best['z']
+
+            local_cands = [c for c in cands if c['ext'].x == 0 and c['ext'].y == 0]
+            local_cands.sort(key=lambda item: (not item['is_active'], item['ord']))
+            for c in local_cands:
+                ext = c['ext']
+                best = None
+                best_score = None
+                for a in actor_rects:
+                    if a['used'] or _is_desktop_bg_actor(a, ext.width, ext.height):
+                        continue
+                    dw = a['width'] - ext.width
+                    dh = a['height'] - ext.height
+                    if -32 <= dw <= 96 and -40 <= dh <= 96:
+                        z_bonus = a['z'] * 2.0 if c['is_active'] else a['z'] * 0.2
+                        score = abs(dw) + abs(dh) - z_bonus
+                        if best_score is None or score < best_score:
+                            best, best_score = a, score
+                if best is not None:
+                    best['used'] = True
+                    pad_x = max(0, (best['width'] - ext.width) // 2)
+                    pad_y = max(0, (best['height'] - ext.height) // 2)
+                    c['gx'] = int(best['x'] + pad_x)
+                    c['gy'] = int(best['y'] + pad_y)
+                    c['zOrder'] = best['z']
+                else:
+                    c['gx'] = int(ext.x)
+                    c['gy'] = int(ext.y)
+                c['gw'] = int(ext.width)
+                c['gh'] = int(ext.height)
+
+            for c in cands:
+                ext = c['ext']
+                wins.append({
+                    'node': c['node'],
+                    'app_name': c['app_name'],
+                    'title': c['title'],
+                    'gx': c['gx'],
+                    'gy': c['gy'],
+                    'gw': c['gw'],
+                    'gh': c['gh'],
+                    'offset_x': int(c['gx'] - ext.x),
+                    'offset_y': int(c['gy'] - ext.y),
+                    'is_active': c['is_active'],
+                    'z_order': c['zOrder'],
+                })
+        except Exception:
+            pass
+        return wins
+
+    def extract_elements(self, window_filter=None, limit=200, timeout_ms=600):
+        Atspi = _get_atspi()
+        if Atspi is None:
+            raise RuntimeError('AT-SPI2 (gir1.2-atspi-2.0) is not available in this session')
+        if not self.monitors:
+            raise RuntimeError('Call open first')
+        monitor = self.monitors[self.selected]
+        if monitor['pixels'] is None:
+            self.grab()
+        mw, mh = monitor['pixels']
+        mx, my = monitor.get('position') or (0, 0)
+        wins = self._list_atspi_windows(Atspi)
+        q = (window_filter or '').strip().lower()
+        if q:
+            selected_wins = [w for w in wins if q in w['title'].lower() or q in w['app_name'].lower()]
+        else:
+            overlapping = [
+                w for w in wins
+                if w['gx'] + w['gw'] > mx and w['gx'] < mx + mw and w['gy'] + w['gh'] > my and w['gy'] < my + mh
+            ]
+            selected_wins = overlapping or wins
+        selected_wins.sort(key=lambda w: (not w['is_active'], -(w['z_order'] if w['z_order'] is not None else -1)))
+        chosen_title = selected_wins[0]['title'] if selected_wins else ''
+
+        interactive_roles = {
+            'push button', 'button', 'toggle button', 'text', 'entry', 'password text',
+            'check box', 'radio button', 'combo box', 'menu item', 'check menu item',
+            'radio menu item', 'link', 'page tab', 'list item', 'spin button', 'slider',
+        }
+        named_roles = interactive_roles | {'heading', 'label', 'table cell', 'tree item'}
+        deadline = time.perf_counter() + (max(100, int(timeout_ms)) / 1000.0)
+        elements = []
+        seen = set()
+
+        for win in selected_wins:
+            if len(elements) >= limit or time.perf_counter() >= deadline:
+                break
+            ox, oy = win['offset_x'], win['offset_y']
+
+            def _walk(node, depth=0):
+                if node is None or depth > 14 or len(elements) >= limit or time.perf_counter() >= deadline:
+                    return
+                try:
+                    role_name = (node.get_role_name() or '').strip().lower()
+                    name = (node.get_name() or '').strip()[:120]
+                    if (name and role_name in named_roles) or (role_name in interactive_roles):
+                        ext = _atspi_extents(Atspi, node)
+                        bx = ext.x + ox - mx
+                        by = ext.y + oy - my
+                        bw, bh = int(ext.width), int(ext.height)
+                        if bw >= 6 and bh >= 6 and not (bw >= mw * 0.95 and bh >= mh * 0.95):
+                            bx_c = max(0, int(round(bx)))
+                            by_c = max(0, int(round(by)))
+                            bw_c = int(round(bx + bw)) - bx_c
+                            bh_c = int(round(by + bh)) - by_c
+                            if bw_c >= 6 and bh_c >= 6 and bx_c < mw and by_c < mh:
+                                bw_c = min(int(mw) - bx_c, bw_c)
+                                bh_c = min(int(mh) - by_c, bh_c)
+                                ctrl = _map_role_to_control_type(role_name)
+                                key = (name, ctrl, bx_c, by_c, bw_c, bh_c)
+                                if key not in seen:
+                                    seen.add(key)
+                                    auto_id = ''
+                                    try:
+                                        if hasattr(node, 'get_accessible_id'):
+                                            auto_id = (node.get_accessible_id() or '').strip()[:120]
+                                    except Exception:
+                                        auto_id = ''
+                                    cx = min(int(mw) - 1, bx_c + bw_c // 2)
+                                    cy = min(int(mh) - 1, by_c + bh_c // 2)
+                                    elements.append({
+                                        'id': len(elements) + 1,
+                                        'name': name,
+                                        'controlType': ctrl,
+                                        'automationId': auto_id,
+                                        'bounds': {'x': bx_c, 'y': by_c, 'width': bw_c, 'height': bh_c},
+                                        'center': {'x': cx, 'y': cy},
+                                    })
+                    for ci in range(node.get_child_count()):
+                        if len(elements) >= limit or time.perf_counter() >= deadline:
+                            break
+                        _walk(node.get_child_at_index(ci), depth + 1)
+                except Exception:
+                    return
+
+            _walk(win['node'], 0)
+
+        self.last_elements = elements
+        self.last_elements_monitor = self.selected
+        self.last_elements_window_title = chosen_title
+        self.has_last_elements = True
+        return {'elements': elements, 'windowTitle': chosen_title}
 
     def info(self, captured=True):
         monitor = self.monitors[self.selected]
@@ -429,20 +806,54 @@ class Desktop:
         frame = self.grab()
         monitor = self.monitors[self.selected]
         out_w, out_h = coord_space(frame['width'], frame['height'], opts)
-        data, out_fmt, out_w, out_h = self.encode(frame, out_w, out_h, fmt, quality)
+        want_marks = bool(opts and opts.get('marks'))
+        draw_list = None
+        if want_marks and self.has_last_elements and self.last_elements_monitor == self.selected:
+            monitor['coord'] = (out_w, out_h)
+            draw_list = self._scaled_elements(self.last_elements, monitor)
+        data, out_fmt, out_w, out_h = self.encode(frame, out_w, out_h, fmt, quality, marks=draw_list)
         monitor['coord'] = (out_w, out_h)
         self.last_thumbs[self.selected] = thumb_of(frame)
         res = self.info()
         res.update({'image': base64.b64encode(data).decode(), 'format': out_fmt,
                     'mimeType': 'image/jpeg' if out_fmt == 'jpeg' else 'image/png'})
+        if want_marks:
+            res['marksDrawn'] = bool(draw_list)
         return res
 
     def wait_until(self, a):
         cond = a.get('condition')
         if cond in ('window_title_contains', 'element_appears'):
-            # No portable foreground-window or accessibility query on Wayland yet (AT-SPI pending).
-            return {'condition': cond, 'matched': False, 'status': 'unsupported', 'polls': 0, 'elapsedMs': 0,
-                    'error': f'wait_until {cond} is not supported on Ubuntu Wayland'}
+            Atspi = _get_atspi()
+            if Atspi is None:
+                return {'condition': cond, 'matched': False, 'status': 'unsupported', 'polls': 0, 'elapsedMs': 0,
+                        'error': f'wait_until {cond} is not supported on Ubuntu Wayland (AT-SPI2 unavailable)'}
+            timeout = a.get('timeoutMs', 10000) / 1000.0
+            needle = (a.get('text') or '').strip().lower()
+            result = {'condition': cond, 'matched': False}
+            start = time.monotonic()
+            polls = 0
+            while True:
+                polls += 1
+                if cond == 'window_title_contains':
+                    wins = self._list_atspi_windows(Atspi)
+                    hit = next((w for w in wins if needle and (needle in w['title'].lower() or needle in w['app_name'].lower())), None)
+                    if hit:
+                        result['matched'] = True
+                        result['matchedTitle'] = hit['title']
+                else:
+                    extracted = self.extract_elements(a.get('window'), limit=200, timeout_ms=350)
+                    hit = next((el for el in extracted['elements'] if needle and needle in (el.get('name') or '').lower()), None)
+                    if hit:
+                        result['matched'] = True
+                        result['element'] = {'name': hit['name'], 'controlType': hit['controlType'], 'automationId': hit['automationId']}
+                elapsed = time.monotonic() - start
+                if result['matched'] or elapsed >= timeout:
+                    break
+                time.sleep(max(0.001, min(0.175, timeout - elapsed)))
+            result.update({'status': 'matched' if result['matched'] else 'timeout', 'polls': polls,
+                           'elapsedMs': round((time.monotonic() - start) * 1000)})
+            return result
         if cond not in ('screen_changed', 'screen_stable'):
             raise ValueError(f'Unsupported wait_until condition: {cond}')
         timeout = a.get('timeoutMs', 10000) / 1000.0
@@ -533,12 +944,49 @@ class Desktop:
             self.close()
             return {'stopped': True, 'closed': True}
         if action in ('elements', 'click_mark') or a.get('marks'):
-            raise RuntimeError('elements/marks are implemented only on Windows (UI Automation); AT-SPI pending')
+            if _get_atspi() is None:
+                raise RuntimeError('AT-SPI2 (gir1.2-atspi-2.0) is not available in this session')
         if not self.monitors:
             raise RuntimeError('Call open first')
         self.select(a.get('monitor', self.selected))
-        if action not in ('screenshot', 'wait', 'wait_until', 'list_monitors', 'select_monitor') and self.devices & 3 != 3:
+        if action not in ('screenshot', 'wait', 'wait_until', 'list_monitors', 'select_monitor', 'elements') and self.devices & 3 != 3:
             raise RuntimeError('Input permission not granted. Reopen and enable remote control in the Ubuntu dialog')
+        extra = {}
+        if action == 'elements':
+            extracted = self.extract_elements(a.get('window'))
+            mon = self.monitors[self.selected]
+            if not do_capture:
+                return {**self.info(captured=False), 'elements': self._scaled_elements(extracted['elements'], mon),
+                        'elementsCount': len(extracted['elements']), 'windowTitle': extracted['windowTitle']}
+            frame = self.capture(fmt=fmt, quality=quality, opts=a)
+            return {**frame, 'elements': self._scaled_elements(extracted['elements'], mon),
+                    'elementsCount': len(extracted['elements']), 'windowTitle': extracted['windowTitle']}
+        if action == 'screenshot' and a.get('marks') and (not self.has_last_elements or self.last_elements_monitor != self.selected):
+            self.extract_elements(None)
+        if action == 'click_mark':
+            mark = a.get('mark')
+            if mark is None:
+                raise ValueError('click_mark requires mark')
+            if not self.has_last_elements or not self.last_elements:
+                raise RuntimeError('No elements captured; call elements first')
+            if a.get('monitor') is not None and int(a['monitor']) != self.last_elements_monitor:
+                raise ValueError('Last elements belong to a different monitor; call elements again')
+            mark_num = int(mark)
+            if mark_num < 1 or mark_num > len(self.last_elements):
+                raise ValueError(f'Mark {mark_num} out of range (1..{len(self.last_elements)})')
+            self.select(self.last_elements_monitor)
+            target_el = self.last_elements[mark_num - 1]
+            mon = self.monitors[self.last_elements_monitor]
+            nw, nh = mon['pixels']
+            cx, cy = target_el['center']['x'], target_el['center']['y']
+            self.notify('NotifyPointerMotionAbsolute', 'udd', [mon['node'], cx * mon['size'][0] / nw, cy * mon['size'][1] / nh])
+            self.notify('NotifyPointerButton', 'iu', [272, 1])
+            try:
+                time.sleep(.05)
+            finally:
+                self.notify('NotifyPointerButton', 'iu', [272, 0])
+            extra = {'target': {'name': target_el['name'], 'controlType': target_el['controlType'],
+                                'automationId': target_el['automationId'], 'windowTitle': self.last_elements_window_title}}
         if action == 'drag':
             origin = self.selected
             self.validate_point(a.get('toMonitor', origin), a['toX'], a['toY'])
@@ -573,7 +1021,8 @@ class Desktop:
         elif action == 'key':
             keys = {'Enter': 0xff0d, 'Tab': 0xff09, 'Escape': 0xff1b, 'Backspace': 0xff08,
                     'Delete': 0xffff, 'Left': 0xff51, 'Up': 0xff52, 'Right': 0xff53, 'Down': 0xff54,
-                    'Home': 0xff50, 'End': 0xff57, 'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9}
+                    'Home': 0xff50, 'End': 0xff57, 'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9,
+                    'Super': 0xffeb, 'Space': 0x0020}
             symbols = [keys[k] if k in keys else ord(k) for k in a['keys']]
             for _ in range(max(1, min(50, int(a.get('repeat', 1))))):
                 self.chord(symbols)
@@ -586,10 +1035,11 @@ class Desktop:
                 self.notify('NotifyPointerAxisDiscrete', 'ui', [1, 1 if dx > 0 else -1])
         elif action == 'wait':
             time.sleep(a.get('ms', 250)/1000)
-        extra = self.wait_until(a) if action == 'wait_until' else {}
+        elif action == 'wait_until':
+            extra = self.wait_until(a)
 
         t_after_action = time.perf_counter()
-        read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait', 'wait_until')
+        read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait', 'wait_until', 'elements')
         settle_ms = a.get('settleMs')
         if settle_ms is None:
             settle_ms = 0 if (not do_capture or read_only_action) else 150
@@ -599,19 +1049,26 @@ class Desktop:
 
         expect = a.get('expect')
         if isinstance(expect, dict) and expect.get('kind') == 'window_title_contains':
-            frame = self.capture(fmt=fmt, quality=quality, opts=a)
-            return {
-                **frame,
-                'status': 'expectation_failed',
-                'error': 'window_title_contains is not supported on Ubuntu Wayland',
-                'workerTiming': {
-                    'actionMs': round((t_after_action - t_action0) * 1000, 1),
-                    'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
-                    'captureMs': round((time.perf_counter() - t_after_settle) * 1000, 1),
-                    'imageBytes': int(len(frame['image']) * 3 / 4),
-                    'base64Bytes': len(frame['image']),
-                },
-            }
+            Atspi = _get_atspi()
+            needle = (expect.get('text') or '').strip().lower()
+            matched_win = None
+            if Atspi is not None and needle:
+                wins = self._list_atspi_windows(Atspi)
+                matched_win = next((w for w in wins if needle in w['title'].lower() or needle in w['app_name'].lower()), None)
+            if not matched_win:
+                frame = self.capture(fmt=fmt, quality=quality, opts=a)
+                return {
+                    **frame,
+                    'status': 'expectation_failed',
+                    'error': f"No window title contains '{expect.get('text')}'" if Atspi is not None else 'window_title_contains is not supported on Ubuntu Wayland',
+                    'workerTiming': {
+                        'actionMs': round((t_after_action - t_action0) * 1000, 1),
+                        'settleMs': round((t_after_settle - t_after_action) * 1000, 1),
+                        'captureMs': round((time.perf_counter() - t_after_settle) * 1000, 1),
+                        'imageBytes': int(len(frame['image']) * 3 / 4),
+                        'base64Bytes': len(frame['image']),
+                    },
+                }
 
         if not do_capture:
             return {
@@ -644,6 +1101,10 @@ class Desktop:
                 monitor['pipeline'].set_state(Gst.State.NULL)
         self.monitors = []
         self.selected = 0
+        self.last_elements = []
+        self.last_elements_monitor = None
+        self.last_elements_window_title = ''
+        self.has_last_elements = False
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None

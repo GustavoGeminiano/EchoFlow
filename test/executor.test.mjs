@@ -289,9 +289,18 @@ test('act() executes UIA path on Windows using elements + click_mark', async () 
     ['elements', 'click_mark']
   );
   assert.equal(client.calls[1].arguments.mark, 2);
+
+  const linuxRes = await act({
+    client,
+    instruction: 'clique no botão Confirmar',
+    provider: 'mock',
+    platform: 'linux',
+  });
+  assert.equal(linuxRes.method, 'uia');
+  assert.equal(linuxRes.result.mark, 2);
 });
 
-test('act() executes vision path with mock provider on non-Windows (skips elements)', async () => {
+test('act() executes vision path with mock provider on unsupported desktop accessibility OS', async () => {
   const pngBase64 = makeTestPngBase64(800, 600);
   const instruction = 'clique no botão Enviar formulário';
   const client = makeFakeDesktopClient(args => {
@@ -318,7 +327,7 @@ test('act() executes vision path with mock provider on non-Windows (skips elemen
     providerOptions: {
       labels: [{ instruction, bbox: { x: 300, y: 200, width: 120, height: 40 } }],
     },
-    platform: 'linux',
+    platform: 'darwin',
   });
 
   assert.equal(res.method, 'vision');

@@ -163,6 +163,16 @@ async function run() {
       await page.evaluate(t => { document.title = t; }, title);
       execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         fileURLToPath(new URL('./desktop/win-raise.ps1', import.meta.url)), '-Title', title], { stdio: 'pipe' });
+    } else {
+      await page.bringToFront().catch(() => {});
+      const title = `EchoFlow-fixture-${process.pid}-${Date.now()}`;
+      await page.evaluate(t => { document.title = t; }, title).catch(() => {});
+      try {
+        execFileSync(process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3', [
+          '-B', fileURLToPath(new URL('./desktop/linux-raise.py', import.meta.url)),
+          '--title', title, '--best-effort',
+        ], { stdio: 'ignore' });
+      } catch {}
     }
     await mustDesktop({ action: 'wait', ms: 600 });
 

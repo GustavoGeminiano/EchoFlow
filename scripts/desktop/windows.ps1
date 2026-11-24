@@ -1040,7 +1040,7 @@ function Resolve-VirtualKey([string]$key) {
   $map = @{
     Enter = 0x0D; Tab = 0x09; Escape = 0x1B; Backspace = 0x08; Delete = 0x2E
     Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28; Home = 0x24; End = 0x23
-    Control = 0x11; Shift = 0x10; Alt = 0x12
+    Control = 0x11; Shift = 0x10; Alt = 0x12; Super = 0x5B; Space = 0x20
   }
   if ($map.ContainsKey($key)) { return [uint16]$map[$key] }
   if ($key.Length -eq 1) {

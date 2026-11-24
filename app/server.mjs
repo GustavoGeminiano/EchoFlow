@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, realpathSync, watch } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createAcceptanceServer } from '../scripts/acceptance-server.mjs';
@@ -187,15 +188,46 @@ export function normalizeAuditLine(record, index, runId) {
   };
 }
 
+const execFileAsync = promisify(execFile);
+
+const LINUX_MUTTER_PROBE_PY = `
+import json, gi
+gi.require_version('Gio', '2.0')
+from gi.repository import Gio
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+res = bus.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'GetCurrentState', None, None, Gio.DBusCallFlags.NONE, 1500, None).unpack()
+_, monitors, logical_monitors, _ = res
+out = []
+for lm in logical_monitors:
+    x, y, scale, _, primary, connectors, _ = lm
+    conn = connectors[0][0] if connectors else ''
+    w = h = None
+    for m_info, modes, _ in monitors:
+        if m_info[0] == conn:
+            for mode in modes:
+                if mode[6].get('is-current'):
+                    w, h = int(mode[1]), int(mode[2])
+                    break
+    out.append({'deviceName': conn or f'Monitor {len(out)}', 'primary': bool(primary), 'left': int(x), 'top': int(y), 'width': w, 'height': h, 'scale': float(scale)})
+out.sort(key=lambda m: (0 if m['primary'] else 1, m['left'], m['top']))
+for i, m in enumerate(out):
+    m['id'] = i
+print(json.dumps(out))
+`.trim();
+
+async function probeLinuxMonitorsViaMutter(env = process.env) {
+  try {
+    const py = env.ECHOFLOW_PYTHON ?? '/usr/bin/python3';
+    const { stdout } = await execFileAsync(py, ['-B', '-c', LINUX_MUTTER_PROBE_PY], { timeout: 2000 });
+    const parsed = JSON.parse(stdout.trim() || '[]');
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function queryMonitorsViaMcp({ probe = false, env = process.env } = {}) {
   const fallback = [{ id: 0, primary: true, width: null, height: null, deviceName: 'Monitor 0 (padrão)' }];
-  if (!probe && process.platform !== 'win32' && env.ECHOFLOW_APP_PROBE_MONITORS !== '1') {
-    return {
-      monitors: fallback,
-      source: 'fallback',
-      note: 'No Linux Wayland, clique em "Detectar monitores" para consultar list_monitors (pode pedir permissão do portal).',
-    };
-  }
   if (env.ECHOFLOW_APP_MONITORS_JSON) {
     try {
       const parsed = JSON.parse(env.ECHOFLOW_APP_MONITORS_JSON);
@@ -203,8 +235,21 @@ async function queryMonitorsViaMcp({ probe = false, env = process.env } = {}) {
         return { monitors: parsed, source: 'env' };
       }
     } catch {
-      // Fall through to MCP query.
+      // Fall through to probe / MCP query.
     }
+  }
+  if (!probe && process.platform !== 'win32' && env.ECHOFLOW_APP_PROBE_MONITORS !== '1') {
+    if (process.platform === 'linux') {
+      const mutterMonitors = await probeLinuxMonitorsViaMutter(env);
+      if (mutterMonitors) {
+        return { monitors: mutterMonitors, source: 'mutter-dbus' };
+      }
+    }
+    return {
+      monitors: fallback,
+      source: 'fallback',
+      note: 'No Linux Wayland, clique em "Detectar monitores" para consultar list_monitors (pode pedir permissão do portal).',
+    };
   }
   const client = new Client({ name: 'echoflow-app-monitors', version: '0.1.0' });
   const transport = new StdioClientTransport({

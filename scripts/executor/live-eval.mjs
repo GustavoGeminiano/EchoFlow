@@ -20,12 +20,21 @@ await page.evaluate(() => document.addEventListener('pointerdown', e => window.r
 const cdp = await ctx.newCDPSession(page); const { windowId } = await cdp.send('Browser.getWindowForTarget');
 await cdp.send('Browser.setWindowBounds', { windowId, bounds:{ windowState:'maximized' } });
 const title = 'EchoFlowLive' + Date.now(); await page.evaluate(t => document.title = t, title);
-execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/desktop/win-raise.ps1','-Title',title]);
+if (process.platform === 'win32') {
+  execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/desktop/win-raise.ps1', '-Title', title]);
+} else {
+  await page.evaluate(() => document.documentElement.requestFullscreen()).catch(() => {});
+  await page.bringToFront();
+  execFileSync(process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3', ['-B', 'scripts/desktop/linux-raise.py', '--title', title, '--once', '--best-effort'], { stdio: 'ignore' });
+}
 const client = new Client({ name:'live-exec', version:'0.1.0' });
 await client.connect(new StdioClientTransport({ command: process.execPath, args:['dist/index.js'], env:{ ...process.env, ECHOFLOW_DESKTOP:'1' } }));
-await client.callTool({ name:'desktop', arguments:{ action:'open' } });
+const openReply = await client.callTool({ name:'desktop', arguments:{ action:'open' } });
+const openInfo = JSON.parse(openReply.content?.find(c => c.type === 'text')?.text ?? '{}');
+const centerX = Math.floor((openInfo.width ?? 1280) / 2);
+const centerY = Math.floor((openInfo.height ?? 720) / 2);
 // Safety: prove the fixture is under the pointer before any click.
-await client.callTool({ name:'desktop', arguments:{ action:'move', x:960, y:540 } });
+await client.callTool({ name:'desktop', arguments:{ action:'move', x: centerX, y: centerY } });
 if (!(await page.evaluate(() => window.__echoflow.lastPointer))) throw new Error('fixture not under pointer');
 const cases = [...Array.from({length:20},(_,i)=>({ ins:`clique no botão "T${i+1}"`, want:`target-${i}` })),
   { ins:'clique no botão "Confirmar"', want:'submit-btn' }, { ins:'clique no botão "Reiniciar"', want:'reset-btn' },

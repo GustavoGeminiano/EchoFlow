@@ -69,6 +69,14 @@ try {
   } else {
     await page.evaluate(() => document.documentElement.requestFullscreen()).catch(() => {});
     await page.bringToFront();
+    const title = `EchoFlow-fixture-${process.pid}-${Date.now()}`;
+    await page.evaluate(t => { document.title = t; }, title).catch(() => {});
+    try {
+      execFileSync(process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3', [
+        '-B', fileURLToPath(new URL('./desktop/linux-raise.py', import.meta.url)),
+        '--title', title, '--best-effort',
+      ], { stdio: 'ignore' });
+    } catch {}
   }
   const env = { ECHOFLOW_DESKTOP: '1', ECHOFLOW_AUDIT_DIR: auditDir, ECHOFLOW_HARNESS: `${harness}-desktop` };
   for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON']) if (process.env[key]) env[key] = process.env[key];

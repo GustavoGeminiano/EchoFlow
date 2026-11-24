@@ -380,14 +380,14 @@ export async function act({
     throw new Error('Cliente MCP inválido ou ausente para ação de desktop.');
   }
 
-  // 2. Try UI Automation elements on Windows unless disabled (no image: UIA alone is ~100 ms and $0)
+  // 2. Try native accessibility elements (Windows UIA / Ubuntu AT-SPI2) unless disabled (~100 ms, $0)
   let elements = [];
   let uiaAvailable = false;
   let latestReport = null;
   let latestImageBase64 = null;
   let windowTitle = '';
 
-  if (platform === 'win32' && capabilities.uia !== false) {
+  if ((platform === 'win32' || platform === 'linux') && capabilities.uia !== false) {
     try {
       const elementsArgs = {
         action: 'elements',

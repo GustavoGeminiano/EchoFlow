@@ -103,18 +103,20 @@ function scriptedFetch(motor, decisions) {
 const clicks = n => Array.from({ length: n }, (_, k) => ({ action: 'click', x: 10 + k, y: 20 }));
 
 test('runFast eco (accessibility-first): elements without image, click_mark, zero screenshots', async () => {
-  const desktop = fakeDesktop({ elements: [{ id: 1, name: 'OK', controlType: 'Button', center: { x: 5, y: 5 } }] });
-  const { fetchImpl, bodies } = scriptedFetch('local', [{ action: 'click_mark', mark: 1 }, { action: 'done', summary: 'clicked OK' }]);
-  const res = await runFast({ goal: 'clicar OK', profile: 'eco', motor: 'local', desktop, fetchImpl, platform: 'win32', env: {} });
-  assert.equal(res.status, 'completed');
-  assert.equal(res.stats.screenshots, 0);
-  assert.deepEqual(desktop.calls.map(c => c.action), ['open', 'elements', 'click_mark', 'stop']);
-  assert.equal(desktop.calls[0].includeImage, false);
-  assert.equal(desktop.calls[2].includeImage, false);
-  assert.equal(desktop.calls[2].maxWidth, 1024);
-  assert.match(bodies[0].body.messages[1].content, /1: Button "OK"/);
-  assert.equal(bodies[0].body.model, 'lfm3-vl');
-  assert.match(bodies[0].url, /\/api\/chat$/);
+  for (const platform of ['win32', 'linux']) {
+    const desktop = fakeDesktop({ elements: [{ id: 1, name: 'OK', controlType: 'Button', center: { x: 5, y: 5 } }] });
+    const { fetchImpl, bodies } = scriptedFetch('local', [{ action: 'click_mark', mark: 1 }, { action: 'done', summary: 'clicked OK' }]);
+    const res = await runFast({ goal: 'clicar OK', profile: 'eco', motor: 'local', desktop, fetchImpl, platform, env: {} });
+    assert.equal(res.status, 'completed');
+    assert.equal(res.stats.screenshots, 0);
+    assert.deepEqual(desktop.calls.map(c => c.action), ['open', 'elements', 'click_mark', 'stop']);
+    assert.equal(desktop.calls[0].includeImage, false);
+    assert.equal(desktop.calls[2].includeImage, false);
+    assert.equal(desktop.calls[2].maxWidth, 1024);
+    assert.match(bodies[0].body.messages[1].content, /1: Button "OK"/);
+    assert.equal(bodies[0].body.model, 'lfm3-vl');
+    assert.match(bodies[0].url, /\/api\/chat$/);
+  }
 });
 
 test('runFast eco falls back to a 1024px JPEG screenshot when UIA returns 0 elements, and on repeated stalls', async () => {

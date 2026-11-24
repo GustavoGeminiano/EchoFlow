@@ -195,6 +195,14 @@ async function main() {
       ], { stdio: 'pipe' });
     } else {
       await page.bringToFront();
+      const title = `EchoFlow-MultiApp-${process.pid}-${Date.now()}`;
+      await page.evaluate(t => { document.title = t; }, title).catch(() => {});
+      try {
+        execFileSync(process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3', [
+          '-B', resolve(root, 'scripts/desktop/linux-raise.py'),
+          '--title', title, '--once', '--best-effort',
+        ], { stdio: 'ignore' });
+      } catch {}
     }
 
     const prompt = buildMultiappPrompt({
