@@ -796,7 +796,7 @@ function renderConfirmMemories(plan) {
   els.confirmMemoriesBox.hidden = false;
 }
 
-async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs = 1800000, virtualMemories = false, currentAdaptedPrompt = '', feedback = '' }) {
+async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs = 1800000, virtualMemories = true, currentAdaptedPrompt = '', feedback = '' }) {
   const plan = await apiRequest('/api/plan/prepare', {
     method: 'POST',
     body: { goal, harness, mode, monitor, profile, currentAdaptedPrompt, feedback },
