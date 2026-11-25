@@ -183,7 +183,8 @@
             <div class="field">
               <label for="harness-select">Assistente (IA)</label>
               <select id="harness-select" name="harness">
-                <option value="codex">Codex CLI</option>
+                <option value="orchestrator">Automático — Equipe EchoFlow (motores pequenos + orquestrador)</option>
+                <option value="codex" selected>Codex CLI</option>
                 <option value="claude">Claude Code</option>
                 <option value="agy">Antigravity (agy)</option>
                 <option value="openai">OpenAI / Compatível API</option>
@@ -334,6 +335,7 @@
           <span class="pill pill-neutral" id="live-status-badge">Aguardando</span>
           <span class="pill pill-subtle" id="live-mode-badge">—</span>
           <span class="pill pill-subtle" id="live-steps-badge">0 passos</span>
+          <span class="pill pill-subtle" id="live-actor-badge" hidden>—</span>
         </div>
 
         <details id="live-playbook-card" class="glass-card logs-drawer" hidden>

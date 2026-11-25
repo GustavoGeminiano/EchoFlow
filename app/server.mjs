@@ -14,6 +14,7 @@ import { killProcessTree, runHarnessGoal } from '../scripts/harness-run.mjs';
 import { AgyAcpSessionHost, supportsAgyAcp } from '../scripts/acp-client.mjs';
 import { resolveAgyBinary, resolveClaudeBinary, resolveCodexBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
 import { runFast } from '../scripts/fast-run.mjs';
+import { buildOrchestratorTeam, runOrchestrated } from '../scripts/orchestrator.mjs';
 import { DesktopSession } from '../dist/desktop.js';
 import { PROFILE_NAMES } from '../dist/profiles.js';
 import {
@@ -492,6 +493,7 @@ export function createAppServer(options = {}) {
   const loginToolFn = options.loginTool ?? loginLocalTool;
   const enableGlobalSpaceFn = options.enableGlobalSpace ?? enableGlobalSpaceLinux;
   const runFastFn = options.runFast ?? runFast;
+  const runOrchestratedFn = options.runOrchestrated ?? runOrchestrated;
   const toolsDir = defaultToolsDir(REPO_ROOT);
   const ownerPids = Array.isArray(options.ownerPids)
     ? options.ownerPids.filter(p => Number.isInteger(p) && p > 1 && p !== process.pid)
@@ -568,6 +570,8 @@ export function createAppServer(options = {}) {
       replayResult: run.replayResult ?? null,
       virtualMemories: Boolean(run.virtualMemories),
       virtualPlaybook: run.virtualPlaybook ?? null,
+      activeRole: run.activeRole ?? null,
+      team: run.team ?? null,
     };
   }
 
@@ -726,6 +730,8 @@ export function createAppServer(options = {}) {
       replayResult: meta.replayResult ?? null,
       virtualMemories: Boolean(meta.virtualMemories),
       virtualPlaybook: null,
+      activeRole: null,
+      team: meta.team ?? null,
       steps: [],
       logs: [],
       auditByteOffset: 0,
@@ -982,7 +988,10 @@ export function createAppServer(options = {}) {
     if (req.method === 'GET' && pathname === '/api/preflight') {
       const refresh = urlObj.searchParams.get('refresh') === '1';
       const result = await getPreflightCached({ refresh });
-      return sendJson(res, 200, result);
+      return sendJson(res, 200, {
+        ...result,
+        orchestratorTeam: buildOrchestratorTeam(result, { env: effectiveEnv() }),
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/preflight/config') {
@@ -1173,9 +1182,16 @@ export function createAppServer(options = {}) {
       const body = await readJsonBody(req);
       const mode = body.mode === 'browser' ? 'browser' : 'desktop';
       const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10) || 0;
-      const harness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(body.harness)
+      const requestedHarness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai', 'orchestrator'].includes(body.harness)
         ? body.harness
         : 'codex';
+      let team = null;
+      let harness = requestedHarness;
+      if (requestedHarness === 'orchestrator') {
+        const pf = await getPreflightCached({ refresh: false }).catch(() => null);
+        team = buildOrchestratorTeam(pf ?? {}, { mode, env: effectiveEnv() });
+        harness = team.planner?.engine || team.harnessFallback || 'codex';
+      }
       const requestedProfile = typeof body.profile === 'string' ? body.profile.trim() : 'balanced';
       const profile = requestedProfile === 'auto'
         ? resolveAutoProfile(body.goal, mode)
@@ -1196,7 +1212,7 @@ export function createAppServer(options = {}) {
         feedback: typeof body.feedback === 'string' ? body.feedback : '',
         ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
       });
-      return sendJson(res, 200, { ...plan, resolvedProfile: profile });
+      return sendJson(res, 200, { ...plan, resolvedProfile: profile, ...(team ? { team } : {}) });
     }
 
     if (req.method === 'GET' && pathname === '/api/runs') {
@@ -1209,7 +1225,7 @@ export function createAppServer(options = {}) {
       const body = await readJsonBody(req);
       const goal = String(body.goal ?? '').trim();
       const criterion = String(body.criterion ?? '').trim();
-      const harness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(body.harness) ? body.harness : null;
+      const requestedHarness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai', 'orchestrator'].includes(body.harness) ? body.harness : null;
       const mode = body.mode === 'browser' ? 'browser' : (body.mode === 'desktop' ? 'desktop' : null);
       const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10);
       const rawTimeout = body.timeoutMs;
@@ -1224,14 +1240,29 @@ export function createAppServer(options = {}) {
       const rawProfile = body.profile === undefined || body.profile === null || body.profile === '' ? null : body.profile;
       const profile = rawProfile === 'auto' ? resolveAutoProfile(goal, mode) : rawProfile;
       const virtualMemories = body.virtualMemories === true;
-      const isDirectFast = harness === 'local' || harness === 'anthropic' || harness === 'openai';
 
       if (!goal) return sendJson(res, 400, { error: 'Informe o objetivo da tarefa.' });
       if (profile !== null && !PROFILE_NAMES.includes(profile)) {
         return sendJson(res, 400, { error: `Perfil inválido. Use ${PROFILE_NAMES.join(', ')} ou auto.` });
       }
-      if (!harness) return sendJson(res, 400, { error: 'Motor/harness inválido. Use claude, codex, agy, anthropic, openai ou local.' });
+      if (!requestedHarness) return sendJson(res, 400, { error: 'Motor/harness inválido. Use orchestrator, claude, codex, agy, anthropic, openai ou local.' });
       if (!mode) return sendJson(res, 400, { error: 'Modo inválido. Use desktop ou browser.' });
+
+      const runEnv = effectiveEnv();
+      let orchestratorTeam = null;
+      let harness = requestedHarness;
+      if (requestedHarness === 'orchestrator') {
+        const pf = await getPreflightCached({ refresh: false }).catch(() => null);
+        orchestratorTeam = buildOrchestratorTeam(pf ?? {}, { mode, env: runEnv });
+        if (!orchestratorTeam.ready) {
+          return sendJson(res, 400, { error: 'Nenhum motor de IA pronto para o Orquestrador. Configure um assistente ou Ollama.' });
+        }
+        if (!orchestratorTeam.supportsInProcess || mode !== 'desktop') {
+          harness = orchestratorTeam.harnessFallback;
+        }
+      }
+      const isOrchestratedInProcess = harness === 'orchestrator';
+      const isDirectFast = harness === 'local' || harness === 'anthropic' || harness === 'openai';
       if (isDirectFast && mode !== 'desktop') {
         return sendJson(res, 400, { error: 'Motores diretos (Ollama, Anthropic API e OpenAI API) estão disponíveis apenas no modo Desktop real.' });
       }
@@ -1248,8 +1279,7 @@ export function createAppServer(options = {}) {
         });
       }
 
-      const runEnv = effectiveEnv();
-      if (!options.runFast) {
+      if (!options.runFast && !isOrchestratedInProcess) {
         if (harness === 'anthropic' && !runEnv.ANTHROPIC_API_KEY) {
           return sendJson(res, 400, { error: 'Chave ANTHROPIC_API_KEY não configurada. Abra "Configurações" e salve sua chave de API.' });
         }
@@ -1257,7 +1287,7 @@ export function createAppServer(options = {}) {
           return sendJson(res, 400, { error: 'Chave OPENAI_API_KEY não configurada. Abra "Configurações" e salve sua chave de API.' });
         }
       }
-      const usesDefaultRunner = !options.runHarnessGoal && !options.AcpHostClass && !options.agyBin;
+      const usesDefaultRunner = !options.runHarnessGoal && !options.AcpHostClass && !options.agyBin && !isOrchestratedInProcess;
       if (usesDefaultRunner) {
         const binErr = checkHarnessBinaryError(harness, runEnv);
         if (binErr) return sendJson(res, 400, { error: binErr });
@@ -1287,10 +1317,11 @@ export function createAppServer(options = {}) {
           status: 'running',
           goal,
           criterion,
-          harness,
+          harness: requestedHarness,
           mode,
           monitor: mode === 'desktop' && Number.isInteger(monitor) && monitor >= 0 ? monitor : 0,
           profile,
+          team: orchestratorTeam,
           virtualMemories,
           outDir,
           auditDir,
@@ -1340,13 +1371,13 @@ export function createAppServer(options = {}) {
         childRuntimeEnv.ECHOFLOW_EMIT_PLAYBOOK_EVENTS = '1';
       }
 
-      const finishRun = async (code, error) => {
+      const finishRun = async (code, error, explicitStatus = null) => {
         run.exitCode = code;
         run.child = null;
         if (error && !run.error) run.error = error;
         await syncRunAudit(run).catch(() => {});
         if (!run.stopRequested) {
-          run.status = code === 0 ? 'completed' : 'failed';
+          run.status = explicitStatus || (code === 0 ? 'completed' : 'failed');
           if (code !== 0 && !run.error) {
             const reportRaw = await readFile(resolve(outDir, 'report.json'), 'utf8').catch(() => '');
             if (reportRaw) {
@@ -1378,6 +1409,66 @@ export function createAppServer(options = {}) {
         if (run.logs.length > 200) run.logs.shift();
         broadcast(run, 'output', entry);
       };
+
+      if (isOrchestratedInProcess) {
+        const controller = new AbortController();
+        run.abortController = controller;
+        ensureAuditWatcher(run);
+        const desktop = options.runOrchestrated
+          ? undefined
+          : new DesktopSession(
+              undefined,
+              undefined,
+              {
+                steps: unlimitedTime ? Number.POSITIVE_INFINITY : proportionalSteps,
+                sessionMs: unlimitedTime ? Number.POSITIVE_INFINITY : timeoutMs,
+                requestMs: 55_000,
+              },
+              auditDir,
+              'orchestrator',
+              undefined,
+              childRuntimeEnv,
+            );
+        run.localPromise = runOrchestratedFn({
+          goal,
+          criterion,
+          adaptedPrompt,
+          stepsPlan: Array.isArray(body.stepsPlan) ? body.stepsPlan : [],
+          memoriesContext,
+          virtualMemories,
+          team: orchestratorTeam,
+          timeoutMs,
+          maxSteps: unlimitedTime ? 0 : Math.max(40, Math.min(200, Math.round((timeoutMs / 60_000) * 4))),
+          profile: profile ?? 'balanced',
+          monitor: run.monitor,
+          env: childRuntimeEnv,
+          toolsDir,
+          acpHost: orchestratorTeam?.escalator?.engine === 'agy' || orchestratorTeam?.judge?.engine === 'agy' ? sharedAcpHost() : null,
+          signal: controller.signal,
+          ...(desktop ? { desktop } : {}),
+          onRole: info => {
+            run.activeRole = info;
+            broadcast(run, 'role', info);
+          },
+          log: evt => {
+            if ((evt?.type === 'virtual-memories' || evt?.type === 'virtual-research') && evt.playbook) {
+              applyRunPlaybook(run, evt.playbook, evt.type === 'virtual-research' ? evt.query : null);
+            }
+            pushRunLog('stdout', JSON.stringify(evt) + '\n');
+          },
+        }).then(async result => {
+          pushRunLog('stdout', JSON.stringify(result) + '\n');
+          const ok = result?.status === 'completed';
+          const explicitStatus = result?.status === 'unverified' ? 'unverified' : null;
+          const errMsg = ok ? null : (result?.summary || `Orquestrador encerrou com status: ${result?.status ?? 'failed'}`);
+          await finishRun(ok ? 0 : 1, errMsg, explicitStatus);
+        }, async err => {
+          const msg = String(err?.message ?? err);
+          pushRunLog('stderr', msg + '\n');
+          await finishRun(1, msg);
+        });
+        return sendJson(res, 201, { run: serializeRun(run) });
+      }
 
       if (isDirectFast) {
         const controller = new AbortController();
@@ -1421,8 +1512,9 @@ export function createAppServer(options = {}) {
         }).then(async result => {
           pushRunLog('stdout', JSON.stringify(result) + '\n');
           const ok = result?.status === 'completed';
+          const explicitStatus = result?.status === 'unverified' ? 'unverified' : null;
           const errMsg = ok ? null : (result?.summary || `Motor ${harness} encerrou com status: ${result?.status ?? 'failed'}`);
-          await finishRun(ok ? 0 : 1, errMsg);
+          await finishRun(ok ? 0 : 1, errMsg, explicitStatus);
         }, async err => {
           const msg = String(err?.message ?? err);
           pushRunLog('stderr', msg + '\n');
@@ -1535,6 +1627,9 @@ export function createAppServer(options = {}) {
         if (run.virtualPlaybook) {
           writeSseEvent(res, 'playbook', run.virtualPlaybook);
         }
+        if (run.activeRole) {
+          writeSseEvent(res, 'role', run.activeRole);
+        }
         for (const step of run.steps) {
           writeSseEvent(res, 'step', step);
         }
@@ -1567,9 +1662,11 @@ export function createAppServer(options = {}) {
         await syncRunAudit(run);
         const body = await readJsonBody(req);
         const pf = await getPreflightCached({ refresh: false });
-        const engine = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
-          ? run.harness
-          : pf.recommendedHarness;
+        const engine = run.harness === 'orchestrator'
+          ? (run.team?.planner?.engine || pf.recommendedHarness)
+          : (['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
+            ? run.harness
+            : pf.recommendedHarness);
         if (!engine) {
           return sendJson(res, 400, { error: 'Nenhum motor de IA pronto para extrair memórias desta execução.' });
         }

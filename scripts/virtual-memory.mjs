@@ -530,9 +530,9 @@ export async function distillVirtualPlaybook({
   const turnEnv = engineConfig.model
     ? {
         ...env,
-        ...(engineConfig.engine === 'local' ? { ECHOFLOW_FAST_LOCAL_MODEL: engineConfig.model } : {}),
+        ...(engineConfig.engine === 'local' ? { ECHOFLOW_LOCAL_VLM_MODEL: engineConfig.model } : {}),
         ...(engineConfig.engine === 'anthropic' ? { ECHOFLOW_ANTHROPIC_MODEL: engineConfig.model } : {}),
-        ...(engineConfig.engine === 'openai' ? { ECHOFLOW_OPENAI_MODEL: engineConfig.model } : {}),
+        ...(engineConfig.engine === 'openai' ? { ECHOFLOW_CLOUD_MODEL: engineConfig.model } : {}),
       }
     : env;
 

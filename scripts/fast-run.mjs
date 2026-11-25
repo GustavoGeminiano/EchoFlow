@@ -423,12 +423,17 @@ export async function runFast({
           summary = String(decision.summary ?? 'Conclusão não verificada: nenhuma ação foi executada.');
           break;
         }
-        if (lastActionFailed && doneRejections < 2) {
-          doneRejections++;
-          buffer.addObservation({
-            text: 'Rejected done: the last desktop action failed or reported an error. Recover and verify the final state before calling done.',
-          });
-          continue;
+        if (lastActionFailed) {
+          if (doneRejections < 2) {
+            doneRejections++;
+            buffer.addObservation({
+              text: 'Rejected done: the last desktop action failed or reported an error. Recover and verify the final state before calling done.',
+            });
+            continue;
+          }
+          status = 'unverified';
+          summary = String(decision.summary ?? 'Conclusão não verificada após falha na última ação.');
+          break;
         }
         if (criterion.trim() && !isInspectionGoal) {
           const playbookSignals = (activePlaybook?.steps ?? [])
@@ -437,26 +442,31 @@ export async function runFast({
             .slice(-3)
             .join('; ');
           const signalSuffix = playbookSignals ? ` (playbook signals: ${playbookSignals})` : '';
-          if (!freshCaptureSinceLastMutation && doneRejections < 2) {
-            doneRejections++;
-            await screenshot('verify done criterion');
-            buffer.appendTextToLatestUser(
-              `Verify the confirmed done criterion against this fresh screenshot before calling done: ${criterion}${signalSuffix}`,
-            );
-            continue;
+          if (!freshCaptureSinceLastMutation) {
+            if (doneRejections < 2) {
+              doneRejections++;
+              await screenshot('verify done criterion');
+              buffer.appendTextToLatestUser(
+                `Verify the confirmed done criterion against this fresh screenshot before calling done: ${criterion}${signalSuffix}`,
+              );
+              continue;
+            }
+            status = 'unverified';
+            summary = String(decision.summary ?? 'Conclusão não verificada: sem captura fresca após mutação.');
+            break;
           }
-          if (String(decision.summary ?? '').trim().length < 8 && doneRejections < 2) {
-            doneRejections++;
-            buffer.addObservation({
-              text: `Rejected done: provide concrete observed evidence in "summary" proving the done criterion is met (${criterion}${signalSuffix}).`,
-            });
-            continue;
+          if (String(decision.summary ?? '').trim().length < 8) {
+            if (doneRejections < 2) {
+              doneRejections++;
+              buffer.addObservation({
+                text: `Rejected done: provide concrete observed evidence in "summary" proving the done criterion is met (${criterion}${signalSuffix}).`,
+              });
+              continue;
+            }
+            status = 'unverified';
+            summary = String(decision.summary ?? 'Conclusão não verificada: resumo insuficiente.');
+            break;
           }
-        }
-        if (doneRejections >= 3) {
-          status = 'unverified';
-          summary = String(decision.summary ?? 'Conclusão não verificada após rejeições do gatekeeper.');
-          break;
         }
         status = 'completed';
         summary = String(decision.summary ?? '');

@@ -104,6 +104,7 @@ const els = {
   liveStatusBadge: document.getElementById('live-status-badge'),
   liveModeBadge: document.getElementById('live-mode-badge'),
   liveStepsBadge: document.getElementById('live-steps-badge'),
+  liveActorBadge: document.getElementById('live-actor-badge'),
   liveSseBadge: document.getElementById('live-sse-badge'),
   liveErrorBanner: document.getElementById('live-error-banner'),
   liveErrorText: document.getElementById('live-error-text'),
@@ -244,6 +245,7 @@ function setScreen(screenName, { focusHeading = false } = {}) {
 }
 
 function formatHarness(harness) {
+  if (harness === 'orchestrator') return 'Equipe EchoFlow (Orquestrador)';
   if (harness === 'claude') return 'Claude Code';
   if (harness === 'codex') return 'Codex CLI';
   if (harness === 'agy') return 'Antigravity';
@@ -798,11 +800,21 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     body: { goal, harness, mode, monitor, profile, currentAdaptedPrompt, feedback },
   });
   const resolvedProfile = plan.resolvedProfile || profile;
-  state.pendingTask = { goal, harness, mode, monitor, profile, timeoutMs, virtualMemories: Boolean(virtualMemories) };
+  state.pendingTask = {
+    goal,
+    harness,
+    mode,
+    monitor,
+    profile,
+    timeoutMs,
+    virtualMemories: Boolean(virtualMemories),
+    stepsPlan: Array.isArray(plan.stepsPlan) ? plan.stepsPlan : [],
+  };
   els.confirmGoalText.textContent = plan.goal;
   const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
   const profileLabel = profile === 'auto' ? `auto → ${resolvedProfile}` : resolvedProfile;
-  els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profileLabel}`;
+  const teamSuffix = plan.team?.summaryLabel ? ` · ${plan.team.summaryLabel}` : '';
+  els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profileLabel}${teamSuffix}`;
   if (els.confirmPlanSource) {
     els.confirmPlanSource.textContent = plan.source === 'ai'
       ? `Adaptado por ${formatHarness(harness)}`
@@ -994,6 +1006,14 @@ function renderRunHeader(run) {
   const vmPart = run.virtualMemories ? ' · Memórias virtuais' : '';
   els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}${vmPart}`;
   els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
+  if (els.liveActorBadge) {
+    if (run.activeRole?.label && run.status === 'running') {
+      els.liveActorBadge.textContent = run.activeRole.label;
+      els.liveActorBadge.hidden = false;
+    } else {
+      els.liveActorBadge.hidden = true;
+    }
+  }
   els.liveRunIdLabel.textContent = run.id;
   els.stopRunBtn.disabled = run.status !== 'running';
 
@@ -1130,6 +1150,14 @@ function attachToRun(run) {
     const playbook = JSON.parse(evt.data);
     if (state.currentRun) {
       state.currentRun = { ...state.currentRun, virtualPlaybook: playbook };
+      renderRunHeader(state.currentRun);
+    }
+  });
+
+  es.addEventListener('role', evt => {
+    const role = JSON.parse(evt.data);
+    if (state.currentRun) {
+      state.currentRun = { ...state.currentRun, activeRole: role };
       renderRunHeader(state.currentRun);
     }
   });
