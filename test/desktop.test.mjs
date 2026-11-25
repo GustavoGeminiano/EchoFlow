@@ -426,16 +426,33 @@ test('wave1 schema: maxWidth/scale/includeImage, key repeat, type clearFirst and
     { action: 'wait_until', condition: 'screen_stable' }, { action: 'wait_until', condition: 'screen_changed', minChangedPct: 3, timeoutMs: 200 },
     { action: 'wait_until', condition: 'window_title_contains', text: 'Notepad', timeoutMs: 30000 },
     { action: 'wait_until', condition: 'element_appears', text: 'OK', window: 'Dialog' },
+    { action: 'wait_until', condition: 'region_changed', roi: { x: 10, y: 20, width: 100, height: 80 }, minChangedPct: 2 },
+    { action: 'wait_until', condition: 'region_stable', roi: { x: 0, y: 0, width: 64, height: 64 }, stableMs: 300 },
+    { action: 'key', keys: ['d'], until: { condition: 'screen_changed', mode: 'hold', maxMs: 15000, checkEveryMs: 50 } },
+    { action: 'key', keys: ['d', 'w'], until: { condition: 'region_changed', roi: { x: 50, y: 60, width: 120, height: 90 }, mode: 'pulse', pulseMs: 100, maxMs: 8000 } },
+    { action: 'key', keys: ['Right'], until: { condition: 'element_appears', text: 'Next', window: 'Game' } },
     { action: 'steps', steps: [{ action: 'click', x: 1, y: 1 }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 5000 }, { action: 'key', keys: ['Tab'], repeat: 3 }] },
+    { action: 'steps', steps: [{ action: 'key', keys: ['d'], until: { condition: 'screen_changed', maxMs: 12000 } }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 15000 }] },
   ];
   for (const a of ok) assert.equal(desktopSchema.safeParse(a).success, true, JSON.stringify(a));
   const bad = [
     { action: 'screenshot', maxWidth: 100 }, { action: 'screenshot', maxWidth: 4000 }, { action: 'screenshot', scale: 0 }, { action: 'screenshot', scale: 1.5 },
     { action: 'key', keys: ['a'], repeat: 51 }, { action: 'click', x: 1, y: 1, repeat: 2 }, { action: 'key', keys: ['a'], clearFirst: true },
+    { action: 'key', keys: ['d'], repeat: 2, until: { condition: 'screen_changed' } },
+    { action: 'key', keys: ['d'], holdMs: 500, until: { condition: 'screen_changed' } },
+    { action: 'click', x: 1, y: 1, until: { condition: 'screen_changed' } },
+    { action: 'key', keys: ['d'], until: { condition: 'region_changed' } },
+    { action: 'key', keys: ['d'], until: { condition: 'screen_changed', roi: { x: 0, y: 0, width: 20, height: 20 } } },
+    { action: 'key', keys: ['d'], until: { condition: 'screen_changed', maxMs: 15001 } },
+    { action: 'key', keys: ['d'], until: { condition: 'screen_stable', minChangedPct: 2 } },
+    { action: 'wait_until', condition: 'region_changed' },
+    { action: 'wait_until', condition: 'screen_changed', roi: { x: 0, y: 0, width: 20, height: 20 } },
+    { action: 'click', x: 1, y: 1, roi: { x: 0, y: 0, width: 20, height: 20 } },
     { action: 'wait_until' }, { action: 'wait_until', condition: 'window_title_contains' }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 100 },
     { action: 'wait_until', condition: 'screen_stable', timeoutMs: 30001 }, { action: 'wait_until', condition: 'screen_stable', minChangedPct: 2 },
     { action: 'wait', condition: 'screen_stable' }, { action: 'click', x: 1, y: 1, timeoutMs: 500 },
     { action: 'steps', steps: [{ action: 'wait_until', condition: 'screen_stable', timeoutMs: 20000 }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 20000 }] },
+    { action: 'steps', steps: [{ action: 'key', keys: ['d'], until: { condition: 'screen_changed', maxMs: 15000 } }, { action: 'key', keys: ['d'], until: { condition: 'screen_changed', maxMs: 15000 } }, { action: 'wait_until', condition: 'screen_stable', timeoutMs: 5000 }] },
   ];
   for (const a of bad) assert.equal(desktopSchema.safeParse(a).success, false, JSON.stringify(a));
 });

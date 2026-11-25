@@ -403,4 +403,66 @@ class RawFrameTest(unittest.TestCase):
             self.assertEqual(ex_fail['status'], 'expectation_failed')
             d.close()
 
+    def test_key_until_hold_pulse_roi_timeout_and_abort_release(self):
+        self.desktop.open()
+        orig_grab = self.desktop.grab
+
+        # 1. Hold mode releases immediately once screen_changed fires
+        frames = iter([10, 10, 220, 220])
+        def grab_seq():
+            self.pipe.set_fill(next(frames, 220))
+            return orig_grab()
+        self.desktop.grab = grab_seq
+        self.desktop.call.reset_mock()
+        r_hold = self.desktop.action({
+            'action': 'key', 'keys': ['Control', 'd'],
+            'until': {'condition': 'screen_changed', 'mode': 'hold', 'maxMs': 1500, 'checkEveryMs': 40},
+            'capture': False,
+        })
+        self.assertEqual((r_hold['status'], r_hold['reason'], r_hold['matched']), ('matched', 'condition_met', True))
+        syms = [c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1] == 'NotifyKeyboardKeysym']
+        self.assertEqual(syms, [(0xffe3, 1), (0x64, 1), (0x64, 0), (0xffe3, 0)])
+        self.assertEqual(self.desktop._held_keys, [])
+
+        # 2. Pulse mode releases on timeout with reason='timeout' and balanced down/up
+        self.desktop.grab = orig_grab
+        self.pipe.set_fill(40)
+        self.desktop.call.reset_mock()
+        r_to = self.desktop.action({
+            'action': 'key', 'keys': ['Right'],
+            'until': {'condition': 'region_changed', 'roi': {'x': 0, 'y': 0, 'width': 40, 'height': 40}, 'mode': 'pulse', 'pulseMs': 35, 'checkEveryMs': 40, 'maxMs': 200},
+            'capture': False,
+        })
+        self.assertEqual((r_to['status'], r_to['reason'], r_to['matched']), ('timeout', 'timeout', False))
+        syms_to = [c.args[3][2:] for c in self.desktop.call.call_args_list if c.args[1] == 'NotifyKeyboardKeysym']
+        downs = [s for s, d in syms_to if d == 1]
+        ups = [s for s, d in syms_to if d == 0]
+        self.assertTrue(len(downs) >= 1 and len(downs) == len(ups))
+        self.assertEqual(self.desktop._held_keys, [])
+
+        # 3. Always releases keys if abort file appears mid-hold
+        fd, abort_path = tempfile.mkstemp(prefix='echoflow-abort-key-')
+        os.close(fd)
+        self.desktop.call.reset_mock()
+        try:
+            polls = {'n': 0}
+            def grab_unchanged():
+                polls['n'] += 1
+                self.pipe.set_fill(40)
+                return orig_grab()
+            self.desktop.grab = grab_unchanged
+            with patch.dict(os.environ, {'ECHOFLOW_ABORT_FILE': abort_path}):
+                with self.assertRaises(RuntimeError):
+                    self.desktop.action({
+                        'action': 'key', 'keys': ['d'],
+                        'until': {'condition': 'screen_changed', 'mode': 'hold', 'maxMs': 2000, 'checkEveryMs': 40},
+                        'capture': False,
+                    })
+        finally:
+            try:
+                os.unlink(abort_path)
+            except OSError:
+                pass
+        self.assertEqual(self.desktop._held_keys, [])
+
 if __name__=='__main__':unittest.main()

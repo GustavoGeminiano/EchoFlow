@@ -111,8 +111,43 @@ def coord_space(native_w, native_h, a):
     return max(1, round(native_w * s)), max(1, round(native_h * s))
 
 
-def thumb_of(frame):
-    """96xN green-channel grid of a raw frame; legacy encoded frames fall back to their bytes."""
+def roi_to_native(frame, roi, coord_wh=None):
+    """Map screenshot-space roi {x, y, width, height} into native frame bounds (nx, ny, nw, nh)."""
+    coord_w = coord_wh[0] if coord_wh else frame['width']
+    s = coord_w / frame['width'] if coord_w else 1.0
+    nx, ny = int(int(roi['x']) / s), int(int(roi['y']) / s)
+    if nx < 0 or ny < 0 or nx >= frame['width'] or ny >= frame['height']:
+        raise ValueError('roi origin is outside the selected monitor screenshot')
+    nw = max(1, min(math.ceil(int(roi['width']) / s), frame['width'] - nx))
+    nh = max(1, min(math.ceil(int(roi['height']) / s), frame['height'] - ny))
+    return nx, ny, nw, nh
+
+
+def thumb_of(frame, roi=None, coord_wh=None):
+    """96xN green-channel grid (or <=48x48 grid of roi) of a raw frame."""
+    if roi is not None:
+        nx, ny, nw, nh = roi_to_native(frame, roi, coord_wh)
+        tw = max(1, min(48, nw))
+        th = max(1, min(48, nh))
+        if frame.get('raw') is None:
+            from io import BytesIO
+            from PIL import Image
+            img = Image.open(BytesIO(frame['data'])).convert('RGB').crop((nx, ny, nx + nw, ny + nh))
+            raw = img.tobytes()
+            st = nw * 3
+            out = bytearray(tw * th)
+            for ty in range(th):
+                row = (ty * nh // th) * st
+                for tx in range(tw):
+                    out[ty * tw + tx] = raw[row + (tx * nw // tw) * 3 + 1]
+            return bytes(out)
+        stride, data = frame['stride'], frame['raw']
+        out = bytearray(tw * th)
+        for ty in range(th):
+            row = (ny + (ty * nh // th)) * stride
+            for tx in range(tw):
+                out[ty * tw + tx] = data[row + (nx + (tx * nw // tw)) * 3 + 1]
+        return bytes(out)
     if frame.get('raw') is None:
         return frame['data']
     w, h, stride, data = frame['width'], frame['height'], frame['stride'], frame['raw']
@@ -197,6 +232,7 @@ class Desktop:
         self._notify_on_close = False
         self._aborted_by_user = False
         self._ignore_space_until = 0.0
+        self._held_keys = []
         self._stdout_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self.last_thumbs = {}
@@ -925,70 +961,81 @@ class Desktop:
             res['marksDrawn'] = bool(draw_list)
         return res
 
-    def wait_until(self, a):
-        cond = a.get('condition')
+    def _evaluate_until(self, cond, spec, baseline, prev_state, now):
+        """Evaluate one wait/key condition step; returns (matched, extra_updates, new_baseline, new_prev_state)."""
+        updates = {}
+        matched = False
         if cond in ('window_title_contains', 'element_appears'):
             Atspi = _get_atspi()
             if Atspi is None:
+                return False, {'unsupported': True}, baseline, prev_state
+            needle = (spec.get('text') or '').strip().lower()
+            if cond == 'window_title_contains':
+                wins = self._list_atspi_windows(Atspi)
+                hit = next((w for w in wins if needle and (needle in w['title'].lower() or needle in w['app_name'].lower())), None)
+                if hit:
+                    matched = True
+                    updates['matchedTitle'] = hit['title']
+            else:
+                extracted = self.extract_elements(spec.get('window'), limit=200, timeout_ms=350)
+                hit = next((el for el in extracted['elements'] if needle and needle in (el.get('name') or '').lower()), None)
+                if hit:
+                    matched = True
+                    updates['element'] = {'name': hit['name'], 'controlType': hit['controlType'], 'automationId': hit['automationId']}
+            return matched, updates, baseline, prev_state
+
+        roi = spec.get('roi')
+        coord_wh = self.coord(self.monitors[self.selected]) if roi is not None else None
+        thumb = thumb_of(self.grab(), roi=roi, coord_wh=coord_wh)
+        if cond in ('screen_changed', 'region_changed'):
+            min_changed = float(spec.get('minChangedPct', 1.5))
+            if baseline is None:
+                baseline = thumb
+            else:
+                pct = diff_pct(baseline, thumb)
+                updates['changedPct'] = round(pct, 2)
+                matched = pct >= min_changed
+            return matched, updates, baseline, prev_state
+
+        stable_s = float(spec.get('stableMs', 400)) / 1000.0
+        prev, prev_at, stable_since = prev_state
+        if prev is not None:
+            pct = diff_pct(prev, thumb)
+            updates['changedPct'] = round(pct, 2)
+            if pct < 0.5:
+                stable_since = prev_at if stable_since is None else stable_since
+                matched = (now - stable_since) >= stable_s
+            else:
+                stable_since = None
+        return matched, updates, baseline, (thumb, now, stable_since)
+
+    def wait_until(self, a):
+        cond = a.get('condition')
+        if cond in ('window_title_contains', 'element_appears'):
+            if _get_atspi() is None:
                 return {'condition': cond, 'matched': False, 'status': 'unsupported', 'polls': 0, 'elapsedMs': 0,
                         'error': f'wait_until {cond} is not supported on Ubuntu Wayland (AT-SPI2 unavailable)'}
-            timeout = a.get('timeoutMs', 10000) / 1000.0
-            needle = (a.get('text') or '').strip().lower()
-            result = {'condition': cond, 'matched': False}
-            start = time.monotonic()
-            polls = 0
-            while True:
-                polls += 1
-                if cond == 'window_title_contains':
-                    wins = self._list_atspi_windows(Atspi)
-                    hit = next((w for w in wins if needle and (needle in w['title'].lower() or needle in w['app_name'].lower())), None)
-                    if hit:
-                        result['matched'] = True
-                        result['matchedTitle'] = hit['title']
-                else:
-                    extracted = self.extract_elements(a.get('window'), limit=200, timeout_ms=350)
-                    hit = next((el for el in extracted['elements'] if needle and needle in (el.get('name') or '').lower()), None)
-                    if hit:
-                        result['matched'] = True
-                        result['element'] = {'name': hit['name'], 'controlType': hit['controlType'], 'automationId': hit['automationId']}
-                elapsed = time.monotonic() - start
-                if result['matched'] or elapsed >= timeout:
-                    break
-                time.sleep(max(0.001, min(0.175, timeout - elapsed)))
-            result.update({'status': 'matched' if result['matched'] else 'timeout', 'polls': polls,
-                           'elapsedMs': round((time.monotonic() - start) * 1000)})
-            return result
-        if cond not in ('screen_changed', 'screen_stable'):
+        elif cond not in ('screen_changed', 'screen_stable', 'region_changed', 'region_stable'):
             raise ValueError(f'Unsupported wait_until condition: {cond}')
+
         timeout = a.get('timeoutMs', 10000) / 1000.0
-        min_changed = a.get('minChangedPct', 1.5)
-        stable_s = a.get('stableMs', 400) / 1000.0
-        baseline = self.last_thumbs.get(self.selected)
-        result = {'condition': cond, 'matched': False,
-                  'baseline': 'last_capture' if baseline is not None else 'first_frame'}
+        roi = a.get('roi')
+        baseline = self.last_thumbs.get(self.selected) if (roi is None and cond == 'screen_changed') else None
+        if cond == 'region_changed':
+            frame = self.grab()
+            baseline = thumb_of(frame, roi=roi, coord_wh=self.coord(self.monitors[self.selected]))
+        result = {'condition': cond, 'matched': False}
+        if cond in ('screen_changed', 'region_changed'):
+            result['baseline'] = 'last_capture' if (baseline is not None and cond == 'screen_changed') else 'first_frame'
         start = time.monotonic()
-        prev, prev_at, stable_since, polls = None, 0.0, None, 0
+        prev_state = (None, 0.0, None)
+        polls = 0
         while True:
             polls += 1
             now = time.monotonic() - start
-            thumb = thumb_of(self.grab())
-            if cond == 'screen_changed':
-                if baseline is None:
-                    baseline = thumb
-                else:
-                    pct = diff_pct(baseline, thumb)
-                    result['changedPct'] = round(pct, 2)
-                    result['matched'] = pct >= min_changed
-            else:
-                if prev is not None:
-                    pct = diff_pct(prev, thumb)
-                    result['changedPct'] = round(pct, 2)
-                    if pct < 0.5:
-                        stable_since = prev_at if stable_since is None else stable_since
-                        result['matched'] = now - stable_since >= stable_s
-                    else:
-                        stable_since = None
-                prev, prev_at = thumb, now
+            matched, updates, baseline, prev_state = self._evaluate_until(cond, a, baseline, prev_state, now)
+            result.update(updates)
+            result['matched'] = matched
             elapsed = time.monotonic() - start
             if result['matched'] or elapsed >= timeout:
                 break
@@ -1020,17 +1067,167 @@ class Desktop:
         self.notify('NotifyPointerMotionAbsolute', 'udd',
                     [monitor['node'], x*monitor['size'][0]/w, y*monitor['size'][1]/h])
 
+    def _renew_ignore_space(self, duration=0.45):
+        self._ignore_space_until = max(self._ignore_space_until, time.monotonic() + duration)
+        proc = self.overlay_proc
+        if proc and proc.stdin:
+            try:
+                proc.stdin.write(f'ignore_space {duration:.2f}\n'.encode('ascii'))
+                proc.stdin.flush()
+            except OSError:
+                pass
+
     def key(self, sym, down):
-        if sym == 0x0020:
-            self._ignore_space_until = max(self._ignore_space_until, time.monotonic() + 0.45)
-            proc = self.overlay_proc
-            if proc and proc.stdin:
-                try:
-                    proc.stdin.write(b'ignore_space 0.45\n')
-                    proc.stdin.flush()
-                except OSError:
-                    pass
+        if sym == 0x0020 and down:
+            self._renew_ignore_space(0.45)
         self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
+        if down:
+            if sym not in self._held_keys:
+                self._held_keys.append(sym)
+        elif sym in self._held_keys:
+            self._held_keys.remove(sym)
+
+    def release_all_keys(self):
+        for sym in list(reversed(self._held_keys)):
+            try:
+                self.notify('NotifyKeyboardKeysym', 'iu', [sym, 0])
+            except Exception:
+                pass
+        self._held_keys = []
+
+    def _sleep_abortable(self, seconds):
+        deadline = time.monotonic() + max(0.0, seconds)
+        while True:
+            if self._aborted_by_user or self._abort_file_exists():
+                return True
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return False
+            time.sleep(min(0.04, rem))
+
+    def key_until(self, symbols, u):
+        cond = u.get('condition')
+        mode = u.get('mode') or 'pulse'
+        if cond in ('window_title_contains', 'element_appears') and _get_atspi() is None:
+            return {'until': True, 'condition': cond, 'mode': mode, 'matched': False,
+                    'reason': 'unsupported', 'status': 'unsupported', 'polls': 0, 'heldMs': 0, 'elapsedMs': 0,
+                    'error': f'key.until {cond} is not supported on Ubuntu Wayland (AT-SPI2 unavailable)'}
+        if cond not in ('window_title_contains', 'element_appears', 'screen_changed', 'screen_stable', 'region_changed', 'region_stable'):
+            raise ValueError(f'Unsupported key.until condition: {cond}')
+
+        roi = u.get('roi')
+        coord_wh = self.coord(self.monitors[self.selected]) if roi is not None else None
+        baseline = None
+        if cond in ('screen_changed', 'region_changed'):
+            baseline = thumb_of(self.grab(), roi=roi, coord_wh=coord_wh)
+
+        max_s = min(15.0, max(0.2, int(u.get('maxMs', 8000)) / 1000.0))
+        check_s = min(1.0, max(0.04, int(u.get('checkEveryMs', 80)) / 1000.0))
+        pulse_s = min(0.5, max(0.03, int(u.get('pulseMs', 120)) / 1000.0))
+
+        result = {'until': True, 'condition': cond, 'mode': mode, 'matched': False}
+        start = time.monotonic()
+        prev_state = (baseline, 0.0, None) if cond in ('screen_stable', 'region_stable') else (None, 0.0, None)
+        polls = 0
+        held_ms = 0.0
+        reason = 'timeout'
+
+        if mode == 'hold':
+            pressed = []
+            held_start = None
+            try:
+                if self._aborted_by_user or self._abort_file_exists():
+                    reason = 'aborted'
+                else:
+                    for sym in symbols:
+                        self.key(sym, True)
+                        pressed.append(sym)
+                    held_start = time.monotonic()
+                    while True:
+                        rem = max_s - (time.monotonic() - start)
+                        if rem <= 0:
+                            reason = 'timeout'
+                            break
+                        if 0x0020 in pressed:
+                            self._renew_ignore_space(0.45)
+                        if self._sleep_abortable(min(check_s, rem)):
+                            reason = 'aborted'
+                            break
+                        polls += 1
+                        now = time.monotonic() - start
+                        matched, updates, baseline, prev_state = self._evaluate_until(cond, u, baseline, prev_state, now)
+                        result.update(updates)
+                        if matched:
+                            result['matched'] = True
+                            reason = 'condition_met'
+                            break
+                        if (time.monotonic() - start) >= max_s:
+                            reason = 'timeout'
+                            break
+            finally:
+                if held_start is not None:
+                    held_ms += (time.monotonic() - held_start) * 1000.0
+                for sym in reversed(pressed):
+                    try:
+                        self.key(sym, False)
+                    except Exception:
+                        pass
+        else:
+            while True:
+                if self._aborted_by_user or self._abort_file_exists():
+                    reason = 'aborted'
+                    break
+                rem = max_s - (time.monotonic() - start)
+                if rem <= 0:
+                    reason = 'timeout'
+                    break
+                pressed = []
+                t0_pulse = time.monotonic()
+                aborted_pulse = False
+                try:
+                    for sym in symbols:
+                        self.key(sym, True)
+                        pressed.append(sym)
+                    aborted_pulse = self._sleep_abortable(min(pulse_s, rem))
+                finally:
+                    held_ms += (time.monotonic() - t0_pulse) * 1000.0
+                    for sym in reversed(pressed):
+                        try:
+                            self.key(sym, False)
+                        except Exception:
+                            pass
+                if aborted_pulse:
+                    reason = 'aborted'
+                    break
+                rem = max_s - (time.monotonic() - start)
+                if rem > 0:
+                    if self._sleep_abortable(min(check_s, rem)):
+                        reason = 'aborted'
+                        break
+                polls += 1
+                now = time.monotonic() - start
+                matched, updates, baseline, prev_state = self._evaluate_until(cond, u, baseline, prev_state, now)
+                result.update(updates)
+                if matched:
+                    result['matched'] = True
+                    reason = 'condition_met'
+                    break
+                if (time.monotonic() - start) >= max_s:
+                    reason = 'timeout'
+                    break
+
+        if reason == 'aborted':
+            self._aborted_by_user = True
+            raise RuntimeError('Controle interrompido pelo usuário (Espaço).')
+
+        result.update({
+            'reason': reason,
+            'status': 'matched' if result['matched'] else 'timeout',
+            'polls': polls,
+            'heldMs': round(held_ms),
+            'elapsedMs': round((time.monotonic() - start) * 1000),
+        })
+        return result
 
     def chord(self, symbols, hold_ms=0):
         pressed = []
@@ -1159,9 +1356,12 @@ class Desktop:
                     'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9,
                     'Super': 0xffeb, 'Space': 0x0020}
             symbols = [keys[k] if k in keys else ord(k) for k in a['keys']]
-            hold_ms = max(0, min(3000, int(a.get('holdMs', 0) or 0)))
-            for _ in range(max(1, min(50, int(a.get('repeat', 1))))):
-                self.chord(symbols, hold_ms=hold_ms)
+            if a.get('until'):
+                extra = self.key_until(symbols, a['until'])
+            else:
+                hold_ms = max(0, min(3000, int(a.get('holdMs', 0) or 0)))
+                for _ in range(max(1, min(50, int(a.get('repeat', 1))))):
+                    self.chord(symbols, hold_ms=hold_ms)
         elif action == 'scroll':
             dx, dy = float(a.get('dx', 0)), float(a.get('dy', 0))
             self.call(RD, 'NotifyPointerAxis', '(oa{sv}dd)', (self.session, {'finish': GLib.Variant('b', True)}, dx, dy))
@@ -1178,7 +1378,7 @@ class Desktop:
         read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait', 'wait_until', 'elements')
         settle_ms = a.get('settleMs')
         if settle_ms is None:
-            settle_ms = 0 if (not do_capture or read_only_action or (action == 'key' and hold_ms >= 80)) else 60
+            settle_ms = 0 if (not do_capture or read_only_action or (action == 'key' and (hold_ms >= 80 or bool(a.get('until'))))) else 60
         if settle_ms > 0:
             time.sleep(settle_ms / 1000.0)
         t_after_settle = time.perf_counter()
@@ -1233,6 +1433,7 @@ class Desktop:
         with self._close_lock:
             should_notify = self._notify_on_close
             self._notify_on_close = False
+            self.release_all_keys()
             self._stop_overlay()
             for monitor in self.monitors:
                 if monitor.get('pipeline'):

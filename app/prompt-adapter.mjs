@@ -5,7 +5,7 @@ function buildHeuristicAdaptedPrompt({ goal, criterion, mode, monitor, memoriesC
   const lines = [
     `Objetivo: ${goal}`,
     mode === 'desktop'
-      ? `Execute no desktop real (monitor ${monitor}). Clique no campo certo antes de digitar e use key com holdMs (400-800ms) caso precise mover ou segurar teclas em jogos.`
+      ? `Execute no desktop real (monitor ${monitor}). Clique no campo certo antes de digitar e, em deslocamentos contínuos ou jogos, prefira \`key\` com \`until\` (ex.: \`mode: "pulse"\`, \`condition: "region_changed"\` ou \`"screen_changed"\` com \`roi\`) para soltar automaticamente quando algo mudar na tela (ou use \`holdMs\` quando precisar de duração fixa).`
       : 'Execute no navegador isolado de teste.',
     `Critério obrigatório de conclusão: ${criterion}`,
     'Não interrompa em telas intermediárias (como abrir a página inicial ou iniciar a primeira fase); avance até comprovar o estado final pedido.',
@@ -45,7 +45,7 @@ export async function prepareTaskPlan({
     'Regras críticas:',
     '1. NÃO execute nada; apenas planeje em JSON.',
     '2. Diferencie marco intermediário de conclusão real: abrir um jogo ou entrar na Fase 1 NÃO é terminar a Fase 1.',
-    '3. Para jogos ou deslocamentos contínuos, lembre o executor de que `desktop` aceita `key` com `holdMs` (até 3000ms) e combinação de teclas (ex: ["d","w"]).',
+    '3. Para jogos ou deslocamentos contínuos, oriente o executor a preferir `key` com `until` (`mode: "pulse"`|"hold", `condition: "region_changed"|"region_stable"|"screen_changed"|"element_appears"`, `maxMs` até 15000ms) para apertar até acontecer o resultado esperado na tela, evitando chutar `holdMs` fixo; combinação de teclas (ex: ["d","w"]) e `holdMs` fixo continuam disponíveis.',
     '4. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
     '5. Nunca invente credenciais ou ações fora do objetivo.',
   ].join('\n');

@@ -89,7 +89,7 @@ export function createStagnationGuard() {
   const recentHashes = [];
 
   return {
-    record({ decision = {}, screenDelta = null, screenHash = null, windowTitle = '' } = {}) {
+    record({ decision = {}, screenDelta = null, screenHash = null, windowTitle = '', reply = null } = {}) {
       const action = decision.action;
       if (POINTER_ACTIONS.has(action)) {
         const sameAction = lastTarget && lastTarget.action === action;
@@ -110,6 +110,15 @@ export function createStagnationGuard() {
           mark: decision.mark,
           windowTitle: String(windowTitle ?? ''),
         };
+      } else if (action === 'key' && decision.until) {
+        const keySig = JSON.stringify(decision.keys ?? []);
+        const sameKeyUntil = lastTarget && lastTarget.action === 'key_until' && lastTarget.keySig === keySig;
+        if (reply?.status === 'timeout' && screenDelta?.screenChanged === false && sameKeyUntil) {
+          sameTargetCount++;
+        } else if (reply?.status === 'matched' || screenDelta?.screenChanged === true || !sameKeyUntil) {
+          sameTargetCount = 0;
+        }
+        lastTarget = { action: 'key_until', keySig, windowTitle: String(windowTitle ?? '') };
       } else if (isMutatingDesktopAction(action)) {
         sameTargetCount = 0;
         lastTarget = null;

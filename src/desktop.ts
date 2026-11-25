@@ -10,7 +10,46 @@ import { resolveProfile } from './profiles.js';
 
 const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','PageUp','PageDown','Control','Shift','Alt','Super','Space'].includes(k), 'Unsupported key');
 const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
-const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable']);
+const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable', 'region_changed', 'region_stable']);
+
+const roiSchema = z.object({
+  x: z.number().int().nonnegative(),
+  y: z.number().int().nonnegative(),
+  width: z.number().int().min(8).max(3840),
+  height: z.number().int().min(8).max(3840),
+}).strict();
+
+const keyUntilSchema = z.object({
+  condition: waitConditionEnum,
+  text: z.string().min(1).max(200).optional(),
+  window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
+  roi: roiSchema.optional(),
+  minChangedPct: z.number().finite().min(0.1).max(100).optional(),
+  stableMs: z.number().int().min(100).max(5000).optional(),
+  mode: z.enum(['hold', 'pulse']).optional(),
+  maxMs: z.number().int().min(200).max(15000).optional(),
+  checkEveryMs: z.number().int().min(40).max(1000).optional(),
+  pulseMs: z.number().int().min(30).max(500).optional(),
+}).strict().superRefine((u, ctx) => {
+  if ((u.condition === 'window_title_contains' || u.condition === 'element_appears') && u.text === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['text'], message: `${u.condition} requires text` });
+  }
+  if ((u.condition === 'region_changed' || u.condition === 'region_stable') && u.roi === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['roi'], message: `${u.condition} requires roi` });
+  }
+  if (u.roi !== undefined && u.condition !== 'region_changed' && u.condition !== 'region_stable') {
+    ctx.addIssue({ code: 'custom', path: ['roi'], message: 'roi is only valid for region_changed and region_stable' });
+  }
+  if (u.window !== undefined && u.condition !== 'element_appears') {
+    ctx.addIssue({ code: 'custom', path: ['window'], message: 'window is only valid for element_appears' });
+  }
+  if (u.minChangedPct !== undefined && u.condition !== 'screen_changed' && u.condition !== 'region_changed') {
+    ctx.addIssue({ code: 'custom', path: ['minChangedPct'], message: 'minChangedPct is only valid for screen_changed and region_changed' });
+  }
+  if (u.stableMs !== undefined && u.condition !== 'screen_stable' && u.condition !== 'region_stable') {
+    ctx.addIssue({ code: 'custom', path: ['stableMs'], message: 'stableMs is only valid for screen_stable and region_stable' });
+  }
+});
 
 /**
  * Default maxWidth for a "balanced" capture (ECHOFLOW_CAPTURE_MAX_WIDTH=balanced); unset env = native.
@@ -45,6 +84,8 @@ function validateSingleActionFields(
     mark?: number;
     repeat?: number;
     holdMs?: number;
+    until?: z.infer<typeof keyUntilSchema>;
+    roi?: z.infer<typeof roiSchema>;
     clearFirst?: boolean;
     condition?: string;
     timeoutMs?: number;
@@ -62,15 +103,22 @@ function validateSingleActionFields(
   if (a.window !== undefined && a.action !== 'elements' && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: ['window'], message: 'window is only valid for elements and wait_until' });
   if (a.repeat !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'repeat is only valid for key' });
   if (a.holdMs !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['holdMs'], message: 'holdMs is only valid for key' });
+  if (a.until !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['until'], message: 'until is only valid for key' });
+  if (a.until !== undefined && a.repeat !== undefined && a.repeat > 1) ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'repeat cannot be combined with until' });
+  if (a.until !== undefined && a.holdMs !== undefined && a.holdMs > 0) ctx.addIssue({ code: 'custom', path: ['holdMs'], message: 'holdMs cannot be combined with until' });
   if (a.clearFirst !== undefined && a.action !== 'type') ctx.addIssue({ code: 'custom', path: ['clearFirst'], message: 'clearFirst is only valid for type' });
-  for (const field of ['condition', 'timeoutMs', 'minChangedPct', 'stableMs'] as const) {
+  for (const field of ['condition', 'timeoutMs', 'minChangedPct', 'stableMs', 'roi'] as const) {
     if (a[field] !== undefined && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: [field], message: `${field} is only valid for wait_until` });
   }
   if (a.action === 'wait_until') {
     required.push('condition');
     if (a.condition === 'window_title_contains' || a.condition === 'element_appears') required.push('text');
-    if (a.minChangedPct !== undefined && a.condition !== 'screen_changed') ctx.addIssue({ code: 'custom', path: ['minChangedPct'], message: 'minChangedPct is only valid for screen_changed' });
-    if (a.stableMs !== undefined && a.condition !== 'screen_stable') ctx.addIssue({ code: 'custom', path: ['stableMs'], message: 'stableMs is only valid for screen_stable' });
+    if (a.condition === 'region_changed' || a.condition === 'region_stable') required.push('roi');
+    if (a.roi !== undefined && a.condition !== 'region_changed' && a.condition !== 'region_stable') {
+      ctx.addIssue({ code: 'custom', path: ['roi'], message: 'roi is only valid for region_changed and region_stable' });
+    }
+    if (a.minChangedPct !== undefined && a.condition !== 'screen_changed' && a.condition !== 'region_changed') ctx.addIssue({ code: 'custom', path: ['minChangedPct'], message: 'minChangedPct is only valid for screen_changed and region_changed' });
+    if (a.stableMs !== undefined && a.condition !== 'screen_stable' && a.condition !== 'region_stable') ctx.addIssue({ code: 'custom', path: ['stableMs'], message: 'stableMs is only valid for screen_stable and region_stable' });
   }
   if (a.marks !== undefined && a.action !== 'screenshot' && a.action !== 'elements') ctx.addIssue({ code: 'custom', path: ['marks'], message: 'marks is only valid for screenshot and elements' });
   if (a.action === 'type') required.push('text');
@@ -94,6 +142,8 @@ export const desktopStepSchema = z.object({
   window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
   repeat: z.number().int().min(1).max(50).optional(),
   holdMs: z.number().int().min(0).max(3000).optional(),
+  until: keyUntilSchema.optional(),
+  roi: roiSchema.optional(),
   settleMs: z.number().int().min(0).max(2000).optional(),
   clearFirst: z.boolean().optional(),
   condition: waitConditionEnum.optional(),
@@ -125,6 +175,8 @@ export const desktopSchema = z.object({
   }).strict().optional(),
   repeat: z.number().int().min(1).max(50).optional(),
   holdMs: z.number().int().min(0).max(3000).optional(),
+  until: keyUntilSchema.optional(),
+  roi: roiSchema.optional(),
   settleMs: z.number().int().min(0).max(2000).optional(),
   clearFirst: z.boolean().optional(),
   condition: waitConditionEnum.optional(),
@@ -158,13 +210,14 @@ export const desktopSchema = z.object({
       }
       totalWait += (step.ms ?? 0) + (step.pauseMs ?? 0);
       if (step.action === 'wait_until') totalPoll += step.timeoutMs ?? 10000;
+      if (step.action === 'key' && step.until) totalPoll += step.until.maxMs ?? 8000;
     });
     if (totalWait > 4000) {
       ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait/pause time across steps must not exceed 4000ms' });
     }
     // Keeps a whole batch well inside the 55 s request timeout.
     if (totalPoll > 30000) {
-      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait_until timeoutMs across steps must not exceed 30000ms' });
+      ctx.addIssue({ code: 'custom', path: ['steps'], message: 'Total wait_until/key.until polling time across steps must not exceed 30000ms' });
     }
     return;
   }
@@ -541,7 +594,7 @@ export class DesktopSession {
             ...(sub.monitor === undefined && action.monitor !== undefined ? { monitor: action.monitor } : {}),
             ...capOpts,
             capture: shouldCapture,
-            settleMs: sub.pauseMs ?? (sub.action === 'wait_until' ? 0 : shouldCapture ? 60 : 20),
+            settleMs: sub.pauseMs ?? ((sub.action === 'wait_until' || (sub.action === 'key' && Boolean(sub.until))) ? 0 : shouldCapture ? 60 : 20),
           };
           ++this.steps;
           attempted++;
@@ -705,7 +758,7 @@ export function registerDesktop(server: McpServer) {
     });
   }
   server.registerTool('desktop', {
-    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session (+ AT-SPI2 accessibility); Windows uses win32-user32 (+ UI Automation). Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Both backends also support elements (UI Automation on Windows / AT-SPI2 on Ubuntu of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). screenshot accepts crop {x,y,width,height} (screenshot pixels of the last full capture) and returns that region at native 1:1 resolution to zoom on tiny icons; it does not change the coordinate space, so click at crop.x + px*crop.width/imageWidth. ECHOFLOW_PROFILE=eco|balanced|max sets capture defaults (eco: 1024px JPEG and no image unless screenshot/marks/includeImage:true; balanced: 1280px JPEG; max: native PNG). key accepts repeat (1..50); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text) or screen_changed (minChangedPct, default 1.5)/screen_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls (ECHOFLOW_MAX_STEPS=0 disables).',
+    description: 'Always call action="open" first before list_monitors, select_monitor, or any other action; open requests consent on Ubuntu and returns the authorized monitors list and initial screenshot. Control the REAL Ubuntu or Windows desktop (opt-in ECHOFLOW_DESKTOP=1). Ubuntu uses a consented portal session (+ AT-SPI2 accessibility); Windows uses win32-user32 (+ UI Automation). Both backends support list_monitors and select_monitor (zero-based session ID), optional monitor per action, toMonitor for drag destination, and action="steps" with steps (1..5 sequential actions on one monitor, returning only the final screenshot). Coordinates are pixels of that monitor screenshot, never global desktop coordinates. Both backends also support elements (UI Automation on Windows / AT-SPI2 on Ubuntu of the foreground window or matching window title, max 200), marks: true on screenshot/elements (numbered boxes), and click_mark (clicks the center of mark from the last elements call). Each action returns a fresh screenshot with monitor metadata unless includeImage: false (no capture; use for elements/list_monitors/select_monitor or chained actions). maxWidth (320..3840) or scale (0..1] downscale the screenshot: width/height are then screenshot pixels, coordinateWidth/coordinateHeight native pixels, and x/y you send stay in screenshot pixels of the last capture (mapped back automatically). screenshot accepts crop {x,y,width,height} (screenshot pixels of the last full capture) and returns that region at native 1:1 resolution to zoom on tiny icons; it does not change the coordinate space, so click at crop.x + px*crop.width/imageWidth. ECHOFLOW_PROFILE=eco|balanced|max sets capture defaults (eco: 1024px JPEG and no image unless screenshot/marks/includeImage:true; balanced: 1280px JPEG; max: native PNG). key accepts repeat (1..50), fixed holdMs (0..3000), or closed-loop until {condition, roi?, mode?: "hold"|"pulse", maxMs?: 200..15000, checkEveryMs?: 40..1000, pulseMs?: 30..500} (prefer until over guessing fixed durations: holds or pulses the key and releases automatically when the condition is met or maxMs/abort triggers); type accepts clearFirst (select-all + Backspace first). wait_until polls locally (timeoutMs 200..30000, default 10000) for condition window_title_contains/element_appears (text), screen_changed/region_changed (minChangedPct, default 1.5; region_* requires roi {x,y,width,height}), or screen_stable/region_stable (stableMs, default 400); a timeout returns ok with status "timeout" and keeps the session. Selecting/capturing a monitor does not focus its windows; click a field before typing. stop releases held inputs and disconnects. Session limit 5 minutes (ECHOFLOW_SESSION_MS) / 100 calls (ECHOFLOW_MAX_STEPS=0 disables).',
     inputSchema: desktopSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
   }, async input => callDesktop(input));
