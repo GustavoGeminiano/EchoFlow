@@ -176,7 +176,7 @@ export async function extractRunMemories({
 
   const system = [
     'Você é o extrator de aprendizados duráveis em Markdown para o sistema de memória do EchoFlow.',
-    'Salve APENAS fatos estáveis de domínio/jogo/interface (ex.: "Watergirl (A/W/D) morre na lava vermelha; Fireboy (setas) morre na água azul", "Botão Play fica abaixo do anúncio").',
+    'Salve APENAS fatos estáveis de domínio/sistema/interface (ex.: "Selecionar a filial Matriz antes de exportar o CSV", "Botão Confirmar envio fica no rodapé direito após a tabela").',
     'Quando a execução falhar ou ficar unverified, extraia também armadilhas e anti-padrões observados (ex.: "Clicar fora do modal fecha o menu sem salvar", "Campo de busca exige Enter após digitar") para evitar repetir o mesmo erro.',
     'NUNCA salve coordenadas absolutas efêmeras (x, y), senhas, tokens, emails, dados pessoais ou frases genéricas ("abriu o site").',
     'Se nada durável foi aprendido, retorne proposals: [].',

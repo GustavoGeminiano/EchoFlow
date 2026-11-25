@@ -11,18 +11,20 @@
 <body>
   <a class="skip-link" href="#main-content">Pular para o conteúdo principal</a>
 
-  <!-- Fundo animado sutil (aurora + camada ASCII) -->
+  <!-- Fundo em preto e azul alinhado ao ícone EchoFlow -->
   <div class="backdrop" aria-hidden="true">
+    <img class="backdrop-art" src="./backdrop.svg" alt="">
     <div class="backdrop-orb orb-1"></div>
     <div class="backdrop-orb orb-2"></div>
-    <div class="backdrop-orb orb-3"></div>
     <pre class="backdrop-ascii" id="backdrop-ascii"></pre>
   </div>
 
   <div class="app-shell">
     <header class="top-bar glass-panel">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">EF</div>
+        <div class="brand-mark" aria-hidden="true">
+          <img class="brand-mark-img" src="./icon.png" alt="">
+        </div>
         <div>
           <h1 class="brand-title">EchoFlow</h1>
           <p class="brand-subtitle">Automação local independente</p>
@@ -163,11 +165,12 @@
               name="goal"
               rows="4"
               required
-              placeholder="Ex.: Abra o navegador, pesquise por jogo da agua e do fogo e entre no primeiro resultado."
+              placeholder="Ex.: Abra o portal do ERP/CRM, filtre os pedidos pendentes de hoje e exporte o relatório em CSV."
             ></textarea>
             <div class="quick-prompts" aria-label="Exemplos rápidos">
-              <button type="button" class="chip" data-example="Abra o navegador, pesquise por jogo da agua e do fogo e entre no primeiro resultado.">Pesquisar e abrir primeiro resultado</button>
-              <button type="button" class="chip" data-example="Verifique a janela visível na tela atual e resuma o que está aberto sem alterar nada.">Inspecionar tela sem alterar nada</button>
+              <button type="button" class="chip" data-example="Abra o sistema web da empresa, acesse o painel financeiro e exporte o relatório de pendências do dia em CSV ou PDF.">Exportar relatório diário</button>
+              <button type="button" class="chip" data-example="Preencha o formulário aberto com os dados da planilha de faturamento e aguarde revisão antes de confirmar o envio.">Preencher formulário corporativo</button>
+              <button type="button" class="chip" data-example="Verifique a janela visível na tela atual e resuma os dados, métricas ou alertas exibidos sem alterar nada.">Auditar tela sem alterar nada</button>
             </div>
           </div>
 
@@ -493,7 +496,7 @@
           <div>
             <span class="eyebrow">Aprendizado persistente</span>
             <h2>Memórias (.md)</h2>
-            <p class="muted" id="memories-dir-hint">Regras aprendidas por domínio/jogo em arquivos Markdown. Selecionadas automaticamente ao preparar tarefas.</p>
+            <p class="muted" id="memories-dir-hint">Regras aprendidas por sistema ou fluxo corporativo em arquivos Markdown. Selecionadas automaticamente ao preparar tarefas.</p>
           </div>
           <button type="button" class="btn btn-ghost" id="refresh-memories-btn">Atualizar</button>
         </div>
@@ -503,16 +506,16 @@
           <div class="preflight-config-grid">
             <div class="field">
               <label for="memory-title-input">Título da memória</label>
-              <input type="text" id="memory-title-input" placeholder="Ex.: Jogo da Água e do Fogo">
+              <input type="text" id="memory-title-input" placeholder="Ex.: Portal Financeiro — Fechamento Mensal">
             </div>
             <div class="field">
               <label for="memory-tags-input">Tags (separadas por vírgula)</label>
-              <input type="text" id="memory-tags-input" placeholder="jogo, agua e fogo, fireboy, watergirl">
+              <input type="text" id="memory-tags-input" placeholder="erp, financeiro, relatorio, exportacao">
             </div>
           </div>
           <div class="field">
             <label for="memory-body-input">Fatos e regras aprendidas (Markdown)</label>
-            <textarea id="memory-body-input" rows="4" placeholder="- Watergirl (A/W/D) morre na lava vermelha; Fireboy (setas) morre na água azul."></textarea>
+            <textarea id="memory-body-input" rows="4" placeholder="- Sempre selecionar a filial Matriz antes de clicar em Exportar CSV; o botão Confirmar fica no rodapé direito."></textarea>
           </div>
           <div class="form-actions">
             <button type="button" class="btn btn-ghost btn-sm" id="memory-new-btn">Limpar / Nova</button>

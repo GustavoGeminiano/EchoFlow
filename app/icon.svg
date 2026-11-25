@@ -1,12 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
-    <linearGradient id="ef-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#5eead4"/>
-      <stop offset="55%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#818cf8"/>
+    <linearGradient id="ef-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#040a16"/>
+      <stop offset="100%" stop-color="#02040a"/>
+    </linearGradient>
+    <linearGradient id="ef-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22f0ff"/>
+      <stop offset="55%" stop-color="#14d8e6"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ef-grad)"/>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="none" stroke="rgba(255,255,255,0.48)" stroke-width="1"/>
-  <text x="32" y="40.5" text-anchor="middle" font-family="Inter, Segoe UI, system-ui, -apple-system, sans-serif" font-size="25" font-weight="800" letter-spacing="1" fill="#061322">EF</text>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ef-bg)" stroke="#14d8e6" stroke-opacity="0.38" stroke-width="1.5"/>
+  <g fill="none" stroke="url(#ef-cyan)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Mouse outer shell -->
+    <rect x="17" y="10" width="30" height="44" rx="15"/>
+    <!-- Top center split & scroll wheel -->
+    <line x1="32" y1="10" x2="32" y2="15.5"/>
+    <rect x="29.4" y="15.5" width="5.2" height="8.5" rx="2.6" fill="url(#ef-cyan)" stroke="none"/>
+    <line x1="32" y1="24" x2="32" y2="30"/>
+    <!-- Echo waves across lower body -->
+    <path d="M17.5 29.5 Q32 34.5 46.5 29.5"/>
+    <path d="M17.2 34.5 Q32 39.5 46.8 34.5"/>
+    <path d="M17.5 39.5 Q32 44.5 46.5 39.5"/>
+    <path d="M19.5 44.5 Q32 49.2 44.5 44.5"/>
+  </g>
 </svg>

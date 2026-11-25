@@ -44,6 +44,8 @@ const RUNTIME_APP_FILES = [
   'app/app.js',
   'app/styles.css',
   'app/icon.svg',
+  'app/icon.png',
+  'app/backdrop.svg',
 ];
 
 export function createRuntimePackageManifest(pkg) {

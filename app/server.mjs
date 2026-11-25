@@ -952,12 +952,14 @@ export function createAppServer(options = {}) {
       return sendText(res, 401, 'Unauthorized: missing or invalid token');
     }
 
-    // Static assets (HTML/CSS/JS/SVG)
+    // Static assets (HTML/CSS/JS/SVG/PNG)
     if (req.method === 'GET' && pathname === '/') {
       const html = await readFile(resolve(APP_DIR, 'index.html'), 'utf8');
       const tok = encodeURIComponent(token);
       const tokenized = html
         .replace('href="./favicon.svg"', `href="/favicon.svg?token=${tok}"`)
+        .replace('src="./backdrop.svg"', `src="/backdrop.svg?token=${tok}"`)
+        .replace('src="./icon.png"', `src="/icon.png?token=${tok}"`)
         .replace('href="./styles.css"', `href="/styles.css?token=${tok}"`)
         .replace('src="./app.js"', `src="/app.js?token=${tok}"`);
       return sendText(res, 200, tokenized, 'text/html; charset=utf-8');
@@ -965,6 +967,20 @@ export function createAppServer(options = {}) {
     if (req.method === 'GET' && pathname === '/favicon.svg') {
       const svg = await readFile(resolve(APP_DIR, 'icon.svg'), 'utf8');
       return sendText(res, 200, svg, 'image/svg+xml; charset=utf-8');
+    }
+    if (req.method === 'GET' && pathname === '/backdrop.svg') {
+      const svg = await readFile(resolve(APP_DIR, 'backdrop.svg'), 'utf8');
+      return sendText(res, 200, svg, 'image/svg+xml; charset=utf-8');
+    }
+    if (req.method === 'GET' && pathname === '/icon.png') {
+      const png = await readFile(resolve(APP_DIR, 'icon.png'));
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'Content-Length': png.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(png);
+      return;
     }
     if (req.method === 'GET' && pathname === '/styles.css') {
       const css = await readFile(resolve(APP_DIR, 'styles.css'), 'utf8');

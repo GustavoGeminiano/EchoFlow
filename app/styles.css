@@ -1,22 +1,22 @@
 :root {
-  --bg-deep: #060914;
-  --bg-mid: #0c1328;
-  --glass-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.03));
-  --glass-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
-  --glass-border: rgba(255, 255, 255, 0.14);
-  --glass-border-strong: rgba(255, 255, 255, 0.24);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --glass-shadow: 0 20px 56px rgba(2, 6, 18, 0.56);
-  --glass-blur: blur(22px) saturate(165%);
+  --bg-deep: #02040a;
+  --bg-mid: #061021;
+  --glass-bg: linear-gradient(145deg, rgba(14, 28, 52, 0.56), rgba(4, 9, 20, 0.72));
+  --glass-card-bg: linear-gradient(160deg, rgba(12, 24, 46, 0.58), rgba(4, 10, 22, 0.68));
+  --glass-border: rgba(56, 189, 248, 0.16);
+  --glass-border-strong: rgba(20, 216, 230, 0.34);
+  --glass-specular: inset 0 1px 0 rgba(125, 211, 252, 0.18);
+  --glass-shadow: 0 20px 56px rgba(0, 2, 8, 0.72);
+  --glass-blur: blur(22px) saturate(160%);
 
-  --text-primary: #f2f6ff;
-  --text-secondary: #b4c2de;
-  --text-muted: #8b9bb8;
+  --text-primary: #f0f7ff;
+  --text-secondary: #b6cbe4;
+  --text-muted: #7f98b8;
 
-  --accent-cyan: #5eead4;
+  --accent-cyan: #14d8e6;
   --accent-sky: #38bdf8;
-  --accent-indigo: #818cf8;
-  --accent-violet: #a78bfa;
+  --accent-indigo: #0284c7;
+  --accent-violet: #0ea5e9;
 
   --danger: #fb7185;
   --danger-strong: #e11d48;
@@ -43,7 +43,7 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background: radial-gradient(circle at 18% 12%, #131d3d 0%, var(--bg-deep) 55%, #04060d 100%);
+  background: radial-gradient(circle at 18% 12%, #071936 0%, var(--bg-deep) 52%, #010205 100%);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 15px;
@@ -90,7 +90,7 @@ body {
   outline-offset: 3px;
 }
 
-/* Fundo animado sutil: aurora + malha ASCII */
+/* Fundo preto e azul alinhado ao ícone EchoFlow */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -99,41 +99,40 @@ body {
   pointer-events: none;
 }
 
+.backdrop-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.96;
+}
+
 .backdrop-orb {
   position: absolute;
   border-radius: 50%;
-  opacity: 0.42;
+  opacity: 0.34;
   pointer-events: none;
 }
 
 .orb-1 {
-  width: 56vw;
-  height: 56vw;
-  max-width: 780px;
-  max-height: 780px;
+  width: 54vw;
+  height: 54vw;
+  max-width: 760px;
+  max-height: 760px;
   top: -18%;
   left: -12%;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.34) 0%, rgba(56, 189, 248, 0.10) 42%, rgba(56, 189, 248, 0) 72%);
+  background: radial-gradient(circle, rgba(20, 216, 230, 0.24) 0%, rgba(14, 165, 233, 0.08) 44%, rgba(2, 6, 23, 0) 72%);
 }
 
 .orb-2 {
-  width: 52vw;
-  height: 52vw;
-  max-width: 720px;
-  max-height: 720px;
-  right: -14%;
-  top: 14%;
-  background: radial-gradient(circle, rgba(129, 140, 248, 0.32) 0%, rgba(167, 139, 250, 0.09) 44%, rgba(167, 139, 250, 0) 72%);
-}
-
-.orb-3 {
   width: 50vw;
   height: 50vw;
-  max-width: 680px;
-  max-height: 680px;
-  bottom: -22%;
-  left: 24%;
-  background: radial-gradient(circle, rgba(94, 234, 212, 0.22) 0%, rgba(56, 189, 248, 0.06) 44%, rgba(56, 189, 248, 0) 72%);
+  max-width: 700px;
+  max-height: 700px;
+  right: -14%;
+  bottom: -14%;
+  background: radial-gradient(circle, rgba(2, 132, 199, 0.26) 0%, rgba(14, 165, 233, 0.08) 46%, rgba(2, 6, 23, 0) 72%);
 }
 
 .backdrop-ascii {
@@ -144,7 +143,7 @@ body {
   font-size: 13px;
   line-height: 1.85;
   letter-spacing: 0.36em;
-  color: rgba(148, 197, 255, 0.09);
+  color: rgba(56, 189, 248, 0.045);
   user-select: none;
   white-space: pre;
 }
@@ -208,17 +207,22 @@ body {
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 13px;
   display: grid;
   place-items: center;
-  font-weight: 800;
-  font-size: 14px;
-  letter-spacing: 0.05em;
-  color: #061322;
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-sky) 55%, var(--accent-indigo));
-  box-shadow: 0 8px 22px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  padding: 5px;
+  background: linear-gradient(145deg, #07152b, #02050c);
+  border: 1px solid rgba(20, 216, 230, 0.38);
+  box-shadow: 0 8px 22px rgba(2, 132, 199, 0.30), inset 0 1px 0 rgba(125, 211, 252, 0.25);
+}
+
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .brand-title {

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="bg-base" cx="22%" cy="18%" r="85%">
+      <stop offset="0%" stop-color="#071a34"/>
+      <stop offset="48%" stop-color="#030916"/>
+      <stop offset="100%" stop-color="#010205"/>
+    </radialGradient>
+    <radialGradient id="glow-cyan" cx="78%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#14d8e6" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#0284c7" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#010205" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-blue" cx="18%" cy="82%" r="52%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#0369a1" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010205" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave-stroke" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#14d8e6" stop-opacity="0.32"/>
+      <stop offset="70%" stop-color="#38bdf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="tech-grid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M 64 0 L 0 0 0 64" fill="none" stroke="#14d8e6" stroke-opacity="0.045" stroke-width="1"/>
+      <circle cx="0" cy="0" r="1.2" fill="#38bdf8" fill-opacity="0.12"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#bg-base)"/>
+  <rect width="1920" height="1080" fill="url(#tech-grid)"/>
+  <rect width="1920" height="1080" fill="url(#glow-cyan)"/>
+  <rect width="1920" height="1080" fill="url(#glow-blue)"/>
+
+  <!-- Flowing Echo Waves (black & electric blue/cyan motif) -->
+  <g fill="none" stroke="url(#wave-stroke)">
+    <path d="M -120 740 Q 460 920 980 760 T 2060 660" stroke-width="2.2" opacity="0.7"/>
+    <path d="M -120 795 Q 460 975 980 815 T 2060 715" stroke-width="2.0" opacity="0.6"/>
+    <path d="M -120 850 Q 460 1030 980 870 T 2060 770" stroke-width="1.8" opacity="0.5"/>
+    <path d="M -120 905 Q 460 1085 980 925 T 2060 825" stroke-width="1.5" opacity="0.38"/>
+    <path d="M -120 960 Q 460 1140 980 980 T 2060 880" stroke-width="1.2" opacity="0.26"/>
+  </g>
+
+  <!-- Subtle top-right concentric echo arcs -->
+  <g fill="none" stroke="#14d8e6" stroke-opacity="0.10">
+    <circle cx="1580" cy="210" r="190" stroke-width="1.5"/>
+    <circle cx="1580" cy="210" r="280" stroke-width="1.2"/>
+    <circle cx="1580" cy="210" r="370" stroke-width="1"/>
+    <circle cx="1580" cy="210" r="460" stroke-width="0.8"/>
+  </g>
+</svg>
