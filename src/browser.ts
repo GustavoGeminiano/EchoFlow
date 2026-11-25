@@ -1,9 +1,65 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+
+/** Locates an installed system Chromium/Edge/Brave binary for browser automation without Playwright Chromium. */
+export function findSystemBrowserExecutable({
+  platform = process.platform,
+  env = process.env,
+  existsSyncFn = existsSync,
+} = {}): string | null {
+  if (platform === 'win32') {
+    const pf = env.ProgramFiles || 'C:\\Program Files';
+    const pf86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const local = env.LOCALAPPDATA || '';
+    const candidates = [
+      win32.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      win32.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      win32.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      win32.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      ...(local ? [win32.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe')] : []),
+      win32.join(pf, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+      ...(local ? [win32.join(local, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')] : []),
+    ];
+    return candidates.find(p => existsSyncFn(p)) ?? null;
+  }
+  const bins = platform === 'darwin'
+    ? [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+        '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+        '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      ]
+    : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'];
+  const pathDirs = String(env.PATH ?? '/usr/bin:/bin').split(':').filter(Boolean);
+  for (const name of bins) {
+    if (name.startsWith('/')) {
+      if (existsSyncFn(name)) return name;
+      continue;
+    }
+    for (const dir of pathDirs) {
+      const full = join(dir, name);
+      if (existsSyncFn(full)) return full;
+    }
+  }
+  return null;
+}
+
+function resolveBrowserExecutable(): string | undefined {
+  const explicit = process.env.ECHOFLOW_BROWSER_EXECUTABLE?.trim();
+  if (explicit) return explicit;
+  try {
+    const pwExec = chromium.executablePath();
+    if (pwExec && existsSync(pwExec)) return undefined;
+  } catch {
+    // Fall back to system Chromium/Edge/Chrome when Playwright Chromium is absent.
+  }
+  return findSystemBrowserExecutable() ?? undefined;
+}
 
 const verifiedStepSchema = z.object({
   action: z.enum(['click', 'fill']),
@@ -128,7 +184,11 @@ export function registerBrowser(server: McpServer) {
         const targetUrl = url ? new URL(url, origin) : new URL(origin);
         if (targetUrl.origin !== origin) throw new Error('Target URL must stay within the configured loopback fixture origin');
         await close();
-        browser = await chromium.launch({ headless: process.env.ECHOFLOW_HEADED !== '1' });
+        const executablePath = resolveBrowserExecutable();
+        browser = await chromium.launch({
+          headless: process.env.ECHOFLOW_HEADED !== '1',
+          ...(executablePath ? { executablePath } : {}),
+        });
         const context = await browser.newContext({ acceptDownloads: true });
         await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
         page = await context.newPage(); page.setDefaultTimeout(10000);

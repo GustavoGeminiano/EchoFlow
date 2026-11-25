@@ -1,0 +1,231 @@
+import { runTextJsonTurn } from './ai-helper.mjs';
+import { formatMemoriesForPrompt, listMemories, mergeMemoryBullets, selectCandidateMemories } from './memory-store.mjs';
+
+function buildHeuristicAdaptedPrompt({ goal, criterion, mode, monitor, memoriesContext }) {
+  const lines = [
+    `Objetivo: ${goal}`,
+    mode === 'desktop'
+      ? `Execute no desktop real (monitor ${monitor}). Clique no campo certo antes de digitar e use key com holdMs (400-800ms) caso precise mover ou segurar teclas em jogos.`
+      : 'Execute no navegador isolado de teste.',
+    `Critério obrigatório de conclusão: ${criterion}`,
+    'Não interrompa em telas intermediárias (como abrir a página inicial ou iniciar a primeira fase); avance até comprovar o estado final pedido.',
+  ];
+  if (memoriesContext) {
+    lines.push(`\n<domain_memories>\n${memoriesContext}\n</domain_memories>`);
+  }
+  return lines.join('\n');
+}
+
+export async function prepareTaskPlan({
+  goal,
+  harness,
+  mode = 'desktop',
+  monitor = 0,
+  profile = 'balanced',
+  heuristicProposal,
+  memoriesDir,
+  env = process.env,
+  toolsDir,
+  acpHost = null,
+  runTextTurnFn = runTextJsonTurn,
+  currentAdaptedPrompt = '',
+  feedback = '',
+}) {
+  const allMemories = memoriesDir ? await listMemories(memoriesDir).catch(() => []) : [];
+  const candidates = selectCandidateMemories(allMemories, goal, { limit: 20 });
+  const candidateMap = new Map(candidates.map(m => [m.id, m]));
+
+  const catalogText = candidates.length > 0
+    ? candidates.map(m => `- id: "${m.id}" | title: "${m.title}" | tags: [${(m.tags ?? []).join(', ')}]\n  fatos: ${m.bullets.slice(0, 6).join(' ; ')}`).join('\n')
+    : '(nenhuma memória salva ainda)';
+
+  const system = [
+    'Você é o planejador pré-execução do EchoFlow.',
+    'Sua função é transformar o pedido do usuário em um prompt tático claro para o agente executor de desktop/navegador e definir um critério objetivo e verificável de conclusão.',
+    'Regras críticas:',
+    '1. NÃO execute nada; apenas planeje em JSON.',
+    '2. Diferencie marco intermediário de conclusão real: abrir um jogo ou entrar na Fase 1 NÃO é terminar a Fase 1.',
+    '3. Para jogos ou deslocamentos contínuos, lembre o executor de que `desktop` aceita `key` com `holdMs` (até 3000ms) e combinação de teclas (ex: ["d","w"]).',
+    '4. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
+    '5. Nunca invente credenciais ou ações fora do objetivo.',
+  ].join('\n');
+
+  const prompt = [
+    `Objetivo original do usuário: ${JSON.stringify(goal)}`,
+    `Modo: ${mode} | Monitor: ${monitor} | Perfil: ${profile} | Motor: ${harness}`,
+    ...(currentAdaptedPrompt ? [`Prompt adaptado anterior:\n${currentAdaptedPrompt}`] : []),
+    ...(feedback ? [`Ajuste pedido pelo usuário: ${feedback}`] : []),
+    `\nMemórias disponíveis (selecione apenas IDs válidos):\n${catalogText}`,
+    '\nRetorne JSON estrito com exatamente estas chaves:',
+    '{"adaptedPrompt":"string em português claro e tático","stepsPlan":["etapa 1","etapa 2"],"criterion":"critério verificável de conclusão","checklist":["item 1"],"selectedMemoryIds":["id"],"warnings":["aviso opcional se houver risco ou limitação real"]}',
+  ].join('\n');
+
+  try {
+    const res = await runTextTurnFn({
+      engine: harness,
+      system,
+      prompt,
+      env,
+      toolsDir,
+      acpHost,
+      timeoutMs: 14_000,
+    });
+    const d = res.data ?? {};
+    const adaptedPrompt = typeof d.adaptedPrompt === 'string' && d.adaptedPrompt.trim()
+      ? d.adaptedPrompt.trim()
+      : buildHeuristicAdaptedPrompt({ goal, criterion: heuristicProposal.criterion, mode, monitor, memoriesContext: '' });
+    const criterion = typeof d.criterion === 'string' && d.criterion.trim()
+      ? d.criterion.trim()
+      : heuristicProposal.criterion;
+    const stepsPlan = Array.isArray(d.stepsPlan) && d.stepsPlan.length > 0
+      ? d.stepsPlan.map(s => String(s).trim()).filter(Boolean).slice(0, 12)
+      : heuristicProposal.stages;
+    const checklist = Array.isArray(d.checklist) && d.checklist.length > 0
+      ? d.checklist.map(s => String(s).trim()).filter(Boolean).slice(0, 8)
+      : heuristicProposal.checklist;
+    const rawIds = Array.isArray(d.selectedMemoryIds) ? d.selectedMemoryIds : [];
+    const selectedMemories = rawIds
+      .map(id => candidateMap.get(String(id).trim()))
+      .filter(Boolean)
+      .slice(0, 5);
+    const warnings = [
+      ...(Array.isArray(heuristicProposal.warnings) ? heuristicProposal.warnings : []),
+      ...(Array.isArray(d.warnings) ? d.warnings.map(w => String(w).trim()).filter(Boolean) : []),
+    ];
+    const dedupWarnings = [...new Set(warnings)].slice(0, 5);
+    const memoriesContext = formatMemoriesForPrompt(selectedMemories);
+
+    return {
+      source: 'ai',
+      engine: harness,
+      model: res.model ?? null,
+      goal: heuristicProposal.goal,
+      mode,
+      monitor: mode === 'desktop' ? monitor : null,
+      profile,
+      adaptedPrompt,
+      stepsPlan,
+      criterion,
+      checklist,
+      selectedMemories,
+      candidateMemories: candidates,
+      memoriesContext,
+      warnings: dedupWarnings,
+    };
+  } catch (error) {
+    const lexicalSelected = candidates.filter(m => {
+      const q = goal.toLowerCase();
+      return (m.tags ?? []).some(t => q.includes(String(t).toLowerCase()))
+        || q.includes(String(m.title ?? '').toLowerCase())
+        || q.includes(m.id.replace(/-/g, ' '));
+    }).slice(0, 4);
+    const memoriesContext = formatMemoriesForPrompt(lexicalSelected);
+    return {
+      source: 'heuristic',
+      aiError: String(error?.message ?? error),
+      engine: harness,
+      model: null,
+      goal: heuristicProposal.goal,
+      mode,
+      monitor: mode === 'desktop' ? monitor : null,
+      profile,
+      adaptedPrompt: buildHeuristicAdaptedPrompt({
+        goal,
+        criterion: heuristicProposal.criterion,
+        mode,
+        monitor,
+        memoriesContext: '',
+      }),
+      stepsPlan: heuristicProposal.stages,
+      criterion: heuristicProposal.criterion,
+      checklist: heuristicProposal.checklist,
+      selectedMemories: lexicalSelected,
+      candidateMemories: candidates,
+      memoriesContext,
+      warnings: heuristicProposal.warnings ?? [],
+    };
+  }
+}
+
+export async function extractRunMemories({
+  run,
+  auditRecords = [],
+  memoriesDir,
+  engine,
+  env = process.env,
+  toolsDir,
+  acpHost = null,
+  runTextTurnFn = runTextJsonTurn,
+  autoSave = false,
+}) {
+  const existing = memoriesDir ? await listMemories(memoriesDir).catch(() => []) : [];
+  const compactSteps = (Array.isArray(auditRecords) ? auditRecords : [])
+    .slice(-30)
+    .map((r, idx) => {
+      const act = r?.action?.action ?? r?.action ?? 'step';
+      const params = r?.params ?? r?.action ?? {};
+      const cleanParams = Object.fromEntries(
+        Object.entries(params).filter(([k]) => !['image', 'screenshot'].includes(k)),
+      );
+      const err = r?.error ? ` ERR=${String(r.error).slice(0, 120)}` : '';
+      return `${idx + 1}. ${act} ${JSON.stringify(cleanParams).slice(0, 160)} ok=${r?.ok !== false}${err}`;
+    })
+    .join('\n');
+
+  const existingSummary = existing.slice(0, 20).map(m => `- ${m.id}: ${m.title} [${m.tags.join(', ')}]`).join('\n') || '(nenhuma)';
+
+  const system = [
+    'Você extrai aprendizados duráveis e reutilizáveis em Markdown para o sistema de memória do EchoFlow.',
+    'Salve APENAS fatos estáveis de domínio/jogo/interface (ex.: "Watergirl (A/W/D) morre na lava vermelha; Fireboy (setas) morre na água azul", "Botão Play fica abaixo do anúncio").',
+    'NUNCA salve coordenadas absolutas efêmeras (x, y), senhas, tokens, emails, dados pessoais ou frases genéricas ("abriu o site").',
+    'Se nada durável foi aprendido, retorne proposals: [].',
+  ].join('\n');
+
+  const prompt = [
+    `Objetivo: ${run.goal}`,
+    `Critério: ${run.criterion}`,
+    `Status final: ${run.status}${run.error ? ` | Erro: ${run.error}` : ''}`,
+    `Passos executados:\n${compactSteps || '(sem passos)'}`,
+    `\nMemórias existentes (reutilize o id se for o mesmo assunto):\n${existingSummary}`,
+    '\nRetorne JSON estrito:',
+    '{"proposals":[{"id":"slug-curto","title":"Título claro","tags":["tag1","tag2"],"apps":["nome"],"bullets":["fato observado 1","fato observado 2"]}]}',
+  ].join('\n');
+
+  const res = await runTextTurnFn({
+    engine,
+    system,
+    prompt,
+    env,
+    toolsDir,
+    acpHost,
+    timeoutMs: 15_000,
+  });
+
+  const rawProposals = Array.isArray(res.data?.proposals) ? res.data.proposals : [];
+  const proposals = rawProposals
+    .filter(p => p && typeof p.title === 'string' && Array.isArray(p.bullets) && p.bullets.length > 0)
+    .slice(0, 4)
+    .map(p => ({
+      id: String(p.id || p.title).trim(),
+      title: String(p.title).trim(),
+      tags: Array.isArray(p.tags) ? p.tags.map(t => String(t).trim()).filter(Boolean) : [],
+      apps: Array.isArray(p.apps) ? p.apps.map(a => String(a).trim()).filter(Boolean) : [],
+      bullets: p.bullets.map(b => String(b).trim()).filter(Boolean).slice(0, 10),
+    }));
+
+  const saved = [];
+  if (autoSave && memoriesDir) {
+    for (const p of proposals) {
+      const merged = await mergeMemoryBullets(memoriesDir, p.id, {
+        title: p.title,
+        tags: p.tags,
+        apps: p.apps,
+        bullets: p.bullets,
+        sourceRunId: run.id,
+      });
+      saved.push(merged);
+    }
+  }
+
+  return { ok: true, engine, model: res.model ?? null, proposals, saved };
+}

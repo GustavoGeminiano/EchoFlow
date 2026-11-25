@@ -1,6 +1,8 @@
 import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -10,6 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { agyConfigPath, withAgyEntry } from './harness-autonomous.mjs';
 import { resolveHarnessBinary } from './claude-desktop-autonomous.mjs';
+import { buildCodexExecSpec, killProcessTree, resolveBinInvocation } from './harness-run.mjs';
 import { parseJsonlSafe } from './jsonl.mjs';
 import { elementAtPoint, findAnchoredElement } from './executor/act.mjs';
 import { chooseMethod } from './executor/route.mjs';
@@ -17,10 +20,15 @@ import { createProvider } from './grounding/providers.mjs';
 
 export const TASK_VERSION = '1.0';
 export const DEFAULT_HASH_THRESHOLD = 16;
+export const SUPPORTED_FALLBACK_HARNESSES = ['claude', 'codex', 'agy'];
 // Calibrated on Windows 20/11/2026: 128 px crops gave meanDiff <= 3 on the recorded page and >= 23 on other pages; 64 px overlapped (8.4 vs 8.6).
 export const PRECONDITION_SIZE = 128;
 export const PRECONDITION_GRID = 24;
 export const PRECONDITION_MAX_MEAN_DIFF = 12;
+
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+const MAX_IMAGE_DIM = 8192;
+const DESKTOP_MUTATING_ACTIONS = new Set(['click', 'double_click', 'right_click', 'click_mark', 'type', 'key', 'scroll', 'drag']);
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REPO_ROOT_URL = new URL('../', import.meta.url).href;
@@ -168,17 +176,140 @@ export function decodePng(buffer) {
   return { width, height, luma };
 }
 
-// 1-entry cache: precondition and expect checks decode the same screenshot back to back.
-let lastDecodedPng = { key: null, value: null };
-function decodePngInput(input) {
-  if (typeof input !== 'string') return decodePng(input);
-  if (lastDecodedPng.key !== input) lastDecodedPng = { key: input, value: decodePng(Buffer.from(input, 'base64')) };
-  return lastDecodedPng.value;
+const PY_JPEG_LUMA = `
+import sys, struct
+from io import BytesIO
+data = sys.stdin.buffer.read()
+if not data:
+    raise SystemExit(1)
+try:
+    from PIL import Image
+    im = Image.open(BytesIO(data))
+    w, h = im.size
+    if w <= 0 or h <= 0 or w > ${MAX_IMAGE_DIM} or h > ${MAX_IMAGE_DIM}:
+        raise ValueError(f'Unsupported image dimensions: {w}x{h}')
+    raw = im.convert('L').tobytes()
+except Exception:
+    import gi
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import GdkPixbuf, Gio, GLib
+    pb = GdkPixbuf.Pixbuf.new_from_stream(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), None)
+    w, h, rs, nc, px = pb.get_width(), pb.get_height(), pb.get_rowstride(), pb.get_n_channels(), pb.get_pixels()
+    if w <= 0 or h <= 0 or w > ${MAX_IMAGE_DIM} or h > ${MAX_IMAGE_DIM}:
+        raise ValueError(f'Unsupported image dimensions: {w}x{h}')
+    if nc == 1 and rs == w:
+        raw = bytes(px)
+    else:
+        raw = bytes(round(0.299 * px[y * rs + x * nc] + 0.587 * px[y * rs + x * nc + 1] + 0.114 * px[y * rs + x * nc + 2]) for y in range(h) for x in range(w))
+sys.stdout.buffer.write(struct.pack('>II', w, h) + raw)
+`.trim();
+
+const PS_JPEG_LUMA = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$inStream = [Console]::OpenStandardInput()
+$ms = New-Object System.IO.MemoryStream
+$inStream.CopyTo($ms)
+$ms.Position = 0
+$bmp = [System.Drawing.Bitmap]::FromStream($ms)
+try {
+  $w = $bmp.Width
+  $h = $bmp.Height
+  if ($w -le 0 -or $h -le 0 -or $w -gt ${MAX_IMAGE_DIM} -or $h -gt ${MAX_IMAGE_DIM}) { throw "Unsupported image dimensions" }
+  $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+  $bd = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  try {
+    $stride = [Math]::Abs($bd.Stride)
+    $raw = New-Object byte[] ($stride * $h)
+    [System.Runtime.InteropServices.Marshal]::Copy($bd.Scan0, $raw, 0, $raw.Length)
+  } finally {
+    $bmp.UnlockBits($bd)
+  }
+  $luma = New-Object byte[] ($w * $h)
+  $idx = 0
+  for ($y = 0; $y -lt $h; $y++) {
+    $row = $y * $stride
+    for ($x = 0; $x -lt $w; $x++) {
+      $o = $row + $x * 3
+      $b = $raw[$o]; $g = $raw[$o + 1]; $r = $raw[$o + 2]
+      $luma[$idx++] = [byte][Math]::Min(255, [Math]::Round(0.299 * $r + 0.587 * $g + 0.114 * $b))
+    }
+  }
+  $hdr = [byte[]]@(
+    [byte](($w -shr 24) -band 0xff), [byte](($w -shr 16) -band 0xff), [byte](($w -shr 8) -band 0xff), [byte]($w -band 0xff),
+    [byte](($h -shr 24) -band 0xff), [byte](($h -shr 16) -band 0xff), [byte](($h -shr 8) -band 0xff), [byte]($h -band 0xff)
+  )
+  $outStream = [Console]::OpenStandardOutput()
+  $outStream.Write($hdr, 0, 8)
+  $outStream.Write($luma, 0, $luma.Length)
+} finally {
+  $bmp.Dispose()
+  $ms.Dispose()
+}
+`.trim();
+
+export function decodeJpeg(buffer) {
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    throw new Error('Invalid JPEG signature');
+  }
+  if (buf.length > MAX_IMAGE_BYTES) {
+    throw new Error(`JPEG input exceeds ${MAX_IMAGE_BYTES} bytes`);
+  }
+  const out = process.platform === 'win32'
+    ? execFileSync(
+        process.env.ECHOFLOW_POWERSHELL ?? 'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', PS_JPEG_LUMA],
+        { input: buf, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: MAX_IMAGE_BYTES + 16, timeout: 10000, windowsHide: true },
+      )
+    : execFileSync(
+        process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3',
+        ['-B', '-c', PY_JPEG_LUMA],
+        { input: buf, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: MAX_IMAGE_BYTES + 16, timeout: 10000 },
+      );
+  if (!Buffer.isBuffer(out) || out.length < 8) {
+    throw new Error('Invalid JPEG decode output');
+  }
+  const width = out.readUInt32BE(0);
+  const height = out.readUInt32BE(4);
+  if (!width || !height || width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM || out.length !== 8 + width * height) {
+    throw new Error(`Invalid decoded JPEG dimensions (${width}x${height})`);
+  }
+  return { width, height, luma: new Uint8Array(out.buffer, out.byteOffset + 8, width * height) };
 }
 
-/** Accepts a PNG Buffer or its base64 string (base64 input hits the 1-entry decode cache). */
+function decodeImageBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) throw new Error('Invalid image buffer');
+  if (buf.length > MAX_IMAGE_BYTES) throw new Error(`Image input exceeds ${MAX_IMAGE_BYTES} bytes`);
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return decodePng(buf);
+  if (buf[0] === 0xff && buf[1] === 0xd8) return decodeJpeg(buf);
+  throw new Error('Unsupported image format (expected PNG or JPEG)');
+}
+
+// 1-entry cache by exact base64 string or full SHA-256 content hash + WeakMap for Buffer objects.
+let lastDecodedFrame = { key: null, value: null };
+const bufferFrameCache = new WeakMap();
+function decodeImageInput(input) {
+  if (typeof input === 'string') {
+    if (lastDecodedFrame.key !== input) {
+      lastDecodedFrame = { key: input, value: decodeImageBuffer(Buffer.from(input, 'base64')) };
+    }
+    return lastDecodedFrame.value;
+  }
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  const weakHit = Buffer.isBuffer(input) ? bufferFrameCache.get(input) : undefined;
+  if (weakHit) return weakHit;
+  const sigKey = createHash('sha256').update(buf).digest('hex');
+  if (lastDecodedFrame.key !== sigKey) {
+    lastDecodedFrame = { key: sigKey, value: decodeImageBuffer(buf) };
+  }
+  if (Buffer.isBuffer(input)) bufferFrameCache.set(input, lastDecodedFrame.value);
+  return lastDecodedFrame.value;
+}
+
+/** Accepts a PNG or JPEG Buffer or its base64 string (hits the 1-entry decode cache). */
 export function computePngAhash(buffer) {
-  const { width, height, luma } = decodePngInput(buffer);
+  const { width, height, luma } = decodeImageInput(buffer);
   const cells = new Float64Array(256);
   let total = 0;
   for (let gy = 0; gy < 16; gy++) {
@@ -213,7 +344,7 @@ export function computePngAhash(buffer) {
 
 // Grayscale grid x grid area-average of the size x size crop centered at (x, y), clamped to the image; base64.
 export function computePatchGray(buffer, x, y, size = PRECONDITION_SIZE, grid = PRECONDITION_GRID) {
-  const { width, height, luma } = decodePngInput(buffer);
+  const { width, height, luma } = decodeImageInput(buffer);
   const w = Math.min(size, width);
   const h = Math.min(size, height);
   const x0 = Math.max(0, Math.min(width - w, Math.round(x - w / 2)));
@@ -316,7 +447,30 @@ function browserExpectFromState(state = {}) {
   return expect;
 }
 
-const isPngFile = name => typeof name === 'string' && /\.png$/i.test(name);
+const isImageFile = name => typeof name === 'string' && /\.(png|jpe?g)$/i.test(name);
+const isHexHash64 = hash => typeof hash === 'string' && /^[0-9a-f]{64}$/i.test(hash);
+
+function tryReadImageBuffer(filePath) {
+  return readFile(filePath).catch(() => null);
+}
+
+function tryComputeHash(buf) {
+  if (!buf) return null;
+  try {
+    return computePngAhash(buf);
+  } catch {
+    return null;
+  }
+}
+
+function tryComputePatch(buf, point) {
+  if (!buf || !point) return null;
+  try {
+    return computePatchGray(buf, point.x, point.y);
+  } catch {
+    return null;
+  }
+}
 
 /** Semantic UIA anchor of a recorded desktop step: click_mark target, or the element under a point click. */
 function anchorFor(rec, args, recentElements) {
@@ -334,6 +488,8 @@ function anchorFor(rec, args, recentElements) {
 export async function stepsFromAuditRecords(auditDir, tool, records) {
   const steps = [];
   let prevAfter = null;
+  let frameStale = false;
+  let prevMonitor = null;
   let recentElements = null;
   let sinceElements = 0;
   for (const rec of records) {
@@ -346,18 +502,35 @@ export async function stepsFromAuditRecords(auditDir, tool, records) {
     } else if (tool === 'desktop') {
       if (rec.ok !== true || !rec.params || typeof rec.params !== 'object') continue;
       const args = cleanObject(rec.params);
-      let expect;
-      // Only PNG frames are decodable for aHash/patch checks; JPEG frames (profiles) keep ok-only expects.
-      if (args.action === 'stop' || args.action === 'close' || !rec.after || !isPngFile(rec.after)) {
-        expect = { ok: true };
-      } else {
-        const pngPath = resolve(auditDir, rec.after);
-        const buf = await readFile(pngPath);
-        expect = { hash: computePngAhash(buf), threshold: DEFAULT_HASH_THRESHOLD };
+      const recMonitor = Number.isInteger(args.monitor)
+        ? args.monitor
+        : (Number.isInteger(rec.result?.monitor) ? rec.result.monitor : prevMonitor);
+      if (recMonitor !== prevMonitor) {
+        frameStale = true;
+        prevMonitor = recMonitor;
       }
+
+      const hasFreshAfter = rec.after && rec.captured !== false && isImageFile(rec.after);
+      const afterImg = hasFreshAfter ? await tryReadImageBuffer(resolve(auditDir, rec.after)) : null;
+      const hash = (args.action === 'stop' || args.action === 'close') ? null : tryComputeHash(afterImg);
+      const expect = hash
+        ? { hash, threshold: DEFAULT_HASH_THRESHOLD }
+        : { ok: true };
+
       const step = { args, expect };
       const point = pointOfStep(args);
-      const beforeFile = rec.before ?? prevAfter;
+
+      // Only build a precondition from a frame known to reflect screen state right before this step.
+      const batchFollowup = Number.isInteger(rec.batchIndex) && rec.batchIndex > 0;
+      let beforeFile = null;
+      if (!(batchFollowup && frameStale)) {
+        if (rec.before && !(frameStale && rec.before === prevAfter)) {
+          beforeFile = rec.before;
+        } else if (!rec.before && !frameStale) {
+          beforeFile = prevAfter;
+        }
+      }
+
       // Elements are trusted for anchors only right after they were listed (the screen may have changed since).
       const anchor = anchorFor(rec, args, sinceElements <= 2 ? recentElements : null);
       if (anchor) step.anchor = anchor;
@@ -365,14 +538,23 @@ export async function stepsFromAuditRecords(auditDir, tool, records) {
         recentElements = { elements: rec.result.elements, windowTitle: rec.result.windowTitle };
         sinceElements = 0;
       } else sinceElements++;
-      if (point && beforeFile && isPngFile(beforeFile)) {
-        const gray = computePatchGray(await readFile(resolve(auditDir, beforeFile)), point.x, point.y);
-        step.precondition = {
-          ...point, size: PRECONDITION_SIZE, grid: PRECONDITION_GRID, gray, maxMeanDiff: PRECONDITION_MAX_MEAN_DIFF,
-        };
+
+      if (point && beforeFile && isImageFile(beforeFile)) {
+        const beforeBuf = await tryReadImageBuffer(resolve(auditDir, beforeFile));
+        const gray = tryComputePatch(beforeBuf, point);
+        if (gray) {
+          step.precondition = {
+            ...point, size: PRECONDITION_SIZE, grid: PRECONDITION_GRID, gray, maxMeanDiff: PRECONDITION_MAX_MEAN_DIFF,
+          };
+        }
       }
       steps.push(step);
-      if (rec.after) prevAfter = rec.after;
+      if (hasFreshAfter) {
+        prevAfter = rec.after;
+        frameStale = false;
+      } else if (DESKTOP_MUTATING_ACTIONS.has(args.action) || rec.captured === false) {
+        frameStale = true;
+      }
     }
   }
   return steps;
@@ -399,7 +581,7 @@ export function proposeDoneCriterion(task) {
       },
     };
   }
-  const visualStep = [...task.steps].reverse().find(s => typeof s.expect?.hash === 'string');
+  const visualStep = [...task.steps].reverse().find(s => isHexHash64(s.expect?.hash));
   if (visualStep) {
     const threshold = visualStep.expect.threshold ?? DEFAULT_HASH_THRESHOLD;
     return {
@@ -413,8 +595,251 @@ export function proposeDoneCriterion(task) {
   }
   return {
     criterion: 'Desktop session completed without errors',
-    check: { type: 'desktop_hash' },
+    check: { type: 'desktop_ok' },
   };
+}
+
+const isValidThreshold = t => t === undefined || (Number.isFinite(t) && t >= 0 && t <= 256);
+
+function isValidPrecondition(pre, expectedPoint = null) {
+  if (!pre || typeof pre !== 'object') return false;
+  if (!Number.isFinite(pre.x) || !Number.isFinite(pre.y)) return false;
+  if (expectedPoint && (Math.round(pre.x) !== Math.round(expectedPoint.x) || Math.round(pre.y) !== Math.round(expectedPoint.y))) {
+    return false;
+  }
+  if (pre.maxMeanDiff !== undefined && (!Number.isFinite(pre.maxMeanDiff) || pre.maxMeanDiff < 0 || pre.maxMeanDiff > 255)) {
+    return false;
+  }
+  if (!Number.isInteger(pre.size) || pre.size < 8 || !Number.isInteger(pre.grid) || pre.grid < 4) return false;
+  if (typeof pre.gray !== 'string' || Buffer.from(pre.gray, 'base64').length !== pre.grid * pre.grid) return false;
+  return true;
+}
+
+export function inspectTaskVerification(task) {
+  if (!task || typeof task !== 'object' || !Array.isArray(task.steps)) {
+    return {
+      status: 'unverified',
+      canReplayStrict: false,
+      pointStepsTotal: 0,
+      pointStepsVerified: 0,
+      missingPreconditionSteps: [],
+      invalidPreconditionSteps: [],
+      hashedStepsCount: 0,
+      hasDoneCheck: false,
+      hasDoneHash: false,
+      invalidDoneCheck: true,
+      summary: 'Tarefa inválida',
+    };
+  }
+  if (task.tool === 'browser') {
+    const hasDoneCheck = Boolean(task.done?.check?.type === 'browser_state' && task.done.check.expect);
+    return {
+      status: hasDoneCheck ? 'verified' : 'partial',
+      canReplayStrict: true,
+      pointStepsTotal: 0,
+      pointStepsVerified: 0,
+      missingPreconditionSteps: [],
+      invalidPreconditionSteps: [],
+      hashedStepsCount: 0,
+      hasDoneCheck,
+      hasDoneHash: false,
+      invalidDoneCheck: false,
+      summary: hasDoneCheck ? 'Verificação de estado do navegador OK' : 'Sem expectativa final do navegador',
+    };
+  }
+
+  let pointStepsTotal = 0;
+  let pointStepsVerified = 0;
+  let hashedStepsCount = 0;
+  const missingPreconditionSteps = [];
+  const invalidPreconditionSteps = [];
+  const invalidExpectSteps = [];
+
+  for (let i = 0; i < task.steps.length; i++) {
+    const step = task.steps[i];
+    if (isHexHash64(step?.expect?.hash)) {
+      if (!isValidThreshold(step.expect.threshold)) invalidExpectSteps.push(i + 1);
+      else hashedStepsCount++;
+    }
+    const point = pointOfStep(step?.args);
+    if (point) {
+      pointStepsTotal++;
+      if (!step.precondition) {
+        missingPreconditionSteps.push(i + 1);
+      } else if (!isValidPrecondition(step.precondition, point)) {
+        invalidPreconditionSteps.push(i + 1);
+      } else {
+        pointStepsVerified++;
+      }
+    }
+  }
+
+  const check = task.done?.check;
+  const checkType = check?.type;
+  const hasDoneHash = Boolean(checkType === 'desktop_hash' && isHexHash64(check.hash) && isValidThreshold(check.threshold));
+  const unknownDoneType = Boolean(checkType && !['desktop_hash', 'desktop_ok'].includes(checkType));
+  const invalidDoneCheck = Boolean((checkType === 'desktop_hash' && !hasDoneHash) || unknownDoneType || !checkType);
+  const hasDoneCheck = hasDoneHash || checkType === 'desktop_ok';
+  const canReplayStrict = missingPreconditionSteps.length === 0
+    && invalidPreconditionSteps.length === 0
+    && invalidExpectSteps.length === 0
+    && !invalidDoneCheck;
+
+  let status = 'verified';
+  if (!canReplayStrict) {
+    status = pointStepsVerified > 0 || hasDoneHash ? 'partial' : 'unverified';
+  } else if (!hasDoneHash && pointStepsTotal === 0) {
+    status = 'partial';
+  }
+
+  const parts = [];
+  if (missingPreconditionSteps.length > 0) {
+    parts.push(`${missingPreconditionSteps.length} passo(s) com coordenadas sem pré-condição visual (#${missingPreconditionSteps.join(', #')})`);
+  }
+  if (invalidPreconditionSteps.length > 0) {
+    parts.push(`${invalidPreconditionSteps.length} pré-condição(ões) inválida(s) ou com coordenadas divergentes (#${invalidPreconditionSteps.join(', #')})`);
+  }
+  if (invalidExpectSteps.length > 0) {
+    parts.push(`limiar de hash inválido (#${invalidExpectSteps.join(', #')})`);
+  }
+  if (invalidDoneCheck) {
+    parts.push(unknownDoneType ? `tipo de critério desconhecido (${checkType})` : 'critério final desktop_hash sem hash/limiar válido');
+  }
+  const summary = parts.length > 0
+    ? parts.join('; ')
+    : (hasDoneHash ? 'Pré-condições e hash final verificáveis' : 'Pré-condições ok (sem hash visual final)');
+
+  return {
+    status,
+    canReplayStrict,
+    pointStepsTotal,
+    pointStepsVerified,
+    missingPreconditionSteps,
+    invalidPreconditionSteps,
+    hashedStepsCount,
+    hasDoneCheck,
+    hasDoneHash,
+    invalidDoneCheck,
+    summary,
+  };
+}
+
+export async function repairTaskFromAssetsDir(task, assetsDir) {
+  validateTask(task);
+  if (task.tool !== 'desktop') {
+    return { task, repairedSteps: 0, repairedPreconditions: 0, repairedHashes: 0, updatedDoneHash: false };
+  }
+  let entries = [];
+  try {
+    entries = await readdir(assetsDir);
+  } catch {
+    return { task, repairedSteps: 0, repairedPreconditions: 0, repairedHashes: 0, updatedDoneHash: false };
+  }
+  const byStepIdx = new Map();
+  for (const name of entries) {
+    const m = name.match(/^step-(\d+)\.(png|jpe?g)$/i);
+    if (m) byStepIdx.set(Number.parseInt(m[1], 10), resolve(assetsDir, name));
+  }
+  if (byStepIdx.size === 0) {
+    return { task, repairedSteps: 0, repairedPreconditions: 0, repairedHashes: 0, updatedDoneHash: false };
+  }
+
+  let lastFreshIdx = -1;
+  let lastFreshBuf = null;
+  let frameStale = false;
+  let prevMonitor = null;
+  let repairedPreconditions = 0;
+  let repairedHashes = 0;
+  let lastVisualHash = null;
+
+  const newSteps = [];
+  for (let i = 0; i < task.steps.length; i++) {
+    const orig = task.steps[i];
+    const step = { ...orig, args: { ...orig.args }, expect: { ...orig.expect } };
+    const mon = Number.isInteger(step.args.monitor) ? step.args.monitor : prevMonitor;
+    if (mon !== prevMonitor) {
+      frameStale = true;
+      prevMonitor = mon;
+    }
+
+    const point = pointOfStep(step.args);
+    if (point && !isValidPrecondition(step.precondition) && !frameStale && lastFreshIdx >= 0 && lastFreshBuf) {
+      const gray = tryComputePatch(lastFreshBuf, point);
+      if (gray) {
+        step.precondition = {
+          ...point,
+          size: PRECONDITION_SIZE,
+          grid: PRECONDITION_GRID,
+          gray,
+          maxMeanDiff: PRECONDITION_MAX_MEAN_DIFF,
+        };
+        repairedPreconditions++;
+      }
+    }
+
+    const imgPath = byStepIdx.get(i) ?? null;
+    const stepBuf = imgPath ? await tryReadImageBuffer(imgPath) : null;
+    const isCleanup = step.args.action === 'stop' || step.args.action === 'close';
+    if (stepBuf && !isCleanup) {
+      const hash = isHexHash64(step.expect?.hash) ? step.expect.hash : tryComputeHash(stepBuf);
+      if (hash && !isHexHash64(orig.expect?.hash)) {
+        step.expect = { hash, threshold: step.expect?.threshold ?? DEFAULT_HASH_THRESHOLD };
+        repairedHashes++;
+      }
+      if (hash) lastVisualHash = hash;
+      lastFreshIdx = i;
+      lastFreshBuf = stepBuf;
+      frameStale = false;
+    } else if (isHexHash64(step.expect?.hash) && !isCleanup) {
+      lastVisualHash = step.expect.hash;
+      if (stepBuf) {
+        lastFreshIdx = i;
+        lastFreshBuf = stepBuf;
+        frameStale = false;
+      }
+    } else if (!isCleanup && DESKTOP_MUTATING_ACTIONS.has(step.args.action)) {
+      frameStale = true;
+    }
+
+    newSteps.push(step);
+  }
+
+  let updatedDoneHash = false;
+  let newDone = { ...task.done };
+  const hadValidDoneHash = Boolean(task.done?.check?.type === 'desktop_hash' && isHexHash64(task.done.check.hash));
+  if (!hadValidDoneHash && lastVisualHash) {
+    newDone = {
+      ...task.done,
+      check: {
+        type: 'desktop_hash',
+        hash: lastVisualHash,
+        threshold: task.done?.check?.threshold ?? DEFAULT_HASH_THRESHOLD,
+      },
+    };
+    updatedDoneHash = true;
+  }
+
+  const repairedSteps = repairedPreconditions + repairedHashes;
+  if (repairedSteps === 0 && !updatedDoneHash) {
+    return { task, repairedSteps: 0, repairedPreconditions: 0, repairedHashes: 0, updatedDoneHash: false };
+  }
+
+  const repairedTask = validateTask({
+    ...task,
+    steps: newSteps,
+    done: newDone,
+    history: [
+      ...task.history,
+      {
+        timestamp: new Date().toISOString(),
+        event: 'verification-repaired',
+        repairedPreconditions,
+        repairedHashes,
+        updatedDoneHash,
+      },
+    ],
+  });
+  return { task: repairedTask, repairedSteps, repairedPreconditions, repairedHashes, updatedDoneHash };
 }
 
 /** Capture settings of the recorded session ({ format, maxWidth, scale, width, height }) so replay matches coordinates. */
@@ -578,29 +1003,40 @@ export function checkDesktopPrecondition(pre, imageBase64) {
   return { ok: true, meanDiff };
 }
 
-export function checkDone(done, tool, lastState, lastImageBase64) {
+export function checkDone(done, tool, lastState, lastImageBase64, options = {}) {
   const check = done?.check;
-  if (!check || typeof check !== 'object' || !check.type) return { ok: true };
+  if (!check || typeof check !== 'object' || !check.type) {
+    return options.allowUnverified
+      ? { ok: true, unverified: true, reason: 'No done check configured' }
+      : { ok: false, unverified: true, reason: 'No done check configured' };
+  }
   if (check.type === 'browser_state' && check.expect) {
     return checkBrowserExpect(check.expect, lastState ?? {});
   }
-  if (check.type === 'desktop_hash' && typeof check.hash === 'string') {
-    return checkDesktopExpect({ hash: check.hash, threshold: check.threshold }, lastState ?? {}, lastImageBase64);
+  if (check.type === 'desktop_hash') {
+    if (isHexHash64(check.hash) && isValidThreshold(check.threshold)) {
+      return checkDesktopExpect({ hash: check.hash, threshold: check.threshold }, lastState ?? {}, lastImageBase64);
+    }
+    if (options.allowUnverified) {
+      return { ok: true, unverified: true, reason: 'desktop_hash check has no valid 64-hex hash or threshold' };
+    }
+    return { ok: false, unverified: true, reason: 'desktop_hash check has no valid 64-hex hash or threshold', expected: { type: 'desktop_hash', hash: '64-hex' }, actual: check };
   }
-  return { ok: true };
-}
-
-function resolveHarnessCommand(bin, cmdArgs) {
-  if (/\.(mjs|cjs|js)$/i.test(bin)) {
-    return { command: process.execPath, args: [bin, ...cmdArgs] };
+  if (check.type === 'desktop_ok') {
+    return { ...checkDesktopExpect({ ok: true }, lastState ?? {}, lastImageBase64), unverified: true };
   }
-  return { command: bin, args: cmdArgs };
+  if (options.allowUnverified) {
+    return { ok: true, unverified: true, reason: `Unknown done check type: ${check.type}` };
+  }
+  return { ok: false, unverified: true, reason: `Unknown done check type: ${check.type}`, expected: 'browser_state | desktop_hash | desktop_ok', actual: check.type };
 }
 
 function buildFallbackPrompt(task, harness, deviation) {
   const toolDesc = harness === 'agy'
     ? `the echoflow MCP server's ${task.tool} tool (call_mcp_tool with ServerName echoflow and ToolName ${task.tool})`
-    : `the echoflow ${task.tool} MCP tool (mcp__echoflow__${task.tool})`;
+    : (harness === 'codex'
+        ? `the echoflow ${task.tool} MCP tool`
+        : `the echoflow ${task.tool} MCP tool (mcp__echoflow__${task.tool})`);
   const forbidden = harness === 'agy'
     ? 'Do not use built-in browser_* tools, shell, other MCP servers or subagents; the only file you may read is the echoflow tool schema.'
     : 'Do not use shell, file tools, other MCP servers or subagents.';
@@ -610,14 +1046,18 @@ function buildFallbackPrompt(task, harness, deviation) {
     `Done criterion: ${task.done.criterion}`,
     `Deviation detected at step ${deviation.stepIndex} (${JSON.stringify(deviation.args)}): ${deviation.reason}.`,
     `Use only ${toolDesc}. ${forbidden}`,
-    `Open the session/fixture from the initial state, inspect observations, and perform all steps required to satisfy the done criterion. Finish concisely once complete.`,
+    `Open the session/fixture, verify the current screen before repeating actions, perform all steps needed to satisfy the done criterion, verify with a fresh screenshot, and stop cleanly.`,
   ].join('\n');
 }
 
-async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
-  if (!['claude', 'agy'].includes(harness)) {
-    throw new Error(`--fallback must be 'claude' or 'agy', got ${JSON.stringify(harness)}`);
+async function runFallbackHarness({ task, harness, deviation, fixtureUrl, env: callerEnv, toolsDir, signal }) {
+  if (!SUPPORTED_FALLBACK_HARNESSES.includes(harness)) {
+    throw new Error(`--fallback must be 'claude', 'codex' or 'agy', got ${JSON.stringify(harness)}`);
   }
+  if (signal?.aborted) {
+    throw new Error('Replay aborted before launching fallback');
+  }
+  const baseEnv = callerEnv ?? process.env;
   const fallbackDir = await mkdtemp(join(tmpdir(), `echoflow-fallback-${harness}-`));
   const auditDir = resolve(fallbackDir, 'audit');
   const workDir = resolve(fallbackDir, 'workspace');
@@ -631,35 +1071,44 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
         ECHOFLOW_ARTIFACT_DIR: auditDir,
         ECHOFLOW_AUDIT_DIR: auditDir,
         ECHOFLOW_HARNESS: harness,
+        ...(baseEnv.ECHOFLOW_OWNER_PIDS ? { ECHOFLOW_OWNER_PIDS: baseEnv.ECHOFLOW_OWNER_PIDS } : {}),
+        ...(baseEnv.ECHOFLOW_ABORT_FILE ? { ECHOFLOW_ABORT_FILE: baseEnv.ECHOFLOW_ABORT_FILE } : {}),
       }
     : {
         ECHOFLOW_DESKTOP: '1',
         ECHOFLOW_AUDIT_DIR: auditDir,
         ECHOFLOW_HARNESS: `${harness}-desktop`,
         ...Object.fromEntries(
-          ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']
-            .filter(k => process.env[k])
-            .map(k => [k, process.env[k]]),
+          (process.platform === 'win32'
+            ? ['SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'ECHOFLOW_POWERSHELL', 'ECHOFLOW_OWNER_PIDS', 'ECHOFLOW_ABORT_FILE']
+            : ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'ECHOFLOW_PYTHON', 'ECHOFLOW_OWNER_PIDS', 'ECHOFLOW_ABORT_FILE'])
+            .filter(k => baseEnv[k])
+            .map(k => [k, baseEnv[k]]),
         ),
       };
 
-  const { command: bin } = resolveHarnessBinary(harness);
+  const { command: bin } = resolveHarnessBinary(harness, { env: baseEnv, toolsDir });
   const prompt = buildFallbackPrompt(task, harness, deviation);
   const events = [];
   let output = '';
   let errors = '';
   let child;
   let timer;
+  const onAbort = () => {
+    if (child?.pid) killProcessTree(child.pid);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
 
   const spawnHarness = async () => {
     let cmdArgs;
+    let stdinText;
     if (harness === 'claude') {
       const mcpConfig = resolve(fallbackDir, 'mcp-config.json');
       await writeFile(
         mcpConfig,
         JSON.stringify({ mcpServers: { echoflow: { command: process.execPath, args: [SERVER_ENTRY], env } } }, null, 2),
       );
-      const model = process.env.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
+      const model = baseEnv.ECHOFLOW_CLAUDE_MODEL ?? 'sonnet';
       cmdArgs = [
         '-p', prompt,
         '--mcp-config', mcpConfig,
@@ -672,17 +1121,42 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
         '--verbose',
         '--model', model,
       ];
+    } else if (harness === 'codex') {
+      const model = baseEnv.ECHOFLOW_CODEX_MODEL ?? null;
+      cmdArgs = buildCodexExecSpec({
+        server: { command: process.execPath, args: [SERVER_ENTRY] },
+        env,
+        enabledTools: [task.tool],
+        workDir,
+        model,
+        serverName: 'echoflow',
+      });
+      stdinText = prompt;
     } else {
       cmdArgs = [
         '-p', prompt,
         '--output-format', 'stream-json',
         '--dangerously-skip-permissions',
-        ...(process.env.ECHOFLOW_AGY_MODEL ? ['--model', process.env.ECHOFLOW_AGY_MODEL] : []),
+        ...(baseEnv.ECHOFLOW_AGY_MODEL ? ['--model', baseEnv.ECHOFLOW_AGY_MODEL] : []),
       ];
     }
-    const resolved = resolveHarnessCommand(bin, cmdArgs);
-    child = spawn(resolved.command, resolved.args, { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
-    timer = setTimeout(() => { child?.kill(); }, FALLBACK_TIMEOUT_MS);
+    const resolved = resolveBinInvocation(bin, cmdArgs);
+    child = spawn(resolved.command, resolved.args, {
+      cwd: workDir,
+      env: baseEnv,
+      shell: resolved.shell,
+      detached: process.platform !== 'win32',
+      stdio: [stdinText !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    if (stdinText !== undefined && child.stdin) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(stdinText);
+    }
+    if (signal?.aborted && child?.pid) killProcessTree(child.pid);
+    timer = setTimeout(() => {
+      if (child?.pid) killProcessTree(child.pid);
+    }, FALLBACK_TIMEOUT_MS);
     child.stderr.on('data', d => { errors = (errors + d).slice(-12000); });
     createInterface({ input: child.stdout }).on('line', line => {
       output += line + '\n';
@@ -702,13 +1176,16 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
               ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
               'echoflow', '--', process.execPath, SERVER_ENTRY,
             ];
-            const addCmd = resolveHarnessCommand(bin, addArgs);
-            execFileSync(addCmd.command, addCmd.args, { stdio: 'ignore' });
+            const addCmd = resolveBinInvocation(bin, addArgs);
+            execFileSync(addCmd.command, addCmd.args, { env: baseEnv, stdio: 'ignore', shell: addCmd.shell, windowsHide: true });
           },
           spawnHarness,
         )
       : await spawnHarness();
 
+    if (signal?.aborted) {
+      throw new Error('Replay aborted by user');
+    }
     if (exitCode !== 0) {
       throw new Error(`Fallback harness '${harness}' exited with code ${exitCode}${errors ? `: ${errors.trim()}` : ''}`);
     }
@@ -720,15 +1197,39 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
       throw new Error(`Fallback harness '${harness}' recorded 0 MCP steps in ${logName}`);
     }
     const lastRec = records[records.length - 1];
+    const lastImgRec = [...records].reverse().find(r => r?.ok !== false && r?.captured !== false && r?.after);
     let lastState = task.tool === 'browser' ? (lastRec?.state ?? {}) : (lastRec?.result ?? { ok: lastRec?.ok });
     let lastImageBase64 = null;
-    if (task.tool === 'desktop' && lastRec?.after) {
-      lastImageBase64 = (await readFile(resolve(auditDir, lastRec.after))).toString('base64');
+    if (task.tool === 'desktop' && lastImgRec?.after) {
+      lastImageBase64 = (await readFile(resolve(auditDir, lastImgRec.after))).toString('base64');
     }
-    return { fallbackSteps, lastState, lastImageBase64, eventsCount: events.length, output };
+    const fallbackCapture = task.tool === 'desktop' ? captureFromAuditRecords(records) : null;
+    const stepAssets = [];
+    let idx = 0;
+    for (const rec of records) {
+      const isBrowser = rec?.action && typeof rec.action === 'object';
+      if (isBrowser) {
+        if (!rec.action || typeof rec.action !== 'object') continue;
+      } else if (rec?.ok !== true || !rec?.params || typeof rec.params !== 'object') {
+        continue;
+      }
+      const imgFile = isBrowser ? rec.screenshot : (rec.captured !== false ? (rec.after ?? rec.result?.screenshot) : null);
+      if (typeof imgFile === 'string' && basename(imgFile) === imgFile && isImageFile(imgFile)) {
+        const buf = await tryReadImageBuffer(resolve(auditDir, imgFile));
+        if (buf) {
+          stepAssets.push({
+            filename: `step-${String(idx).padStart(3, '0')}.${imgFile.toLowerCase().endsWith('.png') ? 'png' : 'jpg'}`,
+            buf,
+          });
+        }
+      }
+      idx++;
+    }
+    return { fallbackSteps, fallbackCapture, stepAssets, lastState, lastImageBase64, eventsCount: events.length, output };
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     clearTimeout(timer);
-    child?.kill();
+    if (child?.pid) killProcessTree(child.pid);
     await rm(fallbackDir, { recursive: true, force: true });
   }
 }
@@ -737,9 +1238,10 @@ async function runFallbackHarness({ task, harness, deviation, fixtureUrl }) {
  * The fallback agent re-runs the task from the initial state (open included), so its recording
  * replaces every step; keeping the pre-deviation prefix would duplicate open and those steps.
  */
-export function applyFallback(task, deviation, fallbackSteps, harness) {
+export function applyFallback(task, deviation, fallbackSteps, harness, fallbackCapture = null) {
   return {
     ...task,
+    ...(fallbackCapture ? { start: { ...task.start, capture: fallbackCapture } } : {}),
     steps: [...fallbackSteps],
     history: [
       ...task.history,
@@ -813,6 +1315,20 @@ function imageSize(base64, report = {}) {
   if (Number.isInteger(report.width) && Number.isInteger(report.height)) return { width: report.width, height: report.height };
   const buf = Buffer.from(base64, 'base64');
   if (buf.length >= 24 && buf.readUInt32BE(12) === 0x49484452) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let pos = 2;
+    while (pos + 9 < buf.length) {
+      if (buf[pos] !== 0xff) { pos++; continue; }
+      const marker = buf[pos + 1];
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) { pos += 2; continue; }
+      const len = buf.readUInt16BE(pos + 2);
+      if (len < 2) break;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && pos + 8 < buf.length) {
+        return { width: buf.readUInt16BE(pos + 7), height: buf.readUInt16BE(pos + 5) };
+      }
+      pos += 2 + len;
+    }
+  }
   return null;
 }
 
@@ -855,10 +1371,18 @@ async function repairDesktopStep({ client, step, imageBase64, capture, provider 
 
 export async function replayTask(task, options = {}) {
   validateTask(task);
+  const verification = inspectTaskVerification(task);
   if (task.tool === 'desktop' && !options.allowUnverified) {
-    const idx = task.steps.findIndex(st => pointOfStep(st.args) && !st.precondition);
-    if (idx >= 0) {
+    if (verification.missingPreconditionSteps.length > 0) {
+      const idx = verification.missingPreconditionSteps[0] - 1;
       throw new Error(`Refusing to replay: desktop step ${idx} (${task.steps[idx].args.action}) has no precondition, so a wrong screen would go undetected. Re-record the task or pass --allow-unverified.`);
+    }
+    if (verification.invalidPreconditionSteps.length > 0) {
+      const idx = verification.invalidPreconditionSteps[0] - 1;
+      throw new Error(`Refusing to replay: desktop step ${idx} (${task.steps[idx].args.action}) has malformed precondition data. Re-record or repair verification, or pass --allow-unverified.`);
+    }
+    if (verification.invalidDoneCheck) {
+      throw new Error('Refusing to replay: desktop done check specifies desktop_hash without a valid 64-hex hash. Re-record or repair verification, or pass --allow-unverified.');
     }
   }
   const fixtureUrl = options.fixtureUrl
@@ -873,6 +1397,7 @@ export async function replayTask(task, options = {}) {
 
   const childEnv = {
     ...process.env,
+    ...(options.env ?? {}),
     ECHOFLOW_ARTIFACT_DIR: artifactDir,
   };
   delete childEnv.ECHOFLOW_HEADED;
@@ -906,18 +1431,54 @@ export async function replayTask(task, options = {}) {
     stderr: 'pipe',
   });
 
+  const abortFile = typeof childEnv.ECHOFLOW_ABORT_FILE === 'string' && childEnv.ECHOFLOW_ABORT_FILE.trim()
+    ? childEnv.ECHOFLOW_ABORT_FILE.trim()
+    : null;
   let deviation = null;
   let lastState = null;
   let lastImageBase64 = null;
+  let lastImageMonitor = undefined;
+  let replayFrameStale = false;
   let executed = 0;
+  let doneUnverified = false;
+  let aborted = Boolean(options.signal?.aborted) || Boolean(abortFile && existsSync(abortFile));
+
+  const onAbort = () => {
+    aborted = true;
+    const pid = transport?._process?.pid;
+    if (pid) killProcessTree(pid);
+    client.callTool({ name: task.tool, arguments: { action: task.tool === 'browser' ? 'close' : 'stop' } }).catch(() => {});
+  };
+  options.signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
+    if (aborted) throw new Error('Replay aborted by user');
     await client.connect(transport);
     for (let i = 0; i < task.steps.length; i++) {
+      if (aborted || options.signal?.aborted || (abortFile && existsSync(abortFile))) {
+        aborted = true;
+        deviation = { stepIndex: i, args: task.steps[i].args, reason: 'Replay aborted by user', expected: task.steps[i].expect, actual: { aborted: true } };
+        break;
+      }
       const step = task.steps[i];
       let args = step.args;
       let repaired = false;
       if (task.tool === 'desktop') {
+        const stepMonitor = Number.isInteger(args.monitor) ? args.monitor : lastImageMonitor;
+        const monitorChanged = stepMonitor !== undefined && lastImageMonitor !== undefined && stepMonitor !== lastImageMonitor;
+        if (step.precondition && (!lastImageBase64 || replayFrameStale || monitorChanged)) {
+          const freshArgs = { action: 'screenshot', ...(stepMonitor !== undefined ? { monitor: stepMonitor } : {}) };
+          const freshShot = await client.callTool({ name: 'desktop', arguments: withCapture(freshArgs, capture) });
+          if (!freshShot?.isError) {
+            const freshState = extractState(freshShot);
+            const freshImg = extractImageBase64(freshShot);
+            if (freshImg && freshState?.captured !== false) {
+              lastImageBase64 = freshImg;
+              lastImageMonitor = Number.isInteger(freshState?.monitor) ? freshState.monitor : stepMonitor;
+              replayFrameStale = false;
+            }
+          }
+        }
         const pre = step.precondition ? checkDesktopPrecondition(step.precondition, lastImageBase64) : { ok: true };
         // Marks are renumbered on every elements call, so anchored click_mark steps are always re-resolved.
         if (!pre.ok || (step.anchor && step.args.action === 'click_mark')) {
@@ -960,11 +1521,24 @@ export async function replayTask(task, options = {}) {
       }
       executed++;
       lastState = state;
-      if (imageBase64) lastImageBase64 = imageBase64;
+      if (task.tool === 'desktop') {
+        const nextMon = Number.isInteger(args.monitor) ? args.monitor : (Number.isInteger(state?.monitor) ? state.monitor : lastImageMonitor);
+        if (imageBase64 && state?.captured !== false) {
+          lastImageBase64 = imageBase64;
+          lastImageMonitor = nextMon;
+          replayFrameStale = false;
+        } else if (DESKTOP_MUTATING_ACTIONS.has(args.action) || (nextMon !== undefined && nextMon !== lastImageMonitor)) {
+          replayFrameStale = true;
+          if (nextMon !== undefined && nextMon !== lastImageMonitor) lastImageBase64 = null;
+        }
+      } else if (imageBase64) {
+        lastImageBase64 = imageBase64;
+      }
     }
 
-    if (!deviation) {
-      const doneRes = checkDone(task.done, task.tool, lastState, lastImageBase64);
+    if (!deviation && !aborted && !options.signal?.aborted) {
+      const doneRes = checkDone(task.done, task.tool, lastState, lastImageBase64, { allowUnverified: Boolean(options.allowUnverified) });
+      doneUnverified = Boolean(doneRes.unverified);
       if (!doneRes.ok) {
         deviation = {
           stepIndex: task.steps.length,
@@ -976,6 +1550,7 @@ export async function replayTask(task, options = {}) {
       }
     }
   } finally {
+    options.signal?.removeEventListener('abort', onAbort);
     const closeAction = task.tool === 'browser' ? { action: 'close' } : { action: 'stop' };
     await client.callTool({ name: task.tool, arguments: closeAction }).catch(() => {});
     await client.close().catch(() => {});
@@ -987,25 +1562,64 @@ export async function replayTask(task, options = {}) {
     if (!deviation && options.taskPath) await writeFile(resolve(options.taskPath), JSON.stringify(task, null, 2) + '\n', 'utf8');
   }
 
+  const unverified = Boolean(doneUnverified || (options.allowUnverified && !verification.canReplayStrict) || !verification.hasDoneCheck);
+
+  if (abortFile && existsSync(abortFile)) aborted = true;
+  if (aborted || options.signal?.aborted) {
+    return {
+      ok: false,
+      aborted: true,
+      mode: 'replay',
+      stepsExecuted: executed,
+      fallbackUsed: false,
+      unverified,
+      verification,
+      repairs,
+      deviation: deviation ?? { stepIndex: executed, args: null, reason: 'Replay aborted by user' },
+      task,
+    };
+  }
+
   if (!deviation) {
-    return { ok: true, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, repairs, task };
+    return { ok: true, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, unverified, verification, repairs, task };
   }
 
   if (!options.fallback) {
-    return { ok: false, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, repairs, deviation, task };
+    return { ok: false, mode: 'replay', stepsExecuted: executed, fallbackUsed: false, unverified, verification, repairs, deviation, task };
   }
 
-  const fb = await runFallbackHarness({ task, harness: options.fallback, deviation, fixtureUrl });
-  const doneAfterFb = checkDone(task.done, task.tool, fb.lastState, fb.lastImageBase64);
+  const fb = await runFallbackHarness({
+    task,
+    harness: options.fallback,
+    deviation,
+    fixtureUrl,
+    env: options.env,
+    toolsDir: options.toolsDir,
+    signal: options.signal,
+  });
+  const doneAfterFb = checkDone(task.done, task.tool, fb.lastState, fb.lastImageBase64, { allowUnverified: Boolean(options.allowUnverified) });
   if (!doneAfterFb.ok) {
     throw new Error(`Fallback completed but done.check failed: ${doneAfterFb.reason}`);
   }
 
-  const updatedTask = applyFallback(task, deviation, fb.fallbackSteps, options.fallback);
+  const updatedTask = applyFallback(task, deviation, fb.fallbackSteps, options.fallback, fb.fallbackCapture);
+  const fbVerification = inspectTaskVerification(updatedTask);
+  if (updatedTask.tool === 'desktop' && !options.allowUnverified && !fbVerification.canReplayStrict) {
+    throw new Error(`Fallback completed but recorded steps failed verification: ${fbVerification.summary}`);
+  }
   const { replacedTailCount } = updatedTask.history[updatedTask.history.length - 1];
 
   if (options.taskPath) {
-    await writeFile(resolve(options.taskPath), JSON.stringify(updatedTask, null, 2) + '\n', 'utf8');
+    const absTaskPath = resolve(options.taskPath);
+    const targetAssetsDir = options.assetsDir ? resolve(options.assetsDir) : `${absTaskPath.replace(/\.json$/i, '')}.assets`;
+    if (Array.isArray(fb.stepAssets) && fb.stepAssets.length > 0) {
+      await rm(targetAssetsDir, { recursive: true, force: true }).catch(() => {});
+      await mkdir(targetAssetsDir, { recursive: true });
+      for (const item of fb.stepAssets) {
+        await writeFile(resolve(targetAssetsDir, item.filename), item.buf);
+      }
+    }
+    await writeFile(absTaskPath, JSON.stringify(updatedTask, null, 2) + '\n', 'utf8');
   }
 
   return {
@@ -1013,6 +1627,8 @@ export async function replayTask(task, options = {}) {
     mode: 'replay',
     stepsExecuted: executed,
     fallbackUsed: true,
+    unverified: Boolean(doneAfterFb.unverified || !fbVerification.canReplayStrict),
+    verification: fbVerification,
     harness: options.fallback,
     failedStep: deviation.stepIndex,
     replacedTailCount,
@@ -1332,7 +1948,7 @@ function usage() {
     'Usage:',
     '  node scripts/task.mjs record <audit-dir> --tool browser|desktop --goal "..." [-o task.json] [--name "..."]',
     '  node scripts/task.mjs compile <task.json> [-o replay.mjs]',
-    '  node scripts/task.mjs replay <task.json> [--fallback claude|agy] [--allow-unverified] [--local-repair]',
+    '  node scripts/task.mjs replay <task.json> [--fallback claude|codex|agy] [--allow-unverified] [--local-repair]',
     '  node scripts/task.mjs criterion <task.json> [--yes]',
   ].join('\n');
 }

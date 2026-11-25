@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolveProfile } from './profiles.js';
 
-const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','Control','Shift','Alt','Super','Space'].includes(k), 'Unsupported key');
+const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','PageUp','PageDown','Control','Shift','Alt','Super','Space'].includes(k), 'Unsupported key');
 const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
 const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable']);
 
@@ -44,6 +44,7 @@ function validateSingleActionFields(
     marks?: boolean;
     mark?: number;
     repeat?: number;
+    holdMs?: number;
     clearFirst?: boolean;
     condition?: string;
     timeoutMs?: number;
@@ -60,6 +61,7 @@ function validateSingleActionFields(
   if (a.mark !== undefined && a.action !== 'click_mark') ctx.addIssue({ code: 'custom', path: ['mark'], message: 'mark is only valid for click_mark' });
   if (a.window !== undefined && a.action !== 'elements' && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: ['window'], message: 'window is only valid for elements and wait_until' });
   if (a.repeat !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['repeat'], message: 'repeat is only valid for key' });
+  if (a.holdMs !== undefined && a.action !== 'key') ctx.addIssue({ code: 'custom', path: ['holdMs'], message: 'holdMs is only valid for key' });
   if (a.clearFirst !== undefined && a.action !== 'type') ctx.addIssue({ code: 'custom', path: ['clearFirst'], message: 'clearFirst is only valid for type' });
   for (const field of ['condition', 'timeoutMs', 'minChangedPct', 'stableMs'] as const) {
     if (a[field] !== undefined && a.action !== 'wait_until') ctx.addIssue({ code: 'custom', path: [field], message: `${field} is only valid for wait_until` });
@@ -91,6 +93,8 @@ export const desktopStepSchema = z.object({
   expect: stepExpectSchema.optional(),
   window: z.string().max(200).refine(s => s.trim().length > 0, 'window must not be empty').optional(),
   repeat: z.number().int().min(1).max(50).optional(),
+  holdMs: z.number().int().min(0).max(3000).optional(),
+  settleMs: z.number().int().min(0).max(2000).optional(),
   clearFirst: z.boolean().optional(),
   condition: waitConditionEnum.optional(),
   timeoutMs: z.number().int().min(200).max(30000).optional(),
@@ -120,6 +124,8 @@ export const desktopSchema = z.object({
     width: z.number().int().min(8).max(3840), height: z.number().int().min(8).max(3840),
   }).strict().optional(),
   repeat: z.number().int().min(1).max(50).optional(),
+  holdMs: z.number().int().min(0).max(3000).optional(),
+  settleMs: z.number().int().min(0).max(2000).optional(),
   clearFirst: z.boolean().optional(),
   condition: waitConditionEnum.optional(),
   timeoutMs: z.number().int().min(200).max(30000).optional(),
@@ -215,10 +221,16 @@ export function defaultDesktopWorker(env: NodeJS.ProcessEnv = process.env, platf
 }
 
 function defaultLimits() {
-  const envSessionMs = Number(process.env.ECHOFLOW_SESSION_MS);
-  const sessionMs = Number.isFinite(envSessionMs) && envSessionMs > 0 ? envSessionMs : 300000;
+  const rawSession = process.env.ECHOFLOW_SESSION_MS?.trim();
+  let sessionMs = 1800000;
+  if (rawSession === '0' || rawSession?.toLowerCase() === 'infinity') {
+    sessionMs = Number.POSITIVE_INFINITY;
+  } else if (rawSession !== undefined && rawSession !== '') {
+    const parsed = Number(rawSession);
+    if (Number.isFinite(parsed) && parsed > 0) sessionMs = parsed;
+  }
   const rawSteps = process.env.ECHOFLOW_MAX_STEPS?.trim();
-  let steps = 100;
+  let steps = 600;
   if (rawSteps === '0' || rawSteps?.toLowerCase() === 'infinity') {
     steps = Number.POSITIVE_INFINITY;
   } else if (rawSteps !== undefined && rawSteps !== '') {
@@ -238,7 +250,9 @@ export class DesktopSession {
   private stopped = true;
   private stopReason = 'Not started';
   private auditSeq = 0;
+  private auditDirReady = false;
   private lastScreenshot: string | null = null;
+  private abortedByUser = false;
   constructor(
     private command = defaultDesktopWorker().command,
     private args = defaultDesktopWorker().args,
@@ -246,7 +260,13 @@ export class DesktopSession {
     private auditDir = process.env.ECHOFLOW_AUDIT_DIR,
     private harness = process.env.ECHOFLOW_HARNESS ?? 'mcp-stdio',
     private writeScreenshot: typeof writeFile = writeFile,
+    private workerEnv?: NodeJS.ProcessEnv,
   ) {}
+
+  private abortFilePath(): string | undefined {
+    const raw = this.workerEnv?.ECHOFLOW_ABORT_FILE ?? process.env.ECHOFLOW_ABORT_FILE;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+  }
 
   stop(reason = 'Stopped by caller'): Promise<void> {
     this.generation++;
@@ -256,7 +276,7 @@ export class DesktopSession {
     const pending = this.pending;
     this.pending = undefined;
     if (pending) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
-    // Give the worker time to tear down overlay/notify and release held inputs before emergency SIGKILL.
+    // Give the worker a brief window to tear down overlay/notify and release held inputs before emergency SIGKILL.
     const child = this.child;
     this.child = undefined;
     if (!child) return Promise.resolve();
@@ -271,16 +291,23 @@ export class DesktopSession {
       const killTimer = setTimeout(() => {
         try { child.kill('SIGKILL'); } catch {}
         done();
-      }, 3500);
+      }, 1200);
       killTimer.unref?.();
       child.once?.('exit', done);
       child.once?.('close', done);
+      let wroteStop = false;
       try {
         if (child.stdin?.writable) {
           child.stdin.write('{"action":"stop"}\n');
           child.stdin.end();
+          wroteStop = true;
         }
-      } catch {}
+      } catch {
+        wroteStop = false;
+      }
+      if (!wroteStop) {
+        try { child.kill('SIGTERM'); } catch {}
+      }
       if (process.platform === 'win32') {
         let winWorker: { command: string; args: string[] } | undefined;
         try { winWorker = defaultDesktopWorker(); } catch {}
@@ -303,6 +330,12 @@ export class DesktopSession {
     });
   }
 
+  private async ensureAuditDir() {
+    if (!this.auditDir || this.auditDirReady) return;
+    await mkdir(resolve(this.auditDir), { recursive: true });
+    this.auditDirReady = true;
+  }
+
   private async audit(
     action: Record<string, unknown>,
     before: string | null,
@@ -313,7 +346,7 @@ export class DesktopSession {
   ) {
     if (!this.auditDir) return;
     const dir = resolve(this.auditDir);
-    await mkdir(dir, { recursive: true });
+    await this.ensureAuditDir();
     const ended = Date.now();
     await appendFile(
       resolve(dir, 'desktop.jsonl'),
@@ -339,6 +372,7 @@ export class DesktopSession {
   private sendWorkerCommand(payload: Record<string, unknown>): Promise<Reply> {
     return new Promise<Reply>((resolvePromise, rejectPromise) => {
       const timer = setTimeout(() => this.stop('Desktop request timed out'), this.limits.requestMs);
+      timer.unref?.();
       this.pending = { resolve: resolvePromise, reject: rejectPromise, timer };
       this.child!.stdin.write(JSON.stringify(payload) + '\n');
     });
@@ -349,7 +383,7 @@ export class DesktopSession {
     let after: string | null = this.lastScreenshot;
     if (this.auditDir) {
       const dir = resolve(this.auditDir);
-      await mkdir(dir, { recursive: true });
+      await this.ensureAuditDir();
       const ext = format === 'jpeg' ? 'jpg' : 'png';
       const file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
       await this.writeScreenshot(resolve(dir, file), buf);
@@ -406,6 +440,12 @@ export class DesktopSession {
       if (this.operation) throw new Error('Desktop is busy; stop remains available');
       operation = Symbol('desktop action');
       this.operation = operation;
+      const abortFile = this.abortFilePath();
+      if (this.abortedByUser || (abortFile && existsSync(abortFile))) {
+        this.abortedByUser = true;
+        await this.stop('Controle interrompido pelo usuário (Espaço).');
+        throw new Error('Controle interrompido pelo usuário (Espaço).');
+      }
       if (action.action === 'open') {
         await this.stop('Reopening session');
         generation = this.generation;
@@ -413,17 +453,36 @@ export class DesktopSession {
         this.steps = 0;
         this.lastScreenshot = null;
         this.stopReason = '';
-        const child = spawn(this.command, this.args, { stdio: ['pipe', 'pipe', 'pipe'] });
+        const child = spawn(this.command, this.args, {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          ...(this.workerEnv ? { env: this.workerEnv } : {}),
+        });
         this.child = child;
         let stderr = '';
         child.stderr.on('data', b => { stderr = (stderr + b).slice(-2000); });
         const lines = createInterface({ input: child.stdout });
         lines.on('line', line => {
-          if (this.child !== child || !this.pending) return;
-          const pending = this.pending;
-          this.pending = undefined; clearTimeout(pending.timer);
+          if (this.child !== child) return;
           try {
-            const reply = JSON.parse(line) as Reply;
+            const reply = JSON.parse(line) as Reply & { abortedByUser?: boolean };
+            if (reply.abortedByUser) {
+              this.abortedByUser = true;
+              if (abortFile && !existsSync(abortFile)) {
+                try { writeFileSync(abortFile, 'abortedByUser\n', 'utf8'); } catch {}
+              }
+              const message = String(reply.error ?? 'Controle interrompido pelo usuário (Espaço).');
+              const pending = this.pending;
+              if (pending) {
+                this.pending = undefined;
+                clearTimeout(pending.timer);
+                pending.reject(new Error(message));
+              }
+              void this.stop(message);
+              return;
+            }
+            if (!this.pending) return;
+            const pending = this.pending;
+            this.pending = undefined; clearTimeout(pending.timer);
             if (!reply.ok) {
               const message = reply.error ?? 'Desktop worker failed';
               this.stop(message);
@@ -433,16 +492,29 @@ export class DesktopSession {
             }
           } catch (error) {
             const message = (error as Error).message;
+            const active = this.pending;
+            if (active) {
+              this.pending = undefined;
+              clearTimeout(active.timer);
+              active.reject(error as Error);
+            }
             this.stop(message);
-            pending.reject(error as Error);
           }
         });
         child.on('error', e => { if (this.child === child) this.stop(e.message); });
         child.stdin.on('error', e => { if (this.child === child) this.stop(e.message); });
         child.on('exit', code => { lines.close(); if (this.child === child) this.stop(`Desktop worker exited (${code}): ${stderr}`); });
-        this.deadline = setTimeout(() => this.stop('Desktop session time limit reached; open a new session'), this.limits.sessionMs);
+        if (Number.isFinite(this.limits.sessionMs) && this.limits.sessionMs > 0) {
+          this.deadline = setTimeout(() => this.stop('Desktop session time limit reached; open a new session'), this.limits.sessionMs);
+          this.deadline.unref?.();
+        }
       }
-      if (this.stopped || !this.child) throw new Error('Desktop is stopped; call open first');
+      if (this.stopped || !this.child) {
+        const prefix = this.stopReason && !['Not started', 'Stopped by caller'].includes(this.stopReason)
+          ? `${this.stopReason} · `
+          : '';
+        throw new Error(`${prefix}Desktop is stopped; call open first`);
+      }
 
       if (action.action === 'steps') {
         const steps = action.steps!;
@@ -469,7 +541,7 @@ export class DesktopSession {
             ...(sub.monitor === undefined && action.monitor !== undefined ? { monitor: action.monitor } : {}),
             ...capOpts,
             capture: shouldCapture,
-            settleMs: sub.pauseMs ?? (sub.action === 'wait_until' ? 0 : shouldCapture ? 150 : 50),
+            settleMs: sub.pauseMs ?? (sub.action === 'wait_until' ? 0 : shouldCapture ? 60 : 20),
           };
           ++this.steps;
           attempted++;

@@ -22,7 +22,7 @@ export function buildCodexDesktopEnv({ baseEnv = process.env, platform = process
   };
   const forwarded = platform === 'win32'
     ? ['SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'ECHOFLOW_POWERSHELL', 'ECHOFLOW_SESSION_MS']
-    : ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_SESSION_MS'];
+    : ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_SESSION_MS'];
   for (const key of forwarded) {
     if (baseEnv[key]) env[key] = baseEnv[key];
   }

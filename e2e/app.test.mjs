@@ -159,8 +159,18 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, liquid glass theme,
     assert.equal(reducedAnim, 'none');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // SCREEN 1: Nova tarefa
+    // SCREEN 1: Simplificada (3 abas principais, painel de configurações recolhível, opções avançadas recolhidas)
+    assert.equal(await page.locator('.nav-tab').count(), 3);
+    if (await page.isVisible('#preflight-card')) {
+      await page.click('#preflight-close-btn');
+    }
+    assert.equal(await page.isVisible('#preflight-card'), false);
+    await page.click('#preflight-toggle-btn');
+    assert.equal(await page.isVisible('#preflight-card'), true);
+    await page.click('#preflight-close-btn');
+    assert.equal(await page.isVisible('#preflight-card'), false);
     await page.waitForSelector('#screen-new:not([hidden])');
+    await page.click('#advanced-options-drawer summary');
     const monitorOptions = await page.locator('#monitor-select option').count();
     assert.equal(monitorOptions, 2);
     await page.fill('#goal-input', 'Preencher o campo EchoFlow OK e baixar o CSV');

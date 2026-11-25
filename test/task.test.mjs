@@ -10,20 +10,24 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import { PRECONDITION_SIZE,
+  SUPPORTED_FALLBACK_HARNESSES,
   applyFallback,
   DEFAULT_HASH_THRESHOLD,
   PRECONDITION_MAX_MEAN_DIFF,
   checkBrowserExpect,
   checkDesktopExpect,
+  checkDone,
   compileTask,
   computePatchGray,
   computePngAhash,
   confirmCriterion,
   decodePng,
   hammingDistance,
+  inspectTaskVerification,
   patchMeanDiff,
   proposeDoneCriterion,
   recordTask,
+  repairTaskFromAssetsDir,
   replayCaptureOptions,
   replayTask,
   validateTask,
@@ -533,4 +537,152 @@ test('replay single-step local VLM repair (mock provider) relocates just that st
   const res2 = await replayTask(desktopTask(), { client: healingClient({ before: indexScreen(), after: formScreen() }), artifactDir: tmpdir(), localRepairProvider: bad });
   assert.equal(res2.ok, false);
   assert.equal(res2.deviation.stepIndex, 1);
+});
+
+async function encodeSyntheticJpeg(pngBuf) {
+  if (process.platform === 'win32') return null;
+  const py = process.env.ECHOFLOW_PYTHON ?? '/usr/bin/python3';
+  const script = 'import sys; from io import BytesIO; from PIL import Image; im = Image.open(BytesIO(sys.stdin.buffer.read())).convert("RGB"); out = BytesIO(); im.save(out, format="JPEG", quality=85); sys.stdout.buffer.write(out.getvalue())';
+  return await new Promise((res, rej) => {
+    const child = spawn(py, ['-B', '-c', script], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const chunks = [];
+    child.stdout.on('data', d => chunks.push(d));
+    child.on('error', rej);
+    child.on('close', code => code === 0 ? res(Buffer.concat(chunks)) : rej(new Error(`jpeg encode exited ${code}`)));
+    child.stdin.end(pngBuf);
+  }).catch(() => null);
+}
+
+test('real JPEG audit frames extract valid preconditions, hashes, batch-stale guards and repairTaskFromAssetsDir', async (t) => {
+  const formJpg = await encodeSyntheticJpeg(formScreen());
+  const blankJpg = await encodeSyntheticJpeg(blankScreen());
+  if (!formJpg || !blankJpg) {
+    t.skip('PIL JPEG encoder not available on this host');
+    return;
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-real-jpeg-'));
+  try {
+    await writeFile(join(dir, '001-open.jpg'), formJpg);
+    await writeFile(join(dir, '002-click.jpg'), blankJpg);
+    const records = [
+      { ok: true, platform: 'linux', action: 'open', params: { action: 'open', monitor: 0 }, after: '001-open.jpg', result: { format: 'jpeg', width: SCREEN_W, height: SCREEN_H } },
+      { ok: true, platform: 'linux', action: 'click', params: { action: 'click', x: 100, y: 60 }, before: '001-open.jpg', after: null, batchIndex: 0, result: {} },
+      { ok: true, platform: 'linux', action: 'click', params: { action: 'click', x: 50, y: 40 }, before: '001-open.jpg', after: '002-click.jpg', batchIndex: 1, result: {} },
+      { ok: true, platform: 'linux', action: 'stop', params: { action: 'stop' }, after: '002-click.jpg', result: {} },
+    ];
+    await writeFile(join(dir, 'desktop.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+
+    const task = await recordTask({ auditDir: dir, tool: 'desktop', goal: 'Teste JPEG real' });
+    assert.ok(task.steps[1].precondition, 'fresh batchIndex=0 click gets precondition from JPEG');
+    assert.equal(task.steps[2].precondition, undefined, 'batch follow-up click after after=null mutation refuses stale before-frame');
+    assert.match(task.done.check.hash, /^[0-9a-f]{64}$/);
+    assert.equal(inspectTaskVerification(task).canReplayStrict, false, 'stale step #3 still requires precondition');
+
+    // Cross-codec verification: PNG replay matches JPEG-recorded precondition & expect/done hashes within tolerance.
+    const matchTask = {
+      ...task,
+      steps: [
+        task.steps[0],
+        { ...task.steps[1], expect: { hash: computePngAhash(blankJpg), threshold: DEFAULT_HASH_THRESHOLD } },
+        { args: { action: 'stop' }, expect: { ok: true } },
+      ],
+    };
+    const resMatch = await replayTask(matchTask, { client: healingClient({ before: formScreen(), after: blankScreen() }), artifactDir: tmpdir() });
+    assert.equal(resMatch.ok, true, JSON.stringify(resMatch.deviation));
+
+    // Legacy hashless task fails strict inspectTaskVerification, refuses replay with 0 MCP calls, and repairs via assetsDir.
+    const legacy = {
+      ...task,
+      steps: [
+        { args: { action: 'open', monitor: 0 }, expect: { ok: true } },
+        { args: { action: 'click', x: 100, y: 60 }, expect: { ok: true } },
+        { args: { action: 'stop' }, expect: { ok: true } },
+      ],
+      done: { criterion: 'Done', check: { type: 'desktop_hash' } },
+    };
+    assert.equal(inspectTaskVerification(legacy).canReplayStrict, false);
+    assert.equal(inspectTaskVerification(legacy).invalidDoneCheck, true);
+    const noCalls = fakeDesktopClient(formScreen());
+    await assert.rejects(replayTask(legacy, { client: noCalls, artifactDir: tmpdir() }), /no precondition.*--allow-unverified/s);
+    assert.equal(noCalls.calls.length, 0);
+
+    const assetsDir = join(dir, 'assets');
+    await mkdir(assetsDir, { recursive: true });
+    await writeFile(join(assetsDir, 'step-000.jpg'), formJpg);
+    await writeFile(join(assetsDir, 'step-001.jpg'), blankJpg);
+    const repaired = await repairTaskFromAssetsDir(legacy, assetsDir);
+    assert.equal(repaired.repairedPreconditions, 1);
+    assert.equal(repaired.updatedDoneHash, true);
+    assert.equal(inspectTaskVerification(repaired.task).canReplayStrict, true);
+    assert.equal(checkDone(repaired.task.done, 'desktop', { ok: true }, blankScreen().toString('base64')).ok, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('SUPPORTED_FALLBACK_HARNESSES includes codex and checkDone flags hashless desktop_hash in strict mode', () => {
+  assert.ok(SUPPORTED_FALLBACK_HARNESSES.includes('codex'));
+  assert.equal(checkDone({ check: { type: 'desktop_hash' } }, 'desktop', { ok: true }, null).ok, false);
+  const permissive = checkDone({ check: { type: 'desktop_hash' } }, 'desktop', { ok: true }, null, { allowUnverified: true });
+  assert.equal(permissive.ok, true);
+  assert.equal(permissive.unverified, true);
+});
+
+test('image cache avoids equal-length Buffer collisions, captured:false marks stale, strict checks reject coord/type drift, and AbortSignal cancels replay', async () => {
+  // 1. Two small identical-size PNGs with uniform pixels 20 vs 200 must never collide in decodeImageInput.
+  const darkPng = encodeSyntheticPng(16, 16, 0, () => [20]);
+  const brightPng = encodeSyntheticPng(16, 16, 0, () => [200]);
+  const darkPatch = Buffer.from(computePatchGray(darkPng, 8, 8), 'base64');
+  const brightPatch = Buffer.from(computePatchGray(brightPng, 8, 8), 'base64');
+  assert.ok(darkPatch[0] < 40 && brightPatch[0] > 180, 'distinct PNG buffers must decode independently');
+
+  // 2. captured: false in desktop.jsonl must NOT reuse the stale screenshot for hash or next precondition.
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-stale-captured-'));
+  try {
+    await writeFile(join(dir, '001-open.png'), darkPng);
+    const records = [
+      { ok: true, action: 'open', params: { action: 'open', monitor: 0 }, after: '001-open.png', captured: true, result: { monitor: 0 } },
+      { ok: true, action: 'click', params: { action: 'click', x: 8, y: 8 }, before: '001-open.png', after: '001-open.png', captured: false, result: { monitor: 0 } },
+      { ok: true, action: 'click', params: { action: 'click', x: 8, y: 8 }, before: '001-open.png', after: null, captured: false, result: { monitor: 0 } },
+    ];
+    await writeFile(join(dir, 'desktop.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n');
+    const recorded = await recordTask({ auditDir: dir, tool: 'desktop', goal: 'Stale test' });
+    assert.deepEqual(recorded.steps[1].expect, { ok: true }, 'captured:false step cannot claim a fresh expect.hash');
+    assert.equal(recorded.steps[2].precondition, undefined, 'step after captured:false mutation gets no stale precondition');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  // 3. Mismatched precondition coordinates and unknown done check type fail strict inspection & checkDone.
+  const drifted = desktopTask();
+  drifted.steps[1].precondition.x = 4;
+  drifted.steps[1].precondition.y = 4;
+  const driftedVerify = inspectTaskVerification(drifted);
+  assert.equal(driftedVerify.canReplayStrict, false);
+  assert.deepEqual(driftedVerify.invalidPreconditionSteps, [2]);
+
+  const unknownDone = desktopTask();
+  unknownDone.done.check = { type: 'magic_unknown' };
+  assert.equal(inspectTaskVerification(unknownDone).canReplayStrict, false);
+  assert.equal(checkDone(unknownDone.done, 'desktop', { ok: true }, null).ok, false);
+
+  // 4. AbortSignal cancels replayTask mid-flight without running remaining steps or fallback.
+  const ac = new AbortController();
+  let clickCount = 0;
+  const slowClient = {
+    connect: async () => {},
+    close: async () => {},
+    callTool: async ({ arguments: args }) => {
+      if (args.action === 'open') {
+        ac.abort();
+        return { content: [{ type: 'text', text: '{"ok":true}' }, { type: 'image', data: formScreen().toString('base64'), mimeType: 'image/png' }] };
+      }
+      if (args.action === 'click') clickCount++;
+      return { content: [{ type: 'text', text: '{"ok":true}' }] };
+    },
+  };
+  const abortRes = await replayTask(desktopTask(), { client: slowClient, artifactDir: tmpdir(), signal: ac.signal, fallback: 'codex' });
+  assert.equal(abortRes.ok, false);
+  assert.equal(abortRes.aborted, true);
+  assert.equal(clickCount, 0);
 });

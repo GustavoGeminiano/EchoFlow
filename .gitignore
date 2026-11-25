@@ -8,3 +8,5 @@ coverage/
 artifacts/
 __pycache__/
 native/win-worker/target/
+memories/*.md
+!memories/README.md

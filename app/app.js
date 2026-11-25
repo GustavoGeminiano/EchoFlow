@@ -1,5 +1,8 @@
 const params = new URLSearchParams(window.location.search);
 const APP_TOKEN = params.get('token') ?? '';
+if (params.get('host') === 'native') {
+  document.documentElement.classList.add('is-native-host');
+}
 
 const state = {
   screen: 'new',
@@ -7,6 +10,8 @@ const state = {
   preflight: null,
   harnessChosenManually: false,
   pendingTask: null,
+  selectedMemoryIds: new Set(),
+  memories: [],
   currentRun: null,
   steps: [],
   selectedStepIndex: -1,
@@ -24,19 +29,35 @@ const els = {
   screens: [...document.querySelectorAll('[data-screen-panel]')],
 
   // Preflight / Ambiente
+  preflightCard: document.getElementById('preflight-card'),
   preflightStatusPill: document.getElementById('preflight-status-pill'),
   preflightSummaryText: document.getElementById('preflight-summary-text'),
   preflightRefreshBtn: document.getElementById('preflight-refresh-btn'),
   preflightToggleBtn: document.getElementById('preflight-toggle-btn'),
+  preflightCloseBtn: document.getElementById('preflight-close-btn'),
   preflightChips: document.getElementById('preflight-chips'),
   preflightDrawer: document.getElementById('preflight-drawer'),
   installClaudeBtn: document.getElementById('install-claude-btn'),
+  loginClaudeBtn: document.getElementById('login-claude-btn'),
+  installCodexBtn: document.getElementById('install-codex-btn'),
+  loginCodexBtn: document.getElementById('login-codex-btn'),
+  enableGlobalSpaceBtn: document.getElementById('enable-global-space-btn'),
+  aiAssistSetupBtn: document.getElementById('ai-assist-setup-btn'),
+  aiSetupPanel: document.getElementById('ai-setup-panel'),
   installChromiumBtn: document.getElementById('install-chromium-btn'),
+  memoriesToggleBtn: document.getElementById('memories-toggle-btn'),
   preflightInstallStatus: document.getElementById('preflight-install-status'),
   preflightInstallOutput: document.getElementById('preflight-install-output'),
   preflightConfigForm: document.getElementById('preflight-config-form'),
   cfgClaudeBin: document.getElementById('cfg-claude-bin'),
+  cfgCodexBin: document.getElementById('cfg-codex-bin'),
+  cfgCodexModel: document.getElementById('cfg-codex-model'),
   cfgAgyBin: document.getElementById('cfg-agy-bin'),
+  cfgAnthropicKey: document.getElementById('cfg-anthropic-key'),
+  cfgAnthropicModel: document.getElementById('cfg-anthropic-model'),
+  cfgOpenaiKey: document.getElementById('cfg-openai-key'),
+  cfgCloudBaseUrl: document.getElementById('cfg-cloud-base-url'),
+  cfgCloudModel: document.getElementById('cfg-cloud-model'),
   cfgOllamaUrl: document.getElementById('cfg-ollama-url'),
   cfgLocalModel: document.getElementById('cfg-local-model'),
   saveConfigBtn: document.getElementById('save-config-btn'),
@@ -50,6 +71,8 @@ const els = {
   modeSelect: document.getElementById('mode-select'),
   monitorField: document.getElementById('monitor-field'),
   monitorSelect: document.getElementById('monitor-select'),
+  timeoutSelect: document.getElementById('timeout-select'),
+  virtualMemoriesCheckbox: document.getElementById('virtual-memories-checkbox'),
   monitorHint: document.getElementById('monitor-hint'),
   refreshMonitorsBtn: document.getElementById('refresh-monitors-btn'),
   startTaskBtn: document.getElementById('start-task-btn'),
@@ -57,6 +80,13 @@ const els = {
   // Screen 2: Confirm criterion
   confirmGoalText: document.getElementById('confirm-goal-text'),
   confirmConfigText: document.getElementById('confirm-config-text'),
+  confirmPlanSource: document.getElementById('confirm-plan-source'),
+  confirmMemoriesBox: document.getElementById('confirm-memories-box'),
+  confirmMemoriesList: document.getElementById('confirm-memories-list'),
+  adaptedPromptInput: document.getElementById('adapted-prompt-input'),
+  repreparePlanBtn: document.getElementById('reprepare-plan-btn'),
+  criterionWarningsBox: document.getElementById('criterion-warnings-box'),
+  criterionWarningsList: document.getElementById('criterion-warnings-list'),
   criterionInput: document.getElementById('criterion-input'),
   criterionChecklist: document.getElementById('criterion-checklist'),
   criterionConfirmCheckbox: document.getElementById('criterion-confirm-checkbox'),
@@ -83,7 +113,20 @@ const els = {
   liveLogsPre: document.getElementById('live-logs-pre'),
   saveRunBar: document.getElementById('save-run-bar'),
   saveTaskName: document.getElementById('save-task-name'),
+  learnMemoriesBtn: document.getElementById('learn-memories-btn'),
   saveRunBtn: document.getElementById('save-run-btn'),
+
+  // Screen 6: Memories (.md)
+  memoriesDirHint: document.getElementById('memories-dir-hint'),
+  refreshMemoriesBtn: document.getElementById('refresh-memories-btn'),
+  memoryEditorForm: document.getElementById('memory-editor-form'),
+  memoryIdInput: document.getElementById('memory-id-input'),
+  memoryTitleInput: document.getElementById('memory-title-input'),
+  memoryTagsInput: document.getElementById('memory-tags-input'),
+  memoryBodyInput: document.getElementById('memory-body-input'),
+  memoryNewBtn: document.getElementById('memory-new-btn'),
+  memorySaveBtn: document.getElementById('memory-save-btn'),
+  memoriesList: document.getElementById('memories-list'),
 
   // Screen 4: Saved tasks
   refreshTasksBtn: document.getElementById('refresh-tasks-btn'),
@@ -95,9 +138,14 @@ const els = {
   previewBadges: document.getElementById('preview-badges'),
   previewDoneCard: document.getElementById('preview-done-card'),
   previewDoneCriterion: document.getElementById('preview-done-criterion'),
+  previewVerificationBanner: document.getElementById('preview-verification-banner'),
+  previewVerificationText: document.getElementById('preview-verification-text'),
+  previewRepairBtn: document.getElementById('preview-repair-btn'),
   previewStepsList: document.getElementById('preview-steps-list'),
   previewControls: document.getElementById('preview-controls'),
   replayFallbackSelect: document.getElementById('replay-fallback-select'),
+  previewAllowUnverifiedLabel: document.getElementById('preview-allow-unverified-label'),
+  previewAllowUnverifiedCheckbox: document.getElementById('preview-allow-unverified-checkbox'),
   previewConfirmCheckbox: document.getElementById('preview-confirm-checkbox'),
   previewBackBtn: document.getElementById('preview-back-btn'),
   previewReplayBtn: document.getElementById('preview-replay-btn'),
@@ -153,8 +201,9 @@ function buildAsciiBackdrop() {
 
 function setScreen(screenName, { focusHeading = false } = {}) {
   state.screen = screenName;
+  const navTarget = screenName === 'confirm' ? 'new' : (screenName === 'preview' ? 'saved' : screenName);
   for (const tab of els.navTabs) {
-    const active = tab.dataset.screen === screenName;
+    const active = tab.dataset.screen === navTarget;
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
@@ -171,21 +220,30 @@ function setScreen(screenName, { focusHeading = false } = {}) {
       }
     }
   }
+  if (screenName === 'live' || screenName === 'saved' || screenName === 'memories') {
+    togglePreflightDrawer(false, { restoreFocus: false });
+  }
   if (screenName === 'saved') {
     loadSavedTasks().catch(err => showToast(err.message, true));
+  }
+  if (screenName === 'memories') {
+    loadMemories().catch(err => showToast(err.message, true));
   }
 }
 
 function formatHarness(harness) {
   if (harness === 'claude') return 'Claude Code';
+  if (harness === 'codex') return 'Codex CLI';
   if (harness === 'agy') return 'Antigravity';
-  if (harness === 'local') return 'Ollama local (fast-run)';
-  if (harness === 'replay') return 'Reexecução determinística';
+  if (harness === 'anthropic') return 'Anthropic API direta';
+  if (harness === 'openai') return 'OpenAI / Compatível API';
+  if (harness === 'local') return 'Ollama local (offline)';
+  if (harness === 'replay') return 'Reexecução automática';
   return harness || '—';
 }
 
 function formatMode(mode) {
-  return mode === 'browser' ? 'Navegador fixture' : 'Desktop real';
+  return mode === 'browser' ? 'Ambiente de teste' : 'Computador real';
 }
 
 function formatStatusPt(status) {
@@ -212,17 +270,27 @@ function syncMonitorFieldState() {
   els.monitorSelect.disabled = isBrowser;
   els.refreshMonitorsBtn.disabled = isBrowser;
   if (isBrowser) {
-    els.monitorHint.textContent = 'Seleção de monitor usada apenas no modo Desktop real.';
+    els.monitorHint.textContent = 'Seleção de monitor usada apenas no modo Computador real.';
   } else if (state.monitors.length > 0) {
-    els.monitorHint.textContent = `${state.monitors.length} monitor(es) disponível(is) via list_monitors.`;
+    els.monitorHint.textContent = `${state.monitors.length} monitor(es) disponível(is).`;
   }
 }
 
-function togglePreflightDrawer(open) {
+function togglePreflightDrawer(open, { restoreFocus = true, focusPanel = false } = {}) {
   const isOpen = Boolean(open);
-  els.preflightDrawer.hidden = !isOpen;
+  const wasFocusedInside = Boolean(els.preflightCard && document.activeElement && els.preflightCard.contains(document.activeElement));
+  if (els.preflightCard) els.preflightCard.hidden = !isOpen;
+  if (els.preflightDrawer) els.preflightDrawer.hidden = false;
   els.preflightToggleBtn.setAttribute('aria-expanded', String(isOpen));
-  els.preflightToggleBtn.textContent = isOpen ? 'Ocultar configuração' : 'Configurar caminhos';
+  els.preflightToggleBtn.textContent = isOpen
+    ? 'Fechar configurações'
+    : (state.preflight?.ready === false ? 'Configurar IA' : 'Configurações');
+  if (isOpen && focusPanel && els.preflightCard) {
+    els.preflightCard.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    els.preflightCloseBtn?.focus();
+  } else if (!isOpen && restoreFocus && wasFocusedInside) {
+    els.preflightToggleBtn.focus();
+  }
 }
 
 function createPreflightChip(label, variant = 'subtle', title = '') {
@@ -258,33 +326,54 @@ function renderPreflight(pf, { isInitial = false } = {}) {
   state.preflight = pf;
   const h = pf.harnesses ?? {};
   const claude = h.claude ?? {};
+  const codex = h.codex ?? {};
   const agy = h.agy ?? {};
+  const anthropic = h.anthropic ?? {};
+  const openai = h.openai ?? {};
   const local = h.local ?? {};
+  const secrets = pf.secrets ?? {};
 
   els.preflightStatusPill.className = `pill ${pf.ready ? 'pill-success' : 'pill-warning'}`;
   els.preflightStatusPill.textContent = pf.ready ? 'Ambiente pronto' : 'Configuração necessária';
   els.preflightSummaryText.textContent = pf.ready
     ? `Pronto com ${formatHarness(pf.recommendedHarness)} · ${pf.desktop?.note || ''}`
-    : 'Nenhum harness de IA detectado ainda. Instale o Claude Code localmente ou informe o caminho abaixo.';
+    : ((claude.available && claude.needsLogin) || (codex.available && codex.needsLogin)
+      ? 'CLI instalado, mas sem login ativo. Use o botão "Entrar" no navegador ou informe uma API Key abaixo.'
+      : 'Nenhum motor de IA pronto ainda. Instale o Codex/Claude localmente, entre com sua conta ou informe uma chave de API.');
 
   els.preflightChips.textContent = '';
+  const claudeLabel = !claude.available
+    ? 'Claude Code (ausente)'
+    : (claude.needsLogin ? 'Claude Code (login pendente)' : (claude.authenticated ? 'Claude Code (logado)' : 'Claude Code'));
+  const claudeVariant = !claude.available ? 'subtle' : (claude.needsLogin ? 'warning' : 'success');
+  const codexLabel = !codex.available
+    ? 'Codex CLI (ausente)'
+    : (codex.needsLogin ? 'Codex CLI (login pendente)' : (codex.authenticated ? `Codex (${codex.authMethod || 'logado'})` : 'Codex CLI'));
+  const codexVariant = !codex.available ? 'subtle' : (codex.needsLogin ? 'warning' : 'success');
   els.preflightChips.append(
     createPreflightChip(`Node ${pf.node?.version ?? '?'}`, pf.node?.ok ? 'success' : 'danger', pf.node?.path || ''),
     createPreflightChip(pf.build?.distReady ? 'Build pronto' : 'Build pendente', pf.build?.distReady ? 'success' : 'danger'),
     createPreflightChip(
       pf.build?.rustWorker ? 'Desktop Rust' : `Desktop ${pf.desktop?.sessionType || pf.platform}`,
-      pf.desktop?.ready ? 'success' : 'warning',
+      pf.desktop?.ready ? (pf.desktop?.fullReady === false ? 'warning' : 'success') : 'warning',
       pf.desktop?.note || '',
     ),
-    createPreflightChip(
-      `Claude Code${claude.available ? '' : ' (ausente)'}`,
-      claude.available ? 'success' : 'subtle',
-      claude.path || claude.error || '',
-    ),
+    createPreflightChip(claudeLabel, claudeVariant, claude.hint || claude.path || claude.error || ''),
+    createPreflightChip(codexLabel, codexVariant, codex.hint || codex.path || codex.error || ''),
     createPreflightChip(
       `Antigravity (agy)${agy.available ? '' : ' (ausente)'}`,
       agy.available ? 'success' : 'subtle',
       agy.path || agy.error || '',
+    ),
+    createPreflightChip(
+      anthropic.available ? `Anthropic API (${secrets.anthropicApiKeyHint || 'ativa'})` : 'Anthropic API (sem chave)',
+      anthropic.available ? 'success' : 'subtle',
+      anthropic.hint || '',
+    ),
+    createPreflightChip(
+      openai.available ? `OpenAI API (${secrets.openaiApiKeyHint || 'ativa'})` : 'OpenAI API (sem chave)',
+      openai.available ? 'success' : 'subtle',
+      openai.hint || '',
     ),
     createPreflightChip(
       local.available ? `Ollama (${local.model})` : 'Ollama local (offline)',
@@ -292,66 +381,137 @@ function renderPreflight(pf, { isInitial = false } = {}) {
       local.url || '',
     ),
     createPreflightChip(
-      pf.playwright?.chromiumInstalled ? 'Chromium Playwright' : (pf.browser ? `App: ${pf.browser.name}` : 'Chromium ausente'),
-      (pf.playwright?.chromiumInstalled || pf.browser) ? 'success' : 'warning',
+      pf.playwright?.chromiumInstalled ? 'Navegador de teste' : (pf.browser ? `Navegador: ${pf.browser.name}` : 'Janela nativa ativa'),
+      'success',
       pf.playwright?.executablePath || pf.browser?.command || '',
     ),
+    ...(pf.platform === 'linux' && pf.desktop
+      ? [createPreflightChip(
+          pf.desktop.globalSpaceReady ? 'Espaço global: ativo' : 'Espaço global: só no app',
+          pf.desktop.globalSpaceReady ? 'success' : 'warning',
+          pf.desktop.globalSpaceReady
+            ? 'Pressionar Espaço em qualquer janela para o agente imediatamente.'
+            : 'Ative para que Espaço funcione mesmo com outros apps em foco no Wayland.',
+        )]
+      : []),
   );
 
   // Annotate harness selector options and pick recommended harness on first load.
   const opts = [...els.harnessSelect.options];
   const optClaude = opts.find(o => o.value === 'claude');
+  const optCodex = opts.find(o => o.value === 'codex');
   const optAgy = opts.find(o => o.value === 'agy');
+  const optAnthropic = opts.find(o => o.value === 'anthropic');
+  const optOpenai = opts.find(o => o.value === 'openai');
   const optLocal = opts.find(o => o.value === 'local');
-  if (optClaude) optClaude.textContent = `Claude Code (${claude.available ? 'pronto' : 'não instalado'})`;
+  if (optClaude) {
+    optClaude.textContent = `Claude Code (${!claude.available ? 'não instalado' : (claude.needsLogin ? 'login pendente' : 'pronto')})`;
+  }
+  if (optCodex) {
+    optCodex.textContent = `Codex CLI (${!codex.available ? 'não instalado' : (codex.needsLogin ? 'login pendente' : 'pronto')})`;
+  }
   if (optAgy) optAgy.textContent = `Antigravity (agy) (${agy.available ? 'pronto' : 'não instalado'})`;
-  if (optLocal) optLocal.textContent = `Ollama local (fast-run) (${local.available ? `pronto · ${local.model}` : 'não detectado'})`;
+  if (optAnthropic) optAnthropic.textContent = `Anthropic API direta (${anthropic.available ? `pronta · ${anthropic.model}` : 'sem chave'})`;
+  if (optOpenai) optOpenai.textContent = `OpenAI / Compatível API (${openai.available ? `pronta · ${openai.model}` : 'sem chave'})`;
+  if (optLocal) optLocal.textContent = `Ollama local (offline) (${local.available ? `pronto · ${local.model}` : 'não detectado'})`;
 
   if (!state.harnessChosenManually && pf.recommendedHarness) {
     els.harnessSelect.value = pf.recommendedHarness;
   }
 
-  // Sync config form inputs from persisted app-config.json
+  const fbOpts = [...(els.replayFallbackSelect?.options ?? [])];
+  const fbCodex = fbOpts.find(o => o.value === 'codex');
+  const fbClaude = fbOpts.find(o => o.value === 'claude');
+  const fbAgy = fbOpts.find(o => o.value === 'agy');
+  if (fbCodex) {
+    fbCodex.textContent = `Codex CLI (${!codex.available ? 'não instalado' : (codex.needsLogin ? 'login pendente' : 'pronto')})`;
+  }
+  if (fbClaude) {
+    fbClaude.textContent = `Claude Code (${!claude.available ? 'não instalado' : (claude.needsLogin ? 'login pendente' : 'pronto')})`;
+  }
+  if (fbAgy) {
+    fbAgy.textContent = `Antigravity (agy) (${agy.available ? 'pronto' : 'não instalado'})`;
+  }
+
+  // Sync config form inputs from persisted app-config.json (never prefill raw API secrets).
   const cfg = pf.config ?? {};
   els.cfgClaudeBin.value = cfg.claudeBin ?? '';
+  els.cfgCodexBin.value = cfg.codexBin ?? '';
+  els.cfgCodexModel.value = cfg.codexModel ?? '';
   els.cfgAgyBin.value = cfg.agyBin ?? '';
+  els.cfgAnthropicKey.value = '';
+  els.cfgAnthropicKey.placeholder = secrets.anthropicApiKeyConfigured
+    ? `Já configurada (${secrets.anthropicApiKeyHint}) — deixe em branco para manter`
+    : 'sk-ant-… (opcional; diferente da assinatura Claude Pro)';
+  els.cfgAnthropicModel.value = cfg.anthropicModel ?? '';
+  els.cfgOpenaiKey.value = '';
+  els.cfgOpenaiKey.placeholder = secrets.openaiApiKeyConfigured
+    ? `Já configurada (${secrets.openaiApiKeyHint}) — deixe em branco para manter`
+    : 'sk-… (OpenAI, OpenRouter, Gemini compatível)';
+  els.cfgCloudBaseUrl.value = cfg.cloudBaseUrl ?? '';
+  els.cfgCloudModel.value = cfg.cloudModel ?? '';
   els.cfgOllamaUrl.value = cfg.ollamaUrl ?? '';
   els.cfgLocalModel.value = cfg.localVlmModel ?? '';
 
   els.installClaudeBtn.textContent = claude.available ? 'Reinstalar Claude Code local' : 'Instalar Claude Code localmente';
-  els.installClaudeBtn.className = `btn btn-sm ${claude.available ? 'btn-ghost' : 'btn-primary'}`;
-  els.installChromiumBtn.textContent = pf.playwright?.chromiumInstalled ? 'Reinstalar Chromium (fixture)' : 'Instalar Chromium (fixture)';
+  els.installClaudeBtn.className = `btn btn-sm ${claude.available && !claude.needsLogin ? 'btn-ghost' : 'btn-primary'}`;
+  els.loginClaudeBtn.hidden = !claude.available;
+  els.loginClaudeBtn.textContent = claude.needsLogin ? 'Entrar com Claude (navegador)' : 'Reconectar conta Claude';
+  els.loginClaudeBtn.className = `btn btn-sm ${claude.needsLogin ? 'btn-primary' : 'btn-ghost'}`;
+
+  els.installCodexBtn.textContent = codex.available ? 'Reinstalar Codex local' : 'Instalar Codex localmente';
+  els.installCodexBtn.className = `btn btn-sm ${codex.available && !codex.needsLogin ? 'btn-ghost' : 'btn-primary'}`;
+  els.loginCodexBtn.hidden = !codex.available;
+  els.loginCodexBtn.textContent = codex.needsLogin ? 'Entrar com ChatGPT (Codex)' : 'Reconectar conta ChatGPT';
+  els.loginCodexBtn.className = `btn btn-sm ${codex.needsLogin ? 'btn-primary' : 'btn-ghost'}`;
+
+  els.installChromiumBtn.textContent = pf.playwright?.chromiumInstalled ? 'Reinstalar navegador de teste' : 'Instalar navegador de teste';
+  if (els.enableGlobalSpaceBtn) {
+    els.enableGlobalSpaceBtn.hidden = !(pf.platform === 'linux' && pf.desktop && pf.desktop.globalSpaceReady === false);
+  }
+  if (els.aiAssistSetupBtn) {
+    els.aiAssistSetupBtn.hidden = !pf.ready;
+  }
 
   els.preflightHints.textContent = '';
-  if (!pf.desktop?.ready && pf.desktop?.installCmd) {
+  if ((!pf.desktop?.ready || pf.desktop?.fullReady === false) && pf.desktop?.installCmd) {
     appendHintBox(els.preflightHints, 'Ubuntu Wayland — dependências do desktop:', [
       { text: pf.desktop.note },
       { code: pf.desktop.installCmd },
     ]);
   }
+  if (pf.platform === 'linux' && pf.desktop && pf.desktop.globalSpaceReady === false && pf.desktop.globalSpaceCmd) {
+    appendHintBox(els.preflightHints, 'Parada global com Espaço em qualquer janela (Wayland):', [
+      { text: 'Por segurança do Wayland, ler a tecla Espaço fora da janela do EchoFlow (apps nativos como Firefox/GTK/Terminal) exige acesso de leitura em /dev/input/event*. Para ativar agora e permanentemente:' },
+      { code: pf.desktop.globalSpaceCmd },
+    ]);
+  }
   if (!pf.ready) {
-    appendHintBox(els.preflightHints, 'Como preparar este PC rapidamente:', [
-      { text: '1) Clique em "Instalar Claude Code localmente" acima (instala em artifacts/tools sem alterar o sistema global) e depois faça login com "claude" no terminal, OU' },
-      { text: '2) Se já usa Antigravity CLI (agy) ou Claude Code, informe o caminho completo do executável acima e salve, OU' },
-      { text: '3) Inicie o Ollama localmente (ollama pull lfm3-vl) e selecione "Ollama local (fast-run)".' },
+    appendHintBox(els.preflightHints, 'Como preparar este PC rapidamente (escolha apenas UMA opção):', [
+      { text: '1) Assinatura ChatGPT Plus/Pro ou Claude Pro/Max: instale Codex ou Claude em 1 clique e faça login — sem terminal.' },
+      { text: '2) Chave de API: cole sua OPENAI_API_KEY ou ANTHROPIC_API_KEY acima e salve.' },
+      { text: '3) Offline: inicie o Ollama localmente (ollama pull lfm3-vl) e selecione "Ollama local (offline)". Reexecutar automações salvas em Salvas não exige IA.' },
     ]);
   }
   if (pf.mcpCommands) {
     appendHintBox(els.preflightHints, 'Comandos MCP para esta máquina (se for conectar no terminal):', [
       { code: pf.mcpCommands.claude },
+      ...(pf.mcpCommands.codex ? [{ code: pf.mcpCommands.codex }] : []),
       { code: pf.mcpCommands.agy },
     ]);
   }
 
-  if (isInitial && !pf.ready) {
-    togglePreflightDrawer(true);
+  if (isInitial) {
+    togglePreflightDrawer(!pf.ready);
+  } else if (els.preflightCard?.hidden) {
+    togglePreflightDrawer(false);
   }
 }
 
-async function loadPreflight({ isInitial = false } = {}) {
+async function loadPreflight({ isInitial = false, refresh = false } = {}) {
   els.preflightRefreshBtn.disabled = true;
   try {
-    const pf = await apiRequest('/api/preflight');
+    const pf = await apiRequest(`/api/preflight${refresh ? '?refresh=1' : ''}`);
     renderPreflight(pf, { isInitial });
   } catch (error) {
     els.preflightStatusPill.className = 'pill pill-danger';
@@ -362,12 +522,114 @@ async function loadPreflight({ isInitial = false } = {}) {
   }
 }
 
+function setPreflightBusy(busy) {
+  els.installClaudeBtn.disabled = busy;
+  els.loginClaudeBtn.disabled = busy;
+  els.installCodexBtn.disabled = busy;
+  els.loginCodexBtn.disabled = busy;
+  if (els.enableGlobalSpaceBtn) els.enableGlobalSpaceBtn.disabled = busy;
+  if (els.aiAssistSetupBtn) els.aiAssistSetupBtn.disabled = busy;
+  els.installChromiumBtn.disabled = busy;
+}
+
+function renderAiSetupPanel(plan) {
+  if (!els.aiSetupPanel) return;
+  els.aiSetupPanel.textContent = '';
+  const head = document.createElement('strong');
+  head.textContent = plan.engine
+    ? `Diagnóstico (${formatHarness(plan.engine)}${plan.source === 'heuristic' ? ' · local' : ''}): ${plan.summary}`
+    : plan.summary;
+  els.aiSetupPanel.appendChild(head);
+
+  const recs = Array.isArray(plan.recommendations) ? plan.recommendations : [];
+  if (recs.length === 0) {
+    const p = document.createElement('span');
+    p.className = 'muted small';
+    p.textContent = 'Nenhuma ação pendente.';
+    els.aiSetupPanel.appendChild(p);
+  } else {
+    for (const rec of recs) {
+      const row = document.createElement('div');
+      row.className = 'label-row';
+      const copy = document.createElement('span');
+      copy.className = 'small';
+      copy.textContent = `${rec.title} — ${rec.reason}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = 'Aplicar';
+      btn.addEventListener('click', () => handleApplySetupAction(rec, btn));
+      row.append(copy, btn);
+      els.aiSetupPanel.appendChild(row);
+    }
+  }
+  els.aiSetupPanel.hidden = false;
+}
+
+async function handleAiAssistSetup() {
+  setPreflightBusy(true);
+  els.preflightInstallStatus.textContent = 'Analisando outros motores com ajuda da IA…';
+  try {
+    const res = await apiRequest('/api/preflight/ai-assist', {
+      method: 'POST',
+      body: { sourceEngine: state.preflight?.recommendedHarness || '' },
+    });
+    renderAiSetupPanel(res);
+    els.preflightInstallStatus.textContent = 'Diagnóstico pronto.';
+  } catch (error) {
+    els.preflightInstallStatus.textContent = `Falha no diagnóstico: ${error.message}`;
+    showToast(error.message, true);
+  } finally {
+    setPreflightBusy(false);
+  }
+}
+
+async function handleApplySetupAction(rec, btn) {
+  if (btn) btn.disabled = true;
+  setPreflightBusy(true);
+  els.preflightInstallStatus.textContent = `Executando: ${rec.title}…`;
+  try {
+    const res = await apiRequest('/api/preflight/ai-apply', {
+      method: 'POST',
+      body: { action: rec.action, target: rec.target, params: rec.params || {} },
+    });
+    if (res.preflight) renderPreflight(res.preflight);
+    if (btn) btn.textContent = 'Aplicado ✓';
+    els.preflightInstallStatus.textContent = res.message || `${rec.title} concluído.`;
+    showToast(res.message || `${rec.title} aplicado!`);
+  } catch (error) {
+    if (btn) btn.disabled = false;
+    els.preflightInstallStatus.textContent = `Falha: ${error.message}`;
+    showToast(error.message, true);
+  } finally {
+    setPreflightBusy(false);
+  }
+}
+
+async function handleEnableGlobalSpace() {
+  setPreflightBusy(true);
+  els.preflightInstallStatus.textContent = 'Aguardando autorização do sistema para liberar a tecla Espaço global…';
+  els.preflightInstallOutput.hidden = true;
+  try {
+    const res = await apiRequest('/api/preflight/enable-global-space', { method: 'POST', body: {} });
+    if (res.preflight) renderPreflight(res.preflight);
+    els.preflightInstallStatus.textContent = res.message || 'Espaço global ativado.';
+    showToast(res.message || 'Parada global com Espaço ativada!');
+  } catch (error) {
+    els.preflightInstallStatus.textContent = `Falha: ${error.message}`;
+    showToast(error.message, true);
+  } finally {
+    setPreflightBusy(false);
+  }
+}
+
 async function handleInstallTool(target) {
-  els.installClaudeBtn.disabled = true;
-  els.installChromiumBtn.disabled = true;
+  setPreflightBusy(true);
   els.preflightInstallStatus.textContent = target === 'claude'
-    ? 'Instalando @anthropic-ai/claude-code em artifacts/tools…'
-    : 'Baixando Chromium do Playwright…';
+    ? 'Instalando @anthropic-ai/claude-code em tools…'
+    : (target === 'codex'
+      ? 'Instalando @openai/codex em tools…'
+      : 'Baixando Chromium do Playwright…');
   els.preflightInstallOutput.hidden = true;
   try {
     const res = await apiRequest('/api/preflight/install', {
@@ -380,13 +642,37 @@ async function handleInstallTool(target) {
     }
     if (res.preflight) renderPreflight(res.preflight);
     els.preflightInstallStatus.textContent = 'Instalação concluída.';
-    showToast(target === 'claude' ? 'Claude Code instalado localmente em artifacts/tools.' : 'Chromium instalado.');
+    showToast(target === 'chromium' ? 'Chromium instalado.' : `${formatHarness(target)} instalado localmente.`);
   } catch (error) {
     els.preflightInstallStatus.textContent = `Falha: ${error.message}`;
     showToast(error.message, true);
   } finally {
-    els.installClaudeBtn.disabled = false;
-    els.installChromiumBtn.disabled = false;
+    setPreflightBusy(false);
+  }
+}
+
+async function handleLoginHarness(target) {
+  setPreflightBusy(true);
+  const label = target === 'codex' ? 'ChatGPT / Codex' : 'Claude';
+  els.preflightInstallStatus.textContent = `Abrindo login oficial do ${label} no navegador… conclua a autenticação para continuar.`;
+  els.preflightInstallOutput.hidden = true;
+  try {
+    const res = await apiRequest('/api/preflight/login', {
+      method: 'POST',
+      body: { target },
+    });
+    if (res.output) {
+      els.preflightInstallOutput.textContent = res.output;
+      els.preflightInstallOutput.hidden = false;
+    }
+    if (res.preflight) renderPreflight(res.preflight);
+    els.preflightInstallStatus.textContent = res.authenticated ? `Conta ${label} conectada!` : 'Fluxo de login encerrado.';
+    showToast(res.authenticated ? `Login com ${label} concluído!` : 'Verifique se o login no navegador foi concluído.', !res.authenticated);
+  } catch (error) {
+    els.preflightInstallStatus.textContent = `Falha no login: ${error.message}`;
+    showToast(error.message, true);
+  } finally {
+    setPreflightBusy(false);
   }
 }
 
@@ -394,17 +680,26 @@ async function handleSavePreflightConfig(event) {
   event.preventDefault();
   els.saveConfigBtn.disabled = true;
   try {
+    const body = {
+      claudeBin: els.cfgClaudeBin.value,
+      codexBin: els.cfgCodexBin.value,
+      codexModel: els.cfgCodexModel.value,
+      agyBin: els.cfgAgyBin.value,
+      anthropicModel: els.cfgAnthropicModel.value,
+      cloudBaseUrl: els.cfgCloudBaseUrl.value,
+      cloudModel: els.cfgCloudModel.value,
+      ollamaUrl: els.cfgOllamaUrl.value,
+      localVlmModel: els.cfgLocalModel.value,
+    };
+    if (els.cfgAnthropicKey.value.trim()) body.anthropicApiKey = els.cfgAnthropicKey.value.trim();
+    if (els.cfgOpenaiKey.value.trim()) body.openaiApiKey = els.cfgOpenaiKey.value.trim();
+
     const res = await apiRequest('/api/preflight/config', {
       method: 'POST',
-      body: {
-        claudeBin: els.cfgClaudeBin.value,
-        agyBin: els.cfgAgyBin.value,
-        ollamaUrl: els.cfgOllamaUrl.value,
-        localVlmModel: els.cfgLocalModel.value,
-      },
+      body,
     });
     if (res.preflight) renderPreflight(res.preflight);
-    showToast('Configuração de caminhos salva em artifacts/app-config.json.');
+    showToast('Configuração salva.');
   } catch (error) {
     showToast(error.message, true);
   } finally {
@@ -452,6 +747,76 @@ function updateConfirmButtonState() {
   els.confirmStartBtn.disabled = !ready;
 }
 
+function renderConfirmMemories(plan) {
+  if (!els.confirmMemoriesBox || !els.confirmMemoriesList) return;
+  const candidates = Array.isArray(plan.candidateMemories) ? plan.candidateMemories : [];
+  const selectedIds = new Set((plan.selectedMemories ?? []).map(m => m.id));
+  state.selectedMemoryIds = selectedIds;
+  els.confirmMemoriesList.textContent = '';
+
+  if (candidates.length === 0) {
+    els.confirmMemoriesBox.hidden = true;
+    return;
+  }
+
+  for (const mem of candidates) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    const active = selectedIds.has(mem.id);
+    chip.className = `chip${active ? ' is-selected' : ''}`;
+    chip.textContent = `${active ? '✓ ' : '+ '}${mem.title} (${mem.id}.md)`;
+    chip.title = (mem.bullets ?? []).slice(0, 3).join(' · ') || mem.body || '';
+    chip.addEventListener('click', () => {
+      if (state.selectedMemoryIds.has(mem.id)) state.selectedMemoryIds.delete(mem.id);
+      else state.selectedMemoryIds.add(mem.id);
+      const nowActive = state.selectedMemoryIds.has(mem.id);
+      chip.classList.toggle('is-selected', nowActive);
+      chip.textContent = `${nowActive ? '✓ ' : '+ '}${mem.title} (${mem.id}.md)`;
+      els.criterionConfirmCheckbox.checked = false;
+      updateConfirmButtonState();
+    });
+    els.confirmMemoriesList.appendChild(chip);
+  }
+  els.confirmMemoriesBox.hidden = false;
+}
+
+async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs = 1800000, virtualMemories = false, currentAdaptedPrompt = '', feedback = '' }) {
+  const plan = await apiRequest('/api/plan/prepare', {
+    method: 'POST',
+    body: { goal, harness, mode, monitor, profile, currentAdaptedPrompt, feedback },
+  });
+  state.pendingTask = { goal, harness, mode, monitor, profile, timeoutMs, virtualMemories: Boolean(virtualMemories) };
+  els.confirmGoalText.textContent = plan.goal;
+  const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
+  els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profile}`;
+  if (els.confirmPlanSource) {
+    els.confirmPlanSource.textContent = plan.source === 'ai'
+      ? `Adaptado por ${formatHarness(harness)}`
+      : `Modo heurístico (${formatHarness(harness)} indisponível)`;
+  }
+  renderConfirmMemories(plan);
+  if (els.adaptedPromptInput) {
+    els.adaptedPromptInput.value = plan.adaptedPrompt || '';
+  }
+  els.criterionWarningsList.textContent = '';
+  const warnings = Array.isArray(plan.warnings) ? plan.warnings : [];
+  for (const w of warnings) {
+    const li = document.createElement('li');
+    li.textContent = w;
+    els.criterionWarningsList.appendChild(li);
+  }
+  els.criterionWarningsBox.hidden = warnings.length === 0;
+  els.criterionInput.value = plan.criterion;
+  els.criterionChecklist.textContent = '';
+  for (const item of plan.checklist ?? []) {
+    const li = document.createElement('li');
+    li.textContent = item;
+    els.criterionChecklist.appendChild(li);
+  }
+  els.criterionConfirmCheckbox.checked = false;
+  updateConfirmButtonState();
+}
+
 async function handleNewTaskSubmit(event) {
   event.preventDefault();
   const goal = els.goalInput.value.trim();
@@ -464,37 +829,46 @@ async function handleNewTaskSubmit(event) {
   const mode = els.modeSelect.value;
   const monitor = Number.parseInt(els.monitorSelect.value, 10) || 0;
   const profile = els.profileSelect?.value || 'balanced';
+  const rawTimeout = els.timeoutSelect?.value;
+  const parsedTimeout = rawTimeout === undefined || rawTimeout === '' ? 1800000 : Number.parseInt(rawTimeout, 10);
+  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout >= 0 ? parsedTimeout : 1800000;
+  const virtualMemories = Boolean(els.virtualMemoriesCheckbox?.checked);
 
+  const origLabel = els.startTaskBtn.textContent;
   els.startTaskBtn.disabled = true;
+  els.startTaskBtn.textContent = `Adaptando com ${formatHarness(harness)}…`;
   try {
-    const proposal = await apiRequest('/api/criterion/propose', {
-      method: 'POST',
-      body: { goal, mode, monitor },
-    });
-    state.pendingTask = { goal, harness, mode, monitor, profile };
-    els.confirmGoalText.textContent = proposal.goal;
-    const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
-    els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profile}`;
-    els.criterionInput.value = proposal.criterion;
-    els.criterionChecklist.textContent = '';
-    for (const item of proposal.checklist ?? []) {
-      const li = document.createElement('li');
-      li.textContent = item;
-      els.criterionChecklist.appendChild(li);
-    }
-    els.criterionConfirmCheckbox.checked = false;
-    updateConfirmButtonState();
+    await prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs, virtualMemories });
     setScreen('confirm', { focusHeading: true });
   } catch (error) {
     showToast(error.message, true);
   } finally {
     els.startTaskBtn.disabled = false;
+    els.startTaskBtn.textContent = origLabel;
+  }
+}
+
+async function handleRepreparePlan() {
+  if (!state.pendingTask || !els.repreparePlanBtn) return;
+  els.repreparePlanBtn.disabled = true;
+  try {
+    await prepareAndRenderConfirm({
+      ...state.pendingTask,
+      currentAdaptedPrompt: els.adaptedPromptInput?.value || '',
+      feedback: 'Refinar o plano mantendo foco em concluir todas as etapas sem parar em telas intermediárias.',
+    });
+    showToast(`Prompt reajustado por ${formatHarness(state.pendingTask.harness)}.`);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    els.repreparePlanBtn.disabled = false;
   }
 }
 
 async function handleConfirmAndStart() {
   if (!state.pendingTask) return;
   const criterion = els.criterionInput.value.trim();
+  const adaptedPrompt = els.adaptedPromptInput?.value.trim() || '';
   if (!criterion || !els.criterionConfirmCheckbox.checked) return;
 
   els.confirmStartBtn.disabled = true;
@@ -504,6 +878,8 @@ async function handleConfirmAndStart() {
       body: {
         ...state.pendingTask,
         criterion,
+        adaptedPrompt,
+        selectedMemoryIds: [...state.selectedMemoryIds],
         criterionConfirmed: true,
       },
     });
@@ -532,7 +908,8 @@ function renderRunHeader(run) {
   applyStatusPill(els.liveStatusBadge, run.status);
   applyStatusPill(els.globalStatus, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
-  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}`;
+  const vmPart = run.virtualMemories ? ' · Memórias virtuais' : '';
+  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}${vmPart}`;
   els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
   els.liveRunIdLabel.textContent = run.id;
   els.stopRunBtn.disabled = run.status !== 'running';
@@ -565,6 +942,59 @@ function formatStepParams(paramsObj) {
   return entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' · ');
 }
 
+function buildStepListItem(step, index) {
+  const li = document.createElement('li');
+  li.dataset.stepIndex = String(index);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'step-row';
+  if (index === state.selectedStepIndex) btn.classList.add('is-selected');
+
+  const top = document.createElement('div');
+  top.className = 'step-row-top';
+  const actionSpan = document.createElement('span');
+  actionSpan.className = 'step-action';
+  actionSpan.textContent = `#${step.step} ${step.action}`;
+
+  const badge = document.createElement('span');
+  badge.className = `pill ${step.ok ? 'pill-success' : 'pill-danger'}`;
+  badge.textContent = step.ok
+    ? (typeof step.durationMs === 'number' ? `${step.durationMs} ms` : 'ok')
+    : 'erro';
+
+  top.append(actionSpan, badge);
+
+  const detail = document.createElement('div');
+  detail.className = 'step-params';
+  detail.textContent = step.error ? `Erro: ${step.error}` : formatStepParams(step.params);
+
+  btn.append(top, detail);
+  btn.addEventListener('click', () => {
+    state.selectedStepIndex = index;
+    els.followLiveCheckbox.checked = false;
+    updateStepSelectionClasses();
+    if (step.screenshotUrl) showScreenshotForStep(step);
+  });
+  li.appendChild(btn);
+  return li;
+}
+
+function updateStepSelectionClasses() {
+  const buttons = els.liveStepsList.querySelectorAll('.step-row');
+  buttons.forEach((btn, idx) => {
+    btn.classList.toggle('is-selected', idx === state.selectedStepIndex);
+  });
+}
+
+function appendLiveStep(step) {
+  const empty = els.liveStepsList.querySelector('.empty-item');
+  if (empty) empty.remove();
+  const idx = state.steps.length - 1;
+  els.liveStepsList.appendChild(buildStepListItem(step, idx));
+  els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
+  updateStepSelectionClasses();
+}
+
 function renderLiveSteps() {
   els.liveStepsList.textContent = '';
   els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
@@ -575,43 +1005,11 @@ function renderLiveSteps() {
     els.liveStepsList.appendChild(li);
     return;
   }
-
+  const frag = document.createDocumentFragment();
   for (let i = 0; i < state.steps.length; i++) {
-    const step = state.steps[i];
-    const li = document.createElement('li');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'step-row';
-    if (i === state.selectedStepIndex) btn.classList.add('is-selected');
-
-    const top = document.createElement('div');
-    top.className = 'step-row-top';
-    const actionSpan = document.createElement('span');
-    actionSpan.className = 'step-action';
-    actionSpan.textContent = `#${step.step} ${step.action}`;
-
-    const badge = document.createElement('span');
-    badge.className = `pill ${step.ok ? 'pill-success' : 'pill-danger'}`;
-    badge.textContent = step.ok
-      ? (typeof step.durationMs === 'number' ? `${step.durationMs} ms` : 'ok')
-      : 'erro';
-
-    top.append(actionSpan, badge);
-
-    const detail = document.createElement('div');
-    detail.className = 'step-params';
-    detail.textContent = step.error ? `Erro: ${step.error}` : formatStepParams(step.params);
-
-    btn.append(top, detail);
-    btn.addEventListener('click', () => {
-      state.selectedStepIndex = i;
-      els.followLiveCheckbox.checked = false;
-      renderLiveSteps();
-      if (step.screenshotUrl) showScreenshotForStep(step);
-    });
-    li.appendChild(btn);
-    els.liveStepsList.appendChild(li);
+    frag.appendChild(buildStepListItem(state.steps[i], i));
   }
+  els.liveStepsList.appendChild(frag);
 }
 
 function attachToRun(run) {
@@ -620,6 +1018,8 @@ function attachToRun(run) {
   state.steps = [];
   state.selectedStepIndex = -1;
   state.logs = [];
+  els.saveRunBtn.disabled = false;
+  els.saveRunBtn.textContent = 'Salvar automação';
   els.liveLogsPre.textContent = 'Sem saída ainda.';
   els.liveScreenshotImg.hidden = true;
   els.screenshotPlaceholder.hidden = false;
@@ -641,20 +1041,29 @@ function attachToRun(run) {
   es.addEventListener('step', evt => {
     const step = JSON.parse(evt.data);
     const exists = state.steps.some(s => s.index === step.index);
-    if (!exists) state.steps.push(step);
-    if (els.followLiveCheckbox.checked) {
-      state.selectedStepIndex = state.steps.length - 1;
-      if (step.screenshotUrl) showScreenshotForStep(step);
+    if (!exists) {
+      state.steps.push(step);
+      if (els.followLiveCheckbox.checked) {
+        state.selectedStepIndex = state.steps.length - 1;
+        if (step.screenshotUrl) showScreenshotForStep(step);
+      }
+      appendLiveStep(step);
+      renderRunHeader(state.currentRun);
     }
-    renderLiveSteps();
-    renderRunHeader(state.currentRun);
   });
 
   es.addEventListener('output', evt => {
     const log = JSON.parse(evt.data);
-    state.logs.push(`[${log.stream}] ${log.text}`);
-    if (state.logs.length > 120) state.logs.shift();
-    els.liveLogsPre.textContent = state.logs.join('');
+    const line = `[${log.stream}] ${log.text}`;
+    state.logs.push(line);
+    if (state.logs.length > 120) {
+      state.logs.shift();
+      els.liveLogsPre.textContent = state.logs.join('');
+    } else if (state.logs.length === 1) {
+      els.liveLogsPre.textContent = line;
+    } else {
+      els.liveLogsPre.appendChild(document.createTextNode(line));
+    }
   });
 
   es.addEventListener('done', evt => {
@@ -702,12 +1111,149 @@ async function handleSaveRun() {
       method: 'POST',
       body: { name },
     });
-    showToast(`Tarefa salva em ${saved.filename} (${saved.task.steps.length} passos).`);
+    els.saveRunBtn.textContent = 'Salva ✓';
+    showToast(`Automação salva em ${saved.filename} (${saved.task.steps.length} passos). Acesse na aba "Salvas".`);
     await loadSavedTasks();
+  } catch (error) {
+    els.saveRunBtn.disabled = false;
+    showToast(error.message, true);
+  }
+}
+
+async function handleLearnFromRun() {
+  if (!state.currentRun || !els.learnMemoriesBtn) return;
+  els.learnMemoriesBtn.disabled = true;
+  try {
+    const res = await apiRequest(`/api/runs/${encodeURIComponent(state.currentRun.id)}/learn`, {
+      method: 'POST',
+      body: { autoSave: true },
+    });
+    const count = (res.proposals ?? []).length;
+    if (count === 0) {
+      showToast('Nenhuma lição durável nova detectada nesta execução.');
+    } else {
+      const names = res.proposals.map(p => `${p.id}.md`).join(', ');
+      showToast(`Memórias atualizadas (${names}). Veja em "Memórias (.md)".`);
+      await loadMemories().catch(() => {});
+    }
   } catch (error) {
     showToast(error.message, true);
   } finally {
-    els.saveRunBtn.disabled = false;
+    els.learnMemoriesBtn.disabled = false;
+  }
+}
+
+function clearMemoryForm() {
+  if (!els.memoryIdInput) return;
+  els.memoryIdInput.value = '';
+  els.memoryTitleInput.value = '';
+  els.memoryTagsInput.value = '';
+  els.memoryBodyInput.value = '';
+}
+
+async function loadMemories() {
+  if (!els.memoriesList) return;
+  const data = await apiRequest('/api/memories');
+  state.memories = data.memories ?? [];
+  if (els.memoriesDirHint && data.memoriesDir) {
+    els.memoriesDirHint.textContent = `Arquivos .md salvos em ${data.memoriesDir}. Selecionados automaticamente ao preparar tarefas.`;
+  }
+  els.memoriesList.textContent = '';
+  if (state.memories.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'glass-card empty-card';
+    const p = document.createElement('p');
+    p.textContent = 'Nenhuma memória .md salva ainda. Crie uma acima ou extraia lições após uma execução.';
+    empty.appendChild(p);
+    els.memoriesList.appendChild(empty);
+    return;
+  }
+  for (const mem of state.memories) {
+    const card = document.createElement('article');
+    card.className = 'glass-card task-card';
+    const body = document.createElement('div');
+    const meta = document.createElement('div');
+    meta.className = 'task-card-meta';
+    const filePill = document.createElement('span');
+    filePill.className = 'pill pill-subtle';
+    filePill.textContent = mem.filename;
+    meta.appendChild(filePill);
+    for (const t of (mem.tags ?? []).slice(0, 4)) {
+      const tagPill = document.createElement('span');
+      tagPill.className = 'pill pill-neutral';
+      tagPill.textContent = t;
+      meta.appendChild(tagPill);
+    }
+    const h3 = document.createElement('h3');
+    h3.className = 'task-card-title';
+    h3.textContent = mem.title;
+    const pre = document.createElement('p');
+    pre.className = 'task-card-goal';
+    pre.textContent = mem.body;
+    body.append(meta, h3, pre);
+
+    const actions = document.createElement('div');
+    actions.className = 'form-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-ghost btn-sm';
+    editBtn.textContent = 'Editar';
+    editBtn.addEventListener('click', () => {
+      els.memoryIdInput.value = mem.id;
+      els.memoryTitleInput.value = mem.title;
+      els.memoryTagsInput.value = (mem.tags ?? []).join(', ');
+      els.memoryBodyInput.value = mem.body;
+      els.memoryTitleInput.focus();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = 'Excluir';
+    delBtn.addEventListener('click', async () => {
+      try {
+        await apiRequest(`/api/memories/${encodeURIComponent(mem.id)}`, { method: 'DELETE' });
+        showToast(`Memória ${mem.filename} removida.`);
+        await loadMemories();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+    actions.append(editBtn, delBtn);
+    card.append(body, actions);
+    els.memoriesList.appendChild(card);
+  }
+}
+
+async function handleSaveMemory(event) {
+  event.preventDefault();
+  const title = els.memoryTitleInput.value.trim();
+  const body = els.memoryBodyInput.value.trim();
+  const tags = els.memoryTagsInput.value.split(',').map(s => s.trim()).filter(Boolean);
+  const existingId = els.memoryIdInput.value.trim();
+  if (!title || !body) {
+    showToast('Preencha título e conteúdo da memória.', true);
+    return;
+  }
+  els.memorySaveBtn.disabled = true;
+  try {
+    if (existingId) {
+      await apiRequest(`/api/memories/${encodeURIComponent(existingId)}`, {
+        method: 'PUT',
+        body: { title, tags, body },
+      });
+    } else {
+      await apiRequest('/api/memories', {
+        method: 'POST',
+        body: { title, tags, body },
+      });
+    }
+    clearMemoryForm();
+    await loadMemories();
+    showToast('Memória .md salva com sucesso.');
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    els.memorySaveBtn.disabled = false;
   }
 }
 
@@ -720,7 +1266,7 @@ async function loadSavedTasks() {
     const empty = document.createElement('div');
     empty.className = 'glass-card empty-card';
     const p = document.createElement('p');
-    p.textContent = 'Nenhuma tarefa salva encontrada ainda. Execute uma tarefa e clique em "Salvar tarefa".';
+    p.textContent = 'Nenhuma automação salva ainda. Execute uma tarefa e clique em "Salvar automação".';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-primary';
@@ -756,6 +1302,17 @@ async function loadSavedTasks() {
       meta.appendChild(mutPill);
     }
 
+    if (task.verification) {
+      const verPill = document.createElement('span');
+      const vStatus = task.verification.status;
+      verPill.className = `pill ${vStatus === 'verified' ? 'pill-success' : (vStatus === 'partial' ? 'pill-warning' : 'pill-danger')}`;
+      verPill.textContent = vStatus === 'verified'
+        ? 'Verificada'
+        : (task.verification.canReplayStrict ? 'Verificação parcial' : 'Sem pré-condição');
+      verPill.title = task.verification.summary || '';
+      meta.appendChild(verPill);
+    }
+
     const h3 = document.createElement('h3');
     h3.className = 'task-card-title';
     h3.textContent = task.name;
@@ -788,7 +1345,11 @@ async function loadSavedTasks() {
 function formatExpectSummary(expectObj) {
   if (!expectObj || typeof expectObj !== 'object') return 'Sem expectativa registrada';
   if (expectObj.hash) {
-    return `Hash visual PNG ${String(expectObj.hash).slice(0, 14)}… (limiar ≤ ${expectObj.threshold ?? 16})`;
+    return `Hash visual ${String(expectObj.hash).slice(0, 14)}… (limiar ≤ ${expectObj.threshold ?? 16})`;
+  }
+  const keys = Object.keys(expectObj);
+  if (keys.length === 1 && expectObj.ok === true) {
+    return 'Apenas status ok (sem hash visual)';
   }
   const parts = [];
   for (const [k, v] of Object.entries(expectObj)) {
@@ -798,109 +1359,179 @@ function formatExpectSummary(expectObj) {
   return parts.length > 0 ? parts.join(' · ') : 'Sem expectativa registrada';
 }
 
+function updateReplayButtonState() {
+  const preview = state.previewTask;
+  const needsUnverifiedOptIn = Boolean(preview && preview.tool === 'desktop' && preview.verification && !preview.verification.canReplayStrict);
+  const unverifiedOk = !needsUnverifiedOptIn || Boolean(els.previewAllowUnverifiedCheckbox?.checked);
+  els.previewReplayBtn.disabled = !(preview && els.previewConfirmCheckbox.checked && unverifiedOk);
+}
+
+function renderTaskPreview(preview) {
+  state.previewTask = preview;
+  els.previewTitle.textContent = preview.name;
+  els.previewGoal.textContent = preview.goal;
+
+  els.previewBadges.textContent = '';
+  const toolBadge = document.createElement('span');
+  toolBadge.className = 'pill pill-subtle';
+  toolBadge.textContent = formatMode(preview.tool);
+
+  const countBadge = document.createElement('span');
+  countBadge.className = 'pill pill-neutral';
+  countBadge.textContent = `${preview.stepsCount} passo(s)`;
+
+  els.previewBadges.append(toolBadge, countBadge);
+
+  if (preview.mutatingStepsCount > 0) {
+    const warnBadge = document.createElement('span');
+    warnBadge.className = 'pill pill-warning';
+    warnBadge.textContent = `${preview.mutatingStepsCount} passo(s) altera conteúdo`;
+    els.previewBadges.appendChild(warnBadge);
+  }
+
+  const ver = preview.verification;
+  if (ver) {
+    const verBadge = document.createElement('span');
+    verBadge.className = `pill ${ver.status === 'verified' ? 'pill-success' : (ver.canReplayStrict ? 'pill-warning' : 'pill-danger')}`;
+    verBadge.textContent = ver.status === 'verified'
+      ? 'Verificada'
+      : (ver.canReplayStrict ? 'Verificação parcial' : 'Requer reconstrução ou confirmação extra');
+    els.previewBadges.appendChild(verBadge);
+  }
+
+  const needsOptIn = Boolean(preview.tool === 'desktop' && ver && !ver.canReplayStrict);
+  if (needsOptIn) {
+    els.previewVerificationText.textContent = `${ver.summary}. Reconstrua as verificações pelas capturas salvas ou confirme a execução sem pré-condição visual.`;
+    els.previewRepairBtn.hidden = !preview.canRepairVerification;
+    els.previewRepairBtn.disabled = false;
+    els.previewVerificationBanner.hidden = false;
+    els.previewAllowUnverifiedLabel.hidden = false;
+  } else {
+    els.previewVerificationBanner.hidden = true;
+    els.previewAllowUnverifiedLabel.hidden = true;
+  }
+  els.previewAllowUnverifiedCheckbox.checked = false;
+
+  els.previewDoneCriterion.textContent = preview.done?.criterion ?? '—';
+  els.previewDoneCard.hidden = false;
+
+  els.previewStepsList.textContent = '';
+  for (const step of preview.steps) {
+    const li = document.createElement('li');
+    li.className = 'glass-card preview-step';
+    if (step.altersContent) {
+      li.classList.add('alters-content');
+      li.dataset.altersContent = 'true';
+    }
+
+    const thumb = document.createElement('div');
+    thumb.className = 'preview-thumb';
+    if (step.thumbnailUrl) {
+      const img = document.createElement('img');
+      img.src = withToken(step.thumbnailUrl);
+      img.alt = `Miniatura gravada do passo ${step.stepNumber}: ${step.action}`;
+      thumb.appendChild(img);
+    } else {
+      thumb.textContent = step.expect?.hash
+        ? `Hash visual\n${String(step.expect.hash).slice(0, 12)}…`
+        : `Passo ${step.stepNumber}\n(${step.action})`;
+    }
+
+    const content = document.createElement('div');
+    const head = document.createElement('div');
+    head.className = 'preview-step-head';
+
+    const title = document.createElement('span');
+    title.className = 'step-action';
+    title.textContent = `Passo ${step.stepNumber} · ${step.action}`;
+    head.appendChild(title);
+
+    if (step.altersContent) {
+      const mutTag = document.createElement('span');
+      mutTag.className = 'pill pill-warning';
+      mutTag.textContent = `altera conteúdo · ${step.alterReason}`;
+      head.appendChild(mutTag);
+    }
+
+    if (step.isPointStep) {
+      const preTag = document.createElement('span');
+      preTag.className = `pill ${step.hasPrecondition ? 'pill-success' : 'pill-danger'}`;
+      preTag.textContent = step.hasPrecondition ? 'pré-condição OK' : 'sem pré-condição visual';
+      head.appendChild(preTag);
+    }
+    if (step.hasAnchor) {
+      const uiaTag = document.createElement('span');
+      uiaTag.className = 'pill pill-subtle';
+      uiaTag.textContent = 'âncora UIA';
+      head.appendChild(uiaTag);
+    }
+
+    const argsEl = document.createElement('p');
+    argsEl.className = 'preview-step-details';
+    argsEl.textContent = `Parâmetros: ${formatStepParams(step.args)}`;
+
+    const expEl = document.createElement('p');
+    expEl.className = 'preview-step-details';
+    expEl.textContent = `Expectativa: ${formatExpectSummary(step.expect)}`;
+
+    content.append(head, argsEl, expEl);
+    li.append(thumb, content);
+    els.previewStepsList.appendChild(li);
+  }
+
+  els.previewConfirmCheckbox.checked = false;
+  els.previewControls.hidden = false;
+  updateReplayButtonState();
+}
+
 async function openTaskPreview(taskId) {
   try {
     const preview = await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/preview`);
-    state.previewTask = preview;
-    els.previewTitle.textContent = preview.name;
-    els.previewGoal.textContent = preview.goal;
-
-    els.previewBadges.textContent = '';
-    const toolBadge = document.createElement('span');
-    toolBadge.className = 'pill pill-subtle';
-    toolBadge.textContent = formatMode(preview.tool);
-
-    const countBadge = document.createElement('span');
-    countBadge.className = 'pill pill-neutral';
-    countBadge.textContent = `${preview.stepsCount} passo(s)`;
-
-    els.previewBadges.append(toolBadge, countBadge);
-
-    if (preview.mutatingStepsCount > 0) {
-      const warnBadge = document.createElement('span');
-      warnBadge.className = 'pill pill-warning';
-      warnBadge.textContent = `${preview.mutatingStepsCount} passo(s) altera conteúdo`;
-      els.previewBadges.appendChild(warnBadge);
-    }
-
-    els.previewDoneCriterion.textContent = preview.done?.criterion ?? '—';
-    els.previewDoneCard.hidden = false;
-
-    els.previewStepsList.textContent = '';
-    for (const step of preview.steps) {
-      const li = document.createElement('li');
-      li.className = 'glass-card preview-step';
-      if (step.altersContent) {
-        li.classList.add('alters-content');
-        li.dataset.altersContent = 'true';
-      }
-
-      const thumb = document.createElement('div');
-      thumb.className = 'preview-thumb';
-      if (step.thumbnailUrl) {
-        const img = document.createElement('img');
-        img.src = withToken(step.thumbnailUrl);
-        img.alt = `Miniatura gravada do passo ${step.stepNumber}: ${step.action}`;
-        thumb.appendChild(img);
-      } else {
-        thumb.textContent = step.expect?.hash
-          ? `Hash visual\n${String(step.expect.hash).slice(0, 12)}…`
-          : `Passo ${step.stepNumber}\n(${step.action})`;
-      }
-
-      const content = document.createElement('div');
-      const head = document.createElement('div');
-      head.className = 'preview-step-head';
-
-      const title = document.createElement('span');
-      title.className = 'step-action';
-      title.textContent = `Passo ${step.stepNumber} · ${step.action}`;
-      head.appendChild(title);
-
-      if (step.altersContent) {
-        const mutTag = document.createElement('span');
-        mutTag.className = 'pill pill-warning';
-        mutTag.textContent = `altera conteúdo · ${step.alterReason}`;
-        head.appendChild(mutTag);
-      }
-
-      const argsEl = document.createElement('p');
-      argsEl.className = 'preview-step-details';
-      argsEl.textContent = `Parâmetros: ${formatStepParams(step.args)}`;
-
-      const expEl = document.createElement('p');
-      expEl.className = 'preview-step-details';
-      expEl.textContent = `Expectativa: ${formatExpectSummary(step.expect)}`;
-
-      content.append(head, argsEl, expEl);
-      li.append(thumb, content);
-      els.previewStepsList.appendChild(li);
-    }
-
-    els.previewConfirmCheckbox.checked = false;
-    els.previewReplayBtn.disabled = true;
-    els.previewControls.hidden = false;
+    renderTaskPreview(preview);
     setScreen('preview', { focusHeading: true });
   } catch (error) {
     showToast(error.message, true);
   }
 }
 
+async function handleRepairVerification() {
+  if (!state.previewTask) return;
+  els.previewRepairBtn.disabled = true;
+  try {
+    const res = await apiRequest(`/api/tasks/${encodeURIComponent(state.previewTask.id)}/repair`, {
+      method: 'POST',
+      body: {},
+    });
+    if (res.preview) renderTaskPreview(res.preview);
+    await loadSavedTasks().catch(() => {});
+    showToast(`Verificações reconstruídas (${res.repairedPreconditions} pré-condições, ${res.repairedHashes} hashes).`);
+  } catch (error) {
+    showToast(error.message, true);
+    els.previewRepairBtn.disabled = false;
+  }
+}
+
 async function handleConfirmedReplay() {
   if (!state.previewTask || !els.previewConfirmCheckbox.checked) return;
+  const allowUnverified = Boolean(
+    state.previewTask.tool === 'desktop'
+    && state.previewTask.verification
+    && !state.previewTask.verification.canReplayStrict
+    && els.previewAllowUnverifiedCheckbox.checked,
+  );
   els.previewReplayBtn.disabled = true;
   try {
     const fallback = els.replayFallbackSelect.value || undefined;
     const { run } = await apiRequest(`/api/tasks/${encodeURIComponent(state.previewTask.id)}/replay`, {
       method: 'POST',
-      body: { confirmed: true, fallback },
+      body: { confirmed: true, fallback, allowUnverified },
     });
     attachToRun(run);
     setScreen('live', { focusHeading: true });
     showToast(`Reexecução iniciada para "${state.previewTask.name}".`);
   } catch (error) {
     showToast(error.message, true);
-    els.previewReplayBtn.disabled = !els.previewConfirmCheckbox.checked;
+    updateReplayButtonState();
   }
 }
 
@@ -919,10 +1550,25 @@ function wireEvents() {
     });
   });
 
-  // Global Alt+1..5 shortcuts
+  // Global Alt+1..3 shortcuts & Space/Escape emergency stop whenever any run is active in EchoFlow window
   window.addEventListener('keydown', evt => {
+    const tag = document.activeElement?.tagName;
+    if (
+      state.currentRun?.status === 'running'
+      && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
+      && (evt.code === 'Space' || evt.key === 'Escape')
+    ) {
+      evt.preventDefault();
+      handleStopRun();
+      return;
+    }
+    if (evt.key === 'Escape' && els.preflightCard && !els.preflightCard.hidden) {
+      evt.preventDefault();
+      togglePreflightDrawer(false);
+      return;
+    }
     if (!evt.altKey || evt.ctrlKey || evt.metaKey) return;
-    const map = { '1': 'new', '2': 'confirm', '3': 'live', '4': 'saved', '5': 'preview' };
+    const map = { '1': 'new', '2': 'live', '3': 'saved' };
     if (map[evt.key]) {
       evt.preventDefault();
       setScreen(map[evt.key], { focusHeading: true });
@@ -941,56 +1587,82 @@ function wireEvents() {
     btn.addEventListener('click', () => setScreen(btn.dataset.jumpScreen, { focusHeading: true }));
   });
 
-  els.preflightRefreshBtn.addEventListener('click', () => loadPreflight());
-  els.preflightToggleBtn.addEventListener('click', () => togglePreflightDrawer(els.preflightDrawer.hidden));
+  els.preflightRefreshBtn.addEventListener('click', () => loadPreflight({ refresh: true }));
+  els.preflightToggleBtn.addEventListener('click', () => togglePreflightDrawer(els.preflightCard.hidden));
+  els.preflightCloseBtn?.addEventListener('click', () => togglePreflightDrawer(false));
   els.installClaudeBtn.addEventListener('click', () => handleInstallTool('claude'));
+  els.loginClaudeBtn.addEventListener('click', () => handleLoginHarness('claude'));
+  els.installCodexBtn.addEventListener('click', () => handleInstallTool('codex'));
+  els.loginCodexBtn.addEventListener('click', () => handleLoginHarness('codex'));
+  els.enableGlobalSpaceBtn?.addEventListener('click', handleEnableGlobalSpace);
+  els.aiAssistSetupBtn?.addEventListener('click', handleAiAssistSetup);
+  els.memoriesToggleBtn?.addEventListener('click', () => setScreen('memories', { focusHeading: true }));
   els.installChromiumBtn.addEventListener('click', () => handleInstallTool('chromium'));
   els.preflightConfigForm.addEventListener('submit', handleSavePreflightConfig);
 
   els.harnessSelect.addEventListener('change', () => {
     state.harnessChosenManually = true;
     const h = els.harnessSelect.value;
-    if (h === 'local' && els.modeSelect.value === 'browser') {
+    const isDirect = h === 'local' || h === 'anthropic' || h === 'openai';
+    if (isDirect && els.modeSelect.value === 'browser') {
       els.modeSelect.value = 'desktop';
       syncMonitorFieldState();
-      showToast('Ollama local (fast-run) usa apenas o modo Desktop real.');
+      showToast(`${formatHarness(h)} usa apenas o modo Desktop real.`);
     }
     const info = state.preflight?.harnesses?.[h];
-    if (info && !info.available) {
-      togglePreflightDrawer(true);
-      showToast(`${formatHarness(h)} não está pronto neste PC. Configure ou instale no painel Ambiente acima.`, true);
+    if (info && (!info.available || info.needsLogin)) {
+      togglePreflightDrawer(true, { focusPanel: true });
+      const loginPrompt = h === 'codex'
+        ? 'Codex CLI instalado, mas precisa fazer login. Clique em "Entrar com ChatGPT (Codex)".'
+        : 'Claude Code instalado, mas precisa fazer login. Clique em "Entrar com Claude".';
+      showToast(
+        info.needsLogin
+          ? loginPrompt
+          : `${formatHarness(h)} não está pronto neste PC. Instale ou configure nas Configurações acima.`,
+        true,
+      );
     }
   });
 
   els.modeSelect.addEventListener('change', () => {
-    if (els.modeSelect.value === 'browser' && els.harnessSelect.value === 'local') {
+    const h = els.harnessSelect.value;
+    if (els.modeSelect.value === 'browser' && (h === 'local' || h === 'anthropic' || h === 'openai')) {
       els.modeSelect.value = 'desktop';
-      showToast('Ollama local (fast-run) está disponível apenas no modo Desktop real.', true);
+      showToast(`${formatHarness(h)} está disponível apenas no modo Desktop real.`, true);
     }
     syncMonitorFieldState();
   });
   els.refreshMonitorsBtn.addEventListener('click', () => loadMonitors({ probe: true }));
   els.newTaskForm.addEventListener('submit', handleNewTaskSubmit);
 
+  els.adaptedPromptInput?.addEventListener('input', () => {
+    els.criterionConfirmCheckbox.checked = false;
+    updateConfirmButtonState();
+  });
+  els.repreparePlanBtn?.addEventListener('click', handleRepreparePlan);
   els.criterionInput.addEventListener('input', updateConfirmButtonState);
   els.criterionConfirmCheckbox.addEventListener('change', updateConfirmButtonState);
   els.confirmBackBtn.addEventListener('click', () => setScreen('new', { focusHeading: true }));
   els.confirmStartBtn.addEventListener('click', handleConfirmAndStart);
 
   els.stopRunBtn.addEventListener('click', handleStopRun);
+  els.learnMemoriesBtn?.addEventListener('click', handleLearnFromRun);
   els.saveRunBtn.addEventListener('click', handleSaveRun);
+  els.refreshMemoriesBtn?.addEventListener('click', () => loadMemories().catch(err => showToast(err.message, true)));
+  els.memoryNewBtn?.addEventListener('click', clearMemoryForm);
+  els.memoryEditorForm?.addEventListener('submit', handleSaveMemory);
   els.liveErrorConfigBtn.addEventListener('click', () => {
-    setScreen('new', { focusHeading: true });
-    togglePreflightDrawer(true);
+    setScreen('new', { focusHeading: false });
+    togglePreflightDrawer(true, { focusPanel: true });
   });
 
   els.refreshTasksBtn.addEventListener('click', () => {
     loadSavedTasks().then(() => showToast('Lista de tarefas atualizada.')).catch(err => showToast(err.message, true));
   });
 
-  els.previewConfirmCheckbox.addEventListener('change', () => {
-    els.previewReplayBtn.disabled = !(state.previewTask && els.previewConfirmCheckbox.checked);
-  });
+  els.previewConfirmCheckbox.addEventListener('change', updateReplayButtonState);
+  els.previewAllowUnverifiedCheckbox.addEventListener('change', updateReplayButtonState);
+  els.previewRepairBtn.addEventListener('click', handleRepairVerification);
   els.previewBackBtn.addEventListener('click', () => setScreen('saved', { focusHeading: true }));
   els.previewReplayBtn.addEventListener('click', handleConfirmedReplay);
 }

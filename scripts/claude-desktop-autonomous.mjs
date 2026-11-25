@@ -26,7 +26,7 @@ export function buildClaudeDesktopEnv({ baseEnv = process.env, platform = proces
   };
   const forwarded = platform === 'win32'
     ? ['SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PATH', 'PATHEXT', 'ECHOFLOW_POWERSHELL', 'ECHOFLOW_SESSION_MS']
-    : ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_SESSION_MS'];
+    : ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE', 'ECHOFLOW_PYTHON', 'ECHOFLOW_SESSION_MS'];
   for (const key of forwarded) {
     if (baseEnv[key]) env[key] = baseEnv[key];
   }
@@ -272,7 +272,27 @@ export function resolveAgyBinary({ env = process.env, homeDir = homedir(), platf
   });
 }
 
-/** Resolves a harness executable ('claude' | 'agy' | other) with graceful fallback to the bare command name. */
+/** Resolves the OpenAI Codex CLI (`codex`) executable from env override, PATH, standard install dirs, artifacts/tools, or npx cache. */
+export function resolveCodexBinary({ env = process.env, homeDir = homedir(), platform = process.platform, toolsDir } = {}) {
+  return resolveCliBinary({
+    name: 'codex',
+    overrideEnvKey: 'ECHOFLOW_CODEX_BIN',
+    env,
+    homeDir,
+    platform,
+    toolsDir,
+    extraWinDirs: [
+      join(homeDir, '.codex', 'bin'),
+      ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'Programs', 'codex')] : []),
+    ],
+    extraLinuxHomeDirs: [
+      join(homeDir, '.codex', 'bin'),
+    ],
+    errorMsg: 'Codex CLI (codex) not found in ECHOFLOW_CODEX_BIN, PATH, artifacts/tools, or ~/.local/bin',
+  });
+}
+
+/** Resolves a harness executable ('claude' | 'agy' | 'codex' | other) with graceful fallback to the bare command name. */
 export function resolveHarnessBinary(harness, options = {}) {
   const env = options.env ?? process.env;
   if (harness === 'claude') {
@@ -280,6 +300,9 @@ export function resolveHarnessBinary(harness, options = {}) {
   }
   if (harness === 'agy') {
     try { return resolveAgyBinary(options); } catch { return { command: env.ECHOFLOW_AGY_BIN ?? 'agy', prefixArgs: [] }; }
+  }
+  if (harness === 'codex') {
+    try { return resolveCodexBinary(options); } catch { return { command: env.ECHOFLOW_CODEX_BIN ?? 'codex', prefixArgs: [] }; }
   }
   const envKey = `ECHOFLOW_${String(harness ?? '').toUpperCase()}_BIN`;
   return { command: env[envKey] ?? harness, prefixArgs: [] };

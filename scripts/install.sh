@@ -3,6 +3,7 @@ set -euo pipefail
 
 YES=0
 NO_SHORTCUT=0
+MINIMAL=0
 
 for arg in "$@"; do
   case "$arg" in
@@ -12,13 +13,16 @@ for arg in "$@"; do
     --no-shortcut)
       NO_SHORTCUT=1
       ;;
+    --minimal)
+      MINIMAL=1
+      ;;
     -h|--help)
       cat <<'EOF'
-Uso: ./scripts/install.sh [--yes] [--no-shortcut]
+Uso: ./scripts/install.sh [--yes] [--no-shortcut] [--minimal]
 
-Instala dependências (npm ci), Chromium do Playwright, compila o EchoFlow,
-exibe os comandos de configuração dos harnesses (sem alterá-los) e opcionalmente
-cria o lançador ~/.local/share/applications/echoflow.desktop.
+Instala dependências (npm ci), Chromium do Playwright (omitido com --minimal
+quando houver Chrome/Edge/Chromium no sistema), compila o EchoFlow,
+verifica dependências Python Ubuntu e opcionalmente cria echoflow.desktop.
 EOF
       exit 0
       ;;
@@ -62,10 +66,14 @@ echo ""
 echo "[1/4] Executando npm ci..."
 npm ci
 
-# 3. Instalar Chromium do Playwright
+# 3. Instalar Chromium do Playwright (opcional em --minimal)
 echo ""
-echo "[2/4] Instalando Chromium do Playwright..."
-npx playwright install chromium
+if [ "$MINIMAL" -eq 1 ]; then
+  echo "[2/4] Modo mínimo (--minimal): download do Chromium do Playwright ignorado (usa navegador do sistema se disponível)."
+else
+  echo "[2/4] Instalando Chromium do Playwright..."
+  npx playwright install chromium
+fi
 
 # 4. Compilar TypeScript
 echo ""
@@ -81,11 +89,18 @@ if command -v "$PY_BIN" >/dev/null 2>&1; then
 missing = []
 try:
     import gi
-    for ns, ver in [('Gst', '1.0'), ('Atspi', '2.0')]:
+    for ns, ver in [('Gst', '1.0'), ('Atspi', '2.0'), ('Gtk', '3.0'), ('WebKit2', '4.1')]:
         try:
             gi.require_version(ns, ver)
         except Exception:
             missing.append(f'{ns}-{ver}')
+    try:
+        from gi.repository import Gst
+        Gst.init(None)
+        if not Gst.ElementFactory.find('pipewiresrc'):
+            missing.append('pipewiresrc')
+    except Exception:
+        missing.append('pipewiresrc')
 except Exception:
     missing.append('gi')
 try:
@@ -95,10 +110,14 @@ except Exception:
 print(' '.join(missing))
 " 2>/dev/null || echo "gi")"
   if [ -n "$MISSING_MODS" ]; then
-    echo "Aviso: módulos Python ausentes para captura/AT-SPI2/Set-of-Mark ($MISSING_MODS)."
-    echo "Instale no Ubuntu com: sudo apt install python3-gi gir1.2-gst-plugins-base-1.0 gir1.2-atspi-2.0 python3-pil"
+    echo "Aviso: módulos Python ausentes para captura/AT-SPI2/janela nativa ($MISSING_MODS)."
+    echo "Instale no Ubuntu com: sudo apt install -y python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good gir1.2-atspi-2.0 python3-pil gir1.2-gtk-3.0 gir1.2-webkit2-4.1"
   else
-    echo "Módulos Python Ubuntu verificados (gi, Gst, Atspi, PIL)."
+    echo "Módulos Python Ubuntu verificados (gi, Gst/pipewiresrc, Atspi, Gtk, WebKit2, PIL)."
+  fi
+  if ! id -nG 2>/dev/null | tr ' ' '\n' | grep -qx input; then
+    echo "Dica (Wayland): para a tecla Espaço parar o agente fora da janela do EchoFlow, ative com:"
+    echo "  sudo usermod -aG input \"\$USER\" && sudo setfacl -m \"u:\$USER:r\" /dev/input/event*"
   fi
 else
   echo "Aviso: $PY_BIN não encontrado (necessário para captura desktop no Ubuntu Wayland)."

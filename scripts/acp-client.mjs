@@ -166,15 +166,17 @@ export class AgyAcpSessionHost {
   request(method, params, timeoutMs = 60000) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`ACP request ${method} timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
+      const timer = Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? setTimeout(() => {
+            this.pending.delete(id);
+            reject(new Error(`ACP request ${method} timed out after ${timeoutMs}ms`));
+          }, timeoutMs)
+        : null;
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.#write({ jsonrpc: '2.0', id, method, params });
       } catch (error) {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         this.pending.delete(id);
         reject(error);
       }

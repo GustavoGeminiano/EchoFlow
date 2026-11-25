@@ -2,7 +2,8 @@
 param(
   [switch]$Yes,
   [switch]$NoShortcut,
-  [switch]$LocalCmd
+  [switch]$LocalCmd,
+  [switch]$Minimal
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,10 +47,14 @@ try {
   & $npmCmd.Source ci
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # 3. Instalar Chromium do Playwright (para modo navegador fixture e e2e)
-  Write-Host "`n[2/4] Instalando Chromium do Playwright..." -ForegroundColor Cyan
-  & $npxCmd.Source playwright install chromium
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  # 3. Instalar Chromium do Playwright (opcional com -Minimal: usa Edge nativo)
+  if ($Minimal) {
+    Write-Host "`n[2/4] Modo mínimo (-Minimal): download do Chromium do Playwright ignorado (usa Edge/Chrome do sistema)." -ForegroundColor Yellow
+  } else {
+    Write-Host "`n[2/4] Instalando Chromium do Playwright..." -ForegroundColor Cyan
+    & $npxCmd.Source playwright install chromium
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  }
 
   # 4. Compilar servidor MCP TypeScript
   Write-Host "`n[3/4] Compilando EchoFlow (npm run build)..." -ForegroundColor Cyan

@@ -209,6 +209,7 @@ pub fn resolve_vk(key: &str) -> Result<u16, String> {
     let vk = match key {
         "Enter" => 0x0D, "Tab" => 0x09, "Escape" => 0x1B, "Backspace" => 0x08, "Delete" => 0x2E,
         "Left" => 0x25, "Up" => 0x26, "Right" => 0x27, "Down" => 0x28, "Home" => 0x24, "End" => 0x23,
+        "PageUp" => 0x21, "PageDown" => 0x22,
         "Control" => 0x11, "Shift" => 0x10, "Alt" => 0x12,
         _ => {
             let mut chars = key.chars();

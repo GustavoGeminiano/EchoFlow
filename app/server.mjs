@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, realpathSync, watch } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -12,21 +12,49 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createAcceptanceServer } from '../scripts/acceptance-server.mjs';
 import { killProcessTree, runHarnessGoal } from '../scripts/harness-run.mjs';
 import { AgyAcpSessionHost, supportsAgyAcp } from '../scripts/acp-client.mjs';
-import { resolveAgyBinary, resolveClaudeBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
+import { resolveAgyBinary, resolveClaudeBinary, resolveCodexBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
 import { runFast } from '../scripts/fast-run.mjs';
 import { DesktopSession } from '../dist/desktop.js';
 import { PROFILE_NAMES } from '../dist/profiles.js';
-import { recordTask, replayTask, slugify, validateTask } from '../scripts/task.mjs';
 import {
+  SUPPORTED_FALLBACK_HARNESSES,
+  inspectTaskVerification,
+  pointOfStep,
+  recordTask,
+  repairTaskFromAssetsDir,
+  replayTask,
+  slugify,
+  validateTask,
+} from '../scripts/task.mjs';
+import {
+  APP_SECRETS_FILENAME,
   applyAppConfigToEnv,
+  applyAppSecretsToEnv,
   augmentProcessPath,
   defaultConfigPath,
-  DEFAULT_TOOLS_SUBDIR,
+  defaultDataDir,
+  defaultToolsDir,
+  enableGlobalSpaceLinux,
   installLocalTool,
   loadAppConfig,
+  loadAppSecrets,
+  loginLocalTool,
   runPreflight,
   saveAppConfig,
+  saveAppSecrets,
+  summarizeSecrets,
 } from './env-setup.mjs';
+import {
+  defaultMemoriesDir,
+  deleteMemory,
+  formatMemoriesForPrompt,
+  listMemories,
+  mergeMemoryBullets,
+  readMemory,
+  saveMemory,
+} from './memory-store.mjs';
+import { extractRunMemories, prepareTaskPlan } from './prompt-adapter.mjs';
+import { applySetupAction, diagnoseSetupWithAi } from './setup-assistant.mjs';
 
 const APP_DIR = fileURLToPath(new URL('./', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -88,46 +116,99 @@ function sanitizeId(raw) {
   return cleaned;
 }
 
+function splitGoalStages(cleanGoal) {
+  const normalized = cleanGoal
+    .replace(/\s*->\s*/g, '\n')
+    .replace(/,\s+(?=\S)/g, '\n')
+    .replace(/\s+(?:e depois|depois|ent[aã]o|em seguida)\s+/gi, '\n')
+    .replace(/\s+e\s+(?=(?:abr[ia]r?|pesquis[ae]r?|busc[ae]r?|procur[ae]r?|pass[ae]r?|avan[cç][ae]r?|termin[ae]r?|complet[ae]r?|conclu[ia]r?|venc[ae]r?|ven[cç]a|finaliz[ae]r?|entr[ae]r?|cliqu?e|clicar|selecion[ae]r?|jog(?:ar|ue)|baix[ae]r?|export[ae]r?|preench[ae]r?|digit[ae]r?|escrev[ae]r?|envi[ae]r?|confirm[ae]r?|reinici[ae]r?|limp[ae]r?|volt[ae]r?|verifi(?:car|que)|fech[ae]r?)\b)/gi, '\n');
+  const stages = normalized.split('\n').map(s => s.trim().replace(/[.;,]+$/, '')).filter(Boolean);
+  return stages.length > 0 ? stages : [cleanGoal];
+}
+
 export function proposeGoalCriterion({ goal, mode = 'desktop', monitor = 0 }) {
   const cleanGoal = String(goal ?? '').trim().replace(/\s+/g, ' ');
   if (!cleanGoal) {
     throw new Error('Objetivo obrigatório para propor o critério de pronto.');
   }
   const lower = cleanGoal.toLowerCase();
+  const stages = splitGoalStages(cleanGoal);
   const checklist = [];
+  const warnings = [];
 
-  if (/(baixar|download|csv|arquivo|exportar)/i.test(lower)) {
+  const hasSearch = /\b(pesquis[ae]r?|busc[ae]r?|busque|procur[ae]r?|google)\b/i.test(lower);
+  const hasAdvance = /\b(pass[ae]r?|avan[cç][ae]r?|pr[oó]xim[ao]|entr[ae]r?|fase|n[ií]vel|level)\b/i.test(lower);
+  const hasGame = /\b(jogo|jogar|jogue|fase|n[ií]vel|level|gameplay)\b/i.test(lower);
+  const hasFirstPage = /\bprimeira\s+p[aá]gina\b/i.test(lower);
+
+  if (/\b(baix[ae]r?|download|csv|arquiv[oa]s?|export[ae]r?)\b/i.test(lower)) {
     checklist.push('Arquivo ou download solicitado concluído e verificado');
   }
-  if (/(preencher|digitar|escrever|formul[aá]rio|campo|enviar|confirmar)/i.test(lower)) {
+  if (hasSearch) {
+    checklist.push('Pesquisa submetida e resultados relevantes carregados na tela');
+  }
+  if (hasAdvance || hasFirstPage) {
+    checklist.push(
+      hasSearch
+        ? 'Destino avançado após a busca (página/etapa ou resultado alvo aberto — não parar apenas na lista inicial de resultados)'
+        : 'Avanço de página ou etapa solicitado visível e concluído na tela',
+    );
+  }
+  if (/\b(preench[ae]r?|digit[ae]r?|escrev[ae]r?|formul[aá]rio|campo|envi[ae]r?|confirm[ae]r?)\b/i.test(lower)) {
     checklist.push('Texto inserido no campo correto e confirmação visível na tela');
   }
-  if (/(reiniciar|limpar|reset|voltar)/i.test(lower)) {
+  if (/\b(reinici[ae]r?|limp[ae]r?|reset(?:ar|e)?|volt[ae]r?)\b/i.test(lower)) {
     checklist.push('Estado final limpo ou reiniciado conforme solicitado');
   }
-  if (/(abrir|navegar|acessar|clicar|selecionar)/i.test(lower)) {
-    checklist.push('Tela/elemento alvo visível e no estado esperado na captura final');
+  if (/\b(abr[ia]r?|naveg[ae]r?|acess[ae]r?|clic[ae]r?|selecion[ae]r?)\b/i.test(lower) && !hasSearch) {
+    checklist.push('Tela ou elemento alvo visível e no estado esperado na captura final');
   }
   if (checklist.length === 0) {
-    checklist.push('Estado visual final na tela comprova que o objetivo foi concluído');
+    checklist.push('Estado final esperado visível e comprovado na captura final');
   }
+
+  if (hasFirstPage || (hasSearch && hasGame)) {
+    warnings.push(
+      'Objetivo possivelmente ambíguo: você quer chegar ao fim da primeira página de resultados do Google (ou ir à página 2), ou abrir um resultado do jogo e concluir a primeira fase?',
+    );
+  }
+  if (hasGame) {
+    warnings.push(
+      'Jogos em tempo real: o EchoFlow envia cliques e teclas discretas (sem segurar teclas continuamente). Confirme no critério exatamente até qual tela ou fase o agente deve avançar.',
+    );
+  }
+
+  const mon = Number.isInteger(monitor) ? monitor : 0;
   checklist.push(
     mode === 'browser'
       ? 'Sessão do navegador fixture encerrada sem erros após verificação final'
-      : `Sessão do desktop real (monitor ${Number.isInteger(monitor) ? monitor : 0}) encerrada com stop ao concluir`,
+      : `Sessão do desktop real (monitor ${mon}) encerrada com stop após validar a captura final`,
   );
 
   const surface = mode === 'browser'
     ? 'no navegador fixture'
-    : `no desktop real (monitor ${Number.isInteger(monitor) ? monitor : 0})`;
-  const criterion = `Concluído quando a captura final ${surface} comprovar: "${cleanGoal}", com ${checklist[0].toLowerCase()} e sem erros pendentes.`;
+    : `no desktop real (monitor ${mon})`;
+
+  let criterion;
+  if (stages.length > 1) {
+    const stageLines = stages.map((st, idx) => `${idx + 1}. ${st}`).join('\n');
+    const noteLine = hasSearch && (hasAdvance || hasFirstPage)
+      ? '\nNão interromper apenas na lista ou rodapé da busca se a etapa final pedir avanço ou abertura de resultado.'
+      : '';
+    criterion = `Concluído ${surface} quando a captura final comprovar todas as etapas de "${cleanGoal}":\n${stageLines}${noteLine}\nEncerrar sem erros pendentes.`;
+  } else {
+    const detail = checklist[0].charAt(0).toLowerCase() + checklist[0].slice(1);
+    criterion = `Concluído ${surface} quando a captura final comprovar "${cleanGoal}" — ${detail}, sem erros pendentes.`;
+  }
 
   return {
     goal: cleanGoal,
     mode,
-    monitor: mode === 'desktop' ? (Number.isInteger(monitor) ? monitor : 0) : null,
+    monitor: mode === 'desktop' ? mon : null,
     criterion,
     checklist,
+    stages,
+    warnings,
   };
 }
 
@@ -389,9 +470,12 @@ export function createAppServer(options = {}) {
   const token = options.token ?? process.env.ECHOFLOW_APP_TOKEN ?? randomBytes(24).toString('hex');
   const host = '127.0.0.1';
   const requestedPort = options.port ?? Number(process.env.ECHOFLOW_APP_PORT ?? 4320);
-  const runsDir = resolve(options.runsDir ?? process.env.ECHOFLOW_APP_RUNS_DIR ?? resolve(REPO_ROOT, 'artifacts/app-runs'));
-  const tasksDir = resolve(options.tasksDir ?? process.env.ECHOFLOW_TASKS_DIR ?? resolve(REPO_ROOT, 'artifacts/tasks'));
+  const dataDir = defaultDataDir(REPO_ROOT);
+  const runsDir = resolve(options.runsDir ?? process.env.ECHOFLOW_APP_RUNS_DIR ?? resolve(dataDir, 'app-runs'));
+  const tasksDir = resolve(options.tasksDir ?? process.env.ECHOFLOW_TASKS_DIR ?? resolve(dataDir, 'tasks'));
+  const memoriesDir = resolve(options.memoriesDir ?? defaultMemoriesDir(REPO_ROOT));
   const configPath = resolve(options.configPath ?? defaultConfigPath(REPO_ROOT));
+  const secretsPath = resolve(options.secretsPath ?? resolve(dirname(configPath), APP_SECRETS_FILENAME));
   const listMonitorsFn = options.listMonitors ?? queryMonitorsViaMcp;
   const onDesktopStopFn = options.onDesktopStop ?? defaultDesktopStop;
   const harnessEnv = options.harnessEnv ?? {};
@@ -399,13 +483,30 @@ export function createAppServer(options = {}) {
   const runHarnessGoalFn = options.runHarnessGoal ?? runHarnessGoal;
   const preflightFn = options.preflight ?? runPreflight;
   const installToolFn = options.installTool ?? installLocalTool;
+  const loginToolFn = options.loginTool ?? loginLocalTool;
+  const enableGlobalSpaceFn = options.enableGlobalSpace ?? enableGlobalSpaceLinux;
   const runFastFn = options.runFast ?? runFast;
-  const toolsDir = resolve(REPO_ROOT, DEFAULT_TOOLS_SUBDIR);
+  const toolsDir = defaultToolsDir(REPO_ROOT);
+  const ownerPids = Array.isArray(options.ownerPids)
+    ? options.ownerPids.filter(p => Number.isInteger(p) && p > 1 && p !== process.pid)
+    : [];
+  let windowPid = Number.isInteger(options.windowPid) && options.windowPid > 1 && options.windowPid !== process.pid
+    ? options.windowPid
+    : null;
+
+  function buildOwnerPids() {
+    const ids = new Set([process.pid]);
+    for (const p of ownerPids) ids.add(p);
+    if (Number.isInteger(windowPid) && windowPid > 1 && windowPid !== process.pid) ids.add(windowPid);
+    return [...ids].join(',');
+  }
 
   let savedConfig = {};
+  let savedSecrets = {};
   if (!options.skipAutoEnv) {
     augmentProcessPath({ repoRoot: REPO_ROOT });
     savedConfig = loadAppConfig(configPath);
+    savedSecrets = loadAppSecrets(secretsPath);
     if (savedConfig.extraPathDirs?.length) {
       augmentProcessPath({ repoRoot: REPO_ROOT, extraDirs: savedConfig.extraPathDirs });
     }
@@ -413,14 +514,14 @@ export function createAppServer(options = {}) {
 
   function effectiveEnv() {
     const env = { ...process.env };
-    if (!options.skipAutoEnv) {
-      applyAppConfigToEnv(savedConfig, env);
-    }
+    applyAppConfigToEnv(savedConfig, env);
+    applyAppSecretsToEnv(savedSecrets, env);
     Object.assign(env, harnessEnv);
     return env;
   }
 
   // One warm agy ACP host per app instance, created on the first agy run and reused by every later one.
+  let runStartPending = false;
   let acpHost = null;
   function sharedAcpHost() {
     if (acpHost) return acpHost;
@@ -459,6 +560,7 @@ export function createAppServer(options = {}) {
       stepsCount: run.steps.length,
       canSave: run.steps.length > 0 && run.status !== 'running',
       replayResult: run.replayResult ?? null,
+      virtualMemories: Boolean(run.virtualMemories),
     };
   }
 
@@ -468,22 +570,87 @@ export function createAppServer(options = {}) {
     }
   }
 
+  let preflightCache = null;
+  let preflightInFlight = null;
+  const PREFLIGHT_CACHE_TTL_MS = 30_000;
+
+  function invalidatePreflightCache() {
+    preflightCache = null;
+  }
+
+  async function getPreflightCached({ refresh = false } = {}) {
+    if (!refresh && preflightCache && (Date.now() - preflightCache.at) < PREFLIGHT_CACHE_TTL_MS) {
+      return preflightCache.data;
+    }
+    if (!refresh && preflightInFlight) {
+      return preflightInFlight;
+    }
+    const promise = preflightFn({ repoRoot: REPO_ROOT, env: effectiveEnv(), configPath, secretsPath })
+      .then(data => {
+        preflightCache = { at: Date.now(), data };
+        return data;
+      })
+      .finally(() => {
+        if (preflightInFlight === promise) preflightInFlight = null;
+      });
+    preflightInFlight = promise;
+    return promise;
+  }
+
   async function syncRunAudit(run) {
-    if (!run.auditDir) return;
-    const records = await readAuditRecords(run.auditDir, run.mode);
-    if (records.length <= run.steps.length) return;
-    for (let i = run.steps.length; i < records.length; i++) {
-      const step = normalizeAuditLine(records[i], i, run.id);
-      if (step) {
-        run.steps.push(step);
-        broadcast(run, 'step', step);
+    if (!run.auditDir || run.auditReading) return;
+    run.auditReading = true;
+    try {
+      const fileName = run.mode === 'browser' ? 'browser.jsonl' : 'desktop.jsonl';
+      const filePath = resolve(run.auditDir, fileName);
+      const st = await stat(filePath).catch(err => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+      if (!st) return;
+      if (st.size < run.auditByteOffset) {
+        // File was truncated/rewritten; reset offset.
+        run.auditByteOffset = 0;
+        run.auditPartialLine = '';
       }
+      if (st.size === run.auditByteOffset) return;
+      const toRead = st.size - run.auditByteOffset;
+      const fh = await open(filePath, 'r');
+      let chunkText = '';
+      try {
+        const buf = Buffer.allocUnsafe(toRead);
+        const { bytesRead } = await fh.read(buf, 0, toRead, run.auditByteOffset);
+        run.auditByteOffset += bytesRead;
+        chunkText = buf.subarray(0, bytesRead).toString('utf8');
+      } finally {
+        await fh.close().catch(() => {});
+      }
+      const combined = run.auditPartialLine + chunkText;
+      const lines = combined.split(/\r?\n/);
+      run.auditPartialLine = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let rec;
+        try {
+          rec = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const idx = run.steps.length;
+        const step = normalizeAuditLine(rec, idx, run.id);
+        if (step) {
+          run.steps.push(step);
+          broadcast(run, 'step', step);
+        }
+      }
+    } finally {
+      run.auditReading = false;
     }
   }
 
   function ensureAuditWatcher(run) {
     if (run.pollTimer || !run.auditDir) return;
     const tick = () => {
+      if (run.status === 'running' && !run.stopRequested && run.abortFile && existsSync(run.abortFile)) {
+        void stopRun(run, { userSpaceAbort: true }).catch(() => {});
+      }
       syncRunAudit(run).catch(() => {});
     };
     run.pollTimer = setInterval(tick, SSE_POLL_MS);
@@ -532,18 +699,24 @@ export function createAppServer(options = {}) {
       fallback: meta.fallback ?? null,
       outDir: meta.outDir ?? null,
       auditDir: meta.auditDir,
+      abortFile: meta.abortFile ?? null,
       startedAt: meta.startedAt ?? new Date().toISOString(),
       finishedAt: meta.finishedAt ?? null,
       exitCode: meta.exitCode ?? null,
       error: meta.error ?? null,
       replayResult: meta.replayResult ?? null,
+      virtualMemories: Boolean(meta.virtualMemories),
       steps: [],
       logs: [],
+      auditByteOffset: 0,
+      auditPartialLine: '',
+      auditReading: false,
       child: null,
       clients: new Set(),
       pollTimer: null,
       fsWatcher: null,
       stopRequested: false,
+      stoppingPromise: null,
     };
     runs.set(id, run);
     return run;
@@ -571,6 +744,7 @@ export function createAppServer(options = {}) {
           tool: parsed.tool,
           stepsCount: parsed.steps.length,
           mutatingStepsCount,
+          verification: inspectTaskVerification(parsed),
           done: parsed.done,
           history: parsed.history,
           updatedAt: info.mtime.toISOString(),
@@ -606,16 +780,28 @@ export function createAppServer(options = {}) {
       // No recorded thumbnails sidecar directory.
     }
 
+    const verification = inspectTaskVerification(task);
+    const hasStepThumbnails = assetFiles.size > 0;
+    let canRepairVerification = false;
+    if (task.tool === 'desktop' && !verification.canReplayStrict && hasStepThumbnails) {
+      const checkRepair = await repairTaskFromAssetsDir(task, assetsDir).catch(() => null);
+      canRepairVerification = Boolean(checkRepair && (checkRepair.repairedSteps > 0 || checkRepair.updatedDoneHash));
+    }
+
     const steps = task.steps.map((step, index) => {
       const mutation = classifyStepMutation(step);
       const prefix = `step-${String(index).padStart(3, '0')}`;
       const thumbName = ['png', 'jpg', 'jpeg'].map(ext => `${prefix}.${ext}`).find(name => assetFiles.has(name)) ?? null;
+      const isPointStep = task.tool === 'desktop' && Boolean(pointOfStep(step.args));
       return {
         index,
         stepNumber: index + 1,
         action: step.args.action,
         args: step.args,
         expect: step.expect,
+        hasPrecondition: Boolean(step.precondition),
+        isPointStep,
+        hasAnchor: Boolean(step.anchor),
         altersContent: mutation.altersContent,
         alterLabel: mutation.label,
         alterReason: mutation.reason,
@@ -636,44 +822,86 @@ export function createAppServer(options = {}) {
       history: task.history,
       stepsCount: steps.length,
       mutatingStepsCount: mutatingSteps.length,
+      verification,
+      canRepairVerification,
       requiresConfirmation: true,
       steps,
     };
   }
 
-  async function stopRun(run) {
-    run.stopRequested = true;
-    let processKilled = false;
-    if (run.child?.pid) {
-      killProcessTree(run.child.pid);
-      processKilled = true;
-    }
-    if (run.abortController) {
-      run.abortController.abort();
-      processKilled = true;
-    }
-    if (run.acpPromise && acpHost) {
-      // Cancel the ACP prompt; if the agent ignores it, kill the warm host (recreated lazily next run).
-      acpHost.cancelAll();
-      const settled = await Promise.race([run.acpPromise.then(() => true, () => true), new Promise(r => setTimeout(() => r(false), 5000))]);
-      if (!settled) {
-        const host = acpHost;
-        acpHost = null;
-        await host.close().catch(() => {});
+  function checkHarnessBinaryError(harness, runEnv) {
+    if (!['claude', 'codex', 'agy'].includes(harness)) return null;
+    try {
+      const resolved = harness === 'claude'
+        ? resolveClaudeBinary({ env: runEnv, toolsDir })
+        : (harness === 'codex'
+            ? resolveCodexBinary({ env: runEnv, toolsDir })
+            : resolveAgyBinary({ env: runEnv, toolsDir }));
+      const cmd = resolved.command;
+      if ((cmd.includes('/') || cmd.includes('\\')) && !existsSync(cmd)) {
+        throw new Error(`Executável não encontrado em ${cmd}`);
       }
-      processKilled = true;
+      return null;
+    } catch {
+      return harness === 'claude'
+        ? 'Claude Code (claude) não foi encontrado nesta máquina. Abra "Configurações" no topo para instalá-lo com 1 clique ou informar o caminho do executável.'
+        : (harness === 'codex'
+            ? 'Codex CLI (codex) não foi encontrado nesta máquina. Abra "Configurações" no topo para instalá-lo localmente ou informar o caminho do executável.'
+            : 'Antigravity CLI (agy) não foi encontrado nesta máquina. Abra "Configurações" no topo para informar o caminho ou selecione outro motor.');
     }
-    let desktopStop = { ok: true, called: false };
-    if (run.mode === 'desktop') {
-      desktopStop = await onDesktopStopFn(run, effectiveEnv());
-    }
-    run.status = 'stopped';
-    run.finishedAt = run.finishedAt ?? new Date().toISOString();
-    await syncRunAudit(run).catch(() => {});
-    broadcast(run, 'status', serializeRun(run));
-    broadcast(run, 'done', serializeRun(run));
-    stopAuditWatcherIfIdle(run);
-    return { ok: true, id: run.id, status: run.status, processKilled, desktopStop };
+  }
+
+  async function stopRun(run, { userSpaceAbort = false } = {}) {
+    if (run.stoppingPromise) return run.stoppingPromise;
+    run.stoppingPromise = (async () => {
+      run.stopRequested = true;
+      if (userSpaceAbort) {
+        const msg = 'Controle interrompido pelo usuário (tecla Espaço).';
+        if (!run.error) run.error = msg;
+        const entry = { timestamp: new Date().toISOString(), stream: 'stderr', text: `${msg}\n` };
+        run.logs.push(entry);
+        if (run.logs.length > 200) run.logs.shift();
+        broadcast(run, 'output', entry);
+      }
+      let processKilled = false;
+      if (run.child?.pid) {
+        killProcessTree(run.child.pid);
+        processKilled = true;
+      }
+      if (run.abortController) {
+        run.abortController.abort();
+        processKilled = true;
+      }
+      if (run.replayPromise) {
+        await Promise.race([run.replayPromise.catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
+      }
+      if (run.localPromise) {
+        await Promise.race([run.localPromise.catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+      }
+      if (run.acpPromise && acpHost) {
+        // Cancel the ACP prompt; if the agent ignores it, kill the warm host (recreated lazily next run).
+        acpHost.cancelAll();
+        const settled = await Promise.race([run.acpPromise.then(() => true, () => true), new Promise(r => setTimeout(() => r(false), 5000))]);
+        if (!settled) {
+          const host = acpHost;
+          acpHost = null;
+          await host.close().catch(() => {});
+        }
+        processKilled = true;
+      }
+      let desktopStop = { ok: true, called: false };
+      if (run.mode === 'desktop') {
+        desktopStop = await onDesktopStopFn(run, effectiveEnv());
+      }
+      run.status = 'stopped';
+      run.finishedAt = run.finishedAt ?? new Date().toISOString();
+      await syncRunAudit(run).catch(() => {});
+      broadcast(run, 'status', serializeRun(run));
+      broadcast(run, 'done', serializeRun(run));
+      stopAuditWatcherIfIdle(run);
+      return { ok: true, id: run.id, status: run.status, abortedByUser: userSpaceAbort, processKilled, desktopStop };
+    })();
+    return run.stoppingPromise;
   }
 
   async function handleRequest(req, res) {
@@ -732,55 +960,77 @@ export function createAppServer(options = {}) {
     }
 
     if (req.method === 'GET' && pathname === '/api/preflight') {
-      const result = await preflightFn({ repoRoot: REPO_ROOT, env: effectiveEnv(), configPath });
+      const refresh = urlObj.searchParams.get('refresh') === '1';
+      const result = await getPreflightCached({ refresh });
       return sendJson(res, 200, result);
     }
 
     if (req.method === 'POST' && pathname === '/api/preflight/config') {
       const body = await readJsonBody(req);
       const patch = {};
-      for (const field of ['claudeBin', 'agyBin', 'ollamaUrl', 'localVlmModel']) {
+      for (const field of ['claudeBin', 'codexBin', 'codexModel', 'agyBin', 'ollamaUrl', 'localVlmModel', 'cloudBaseUrl', 'cloudModel', 'anthropicModel']) {
         if (field in body) patch[field] = typeof body[field] === 'string' ? body[field].trim() : '';
+      }
+      const secretPatch = {};
+      for (const field of ['anthropicApiKey', 'openaiApiKey']) {
+        if (field in body && body[field] !== undefined) {
+          secretPatch[field] = typeof body[field] === 'string' ? body[field].trim() : '';
+        }
       }
       if (patch.claudeBin && !existsSync(patch.claudeBin)) {
         return sendJson(res, 400, { error: `Caminho do Claude Code não encontrado: ${patch.claudeBin}` });
       }
+      if (patch.codexBin && !existsSync(patch.codexBin)) {
+        return sendJson(res, 400, { error: `Caminho do Codex CLI não encontrado: ${patch.codexBin}` });
+      }
       if (patch.agyBin && !existsSync(patch.agyBin)) {
         return sendJson(res, 400, { error: `Caminho do Antigravity CLI (agy) não encontrado: ${patch.agyBin}` });
       }
-      if (patch.ollamaUrl) {
-        let parsed;
-        try {
-          parsed = new URL(patch.ollamaUrl);
-        } catch {
-          parsed = null;
-        }
-        if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
-          return sendJson(res, 400, { error: 'URL do Ollama inválida. Use http:// ou https://.' });
+      for (const [urlField, label] of [['ollamaUrl', 'Ollama'], ['cloudBaseUrl', 'Base URL OpenAI-compatível']]) {
+        if (patch[urlField]) {
+          let parsed;
+          try {
+            parsed = new URL(patch[urlField]);
+          } catch {
+            parsed = null;
+          }
+          if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+            return sendJson(res, 400, { error: `URL do ${label} inválida. Use http:// ou https://.` });
+          }
         }
       }
       const prevAgy = savedConfig.agyBin;
       savedConfig = await saveAppConfig(configPath, patch);
+      if (Object.keys(secretPatch).length > 0) {
+        savedSecrets = await saveAppSecrets(secretsPath, secretPatch);
+      }
       if (!options.skipAutoEnv && options.configPath === undefined) {
         applyAppConfigToEnv(savedConfig, process.env, { clearUnset: true });
+        applyAppSecretsToEnv(savedSecrets, process.env, { clearUnset: true, overwrite: true });
       }
       if ('agyBin' in patch && patch.agyBin !== prevAgy && acpHost) {
         const oldHost = acpHost;
         acpHost = null;
         await oldHost.close().catch(() => {});
       }
-      const preflight = await preflightFn({ repoRoot: REPO_ROOT, env: effectiveEnv(), configPath });
-      return sendJson(res, 200, { ok: true, config: savedConfig, preflight });
+      invalidatePreflightCache();
+      const preflight = await getPreflightCached({ refresh: true });
+      return sendJson(res, 200, {
+        ok: true,
+        config: savedConfig,
+        secrets: summarizeSecrets(savedSecrets, effectiveEnv()),
+        preflight,
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/preflight/install') {
       const body = await readJsonBody(req);
       const target = body?.target;
-      if (target !== 'claude' && target !== 'chromium') {
-        return sendJson(res, 400, { error: 'Alvo inválido. Use "claude" ou "chromium".' });
+      if (target !== 'claude' && target !== 'codex' && target !== 'chromium') {
+        return sendJson(res, 400, { error: 'Alvo inválido. Use "claude", "codex" ou "chromium".' });
       }
       if (activeInstall) {
-        return sendJson(res, 409, { error: `Já existe uma instalação em andamento (${activeInstall}).` });
+        return sendJson(res, 409, { error: `Já existe uma operação em andamento (${activeInstall}).` });
       }
       activeInstall = target;
       try {
@@ -788,7 +1038,95 @@ export function createAppServer(options = {}) {
         if (!options.skipAutoEnv) {
           augmentProcessPath({ repoRoot: REPO_ROOT, extraDirs: savedConfig.extraPathDirs ?? [] });
         }
-        const preflight = await preflightFn({ repoRoot: REPO_ROOT, env: effectiveEnv(), configPath });
+        invalidatePreflightCache();
+      const preflight = await getPreflightCached({ refresh: true });
+        return sendJson(res, 200, { ...result, preflight });
+      } finally {
+        activeInstall = null;
+      }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/preflight/login') {
+      const body = await readJsonBody(req);
+      const target = body?.target ?? 'claude';
+      if (target !== 'claude' && target !== 'codex') {
+        return sendJson(res, 400, { error: 'Login via navegador disponível apenas para "claude" ou "codex".' });
+      }
+      if (activeInstall) {
+        return sendJson(res, 409, { error: `Já existe uma operação em andamento (${activeInstall}).` });
+      }
+      activeInstall = `${target}-login`;
+      try {
+        const result = await loginToolFn({ target, repoRoot: REPO_ROOT, env: effectiveEnv() });
+        invalidatePreflightCache();
+      const preflight = await getPreflightCached({ refresh: true });
+        return sendJson(res, 200, { ...result, preflight });
+      } finally {
+        activeInstall = null;
+      }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/preflight/enable-global-space') {
+      if (activeInstall) {
+        return sendJson(res, 409, { error: `Já existe uma operação em andamento (${activeInstall}).` });
+      }
+      activeInstall = 'global-space';
+      try {
+        const result = await enableGlobalSpaceFn();
+        invalidatePreflightCache();
+        const preflight = await getPreflightCached({ refresh: true });
+        return sendJson(res, 200, { ...result, preflight });
+      } finally {
+        activeInstall = null;
+      }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/preflight/ai-assist') {
+      const body = await readJsonBody(req);
+      const pf = await getPreflightCached({ refresh: false });
+      const sourceEngine = typeof body.sourceEngine === 'string' && body.sourceEngine.trim()
+        ? body.sourceEngine.trim()
+        : pf.recommendedHarness;
+      const result = await diagnoseSetupWithAi({
+        sourceEngine,
+        preflight: pf,
+        env: effectiveEnv(),
+        toolsDir,
+        acpHost: sourceEngine === 'agy' ? sharedAcpHost() : null,
+        ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+      });
+      return sendJson(res, 200, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/preflight/ai-apply') {
+      const body = await readJsonBody(req);
+      const action = String(body.action ?? '').trim();
+      const target = String(body.target ?? '').trim();
+      const params = body.params && typeof body.params === 'object' ? body.params : {};
+      if (activeInstall) {
+        return sendJson(res, 409, { error: `Já existe uma operação em andamento (${activeInstall}).` });
+      }
+      activeInstall = `setup-${action}`;
+      try {
+        const result = await applySetupAction({
+          action,
+          target,
+          params,
+          repoRoot: REPO_ROOT,
+          env: effectiveEnv(),
+          configPath,
+          installToolFn,
+          loginToolFn,
+          enableGlobalSpaceFn,
+          acpHost: target === 'agy' ? sharedAcpHost() : null,
+          ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+        });
+        if (!options.skipAutoEnv && options.configPath === undefined) {
+          savedConfig = loadAppConfig(configPath);
+          applyAppConfigToEnv(savedConfig, process.env, { clearUnset: true });
+        }
+        invalidatePreflightCache();
+        const preflight = await getPreflightCached({ refresh: true });
         return sendJson(res, 200, { ...result, preflight });
       } finally {
         activeInstall = null;
@@ -811,6 +1149,33 @@ export function createAppServer(options = {}) {
       return sendJson(res, 200, proposal);
     }
 
+    if (req.method === 'POST' && pathname === '/api/plan/prepare') {
+      const body = await readJsonBody(req);
+      const mode = body.mode === 'browser' ? 'browser' : 'desktop';
+      const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10) || 0;
+      const harness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(body.harness)
+        ? body.harness
+        : 'codex';
+      const profile = PROFILE_NAMES.includes(body.profile) ? body.profile : 'balanced';
+      const heuristicProposal = proposeGoalCriterion({ goal: body.goal, mode, monitor });
+      const plan = await prepareTaskPlan({
+        goal: heuristicProposal.goal,
+        harness,
+        mode,
+        monitor,
+        profile,
+        heuristicProposal,
+        memoriesDir,
+        env: effectiveEnv(),
+        toolsDir,
+        acpHost: harness === 'agy' ? sharedAcpHost() : null,
+        currentAdaptedPrompt: typeof body.currentAdaptedPrompt === 'string' ? body.currentAdaptedPrompt : '',
+        feedback: typeof body.feedback === 'string' ? body.feedback : '',
+        ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+      });
+      return sendJson(res, 200, plan);
+    }
+
     if (req.method === 'GET' && pathname === '/api/runs') {
       return sendJson(res, 200, {
         runs: [...runs.values()].map(serializeRun).reverse(),
@@ -821,68 +1186,103 @@ export function createAppServer(options = {}) {
       const body = await readJsonBody(req);
       const goal = String(body.goal ?? '').trim();
       const criterion = String(body.criterion ?? '').trim();
-      const harness = ['claude', 'agy', 'local'].includes(body.harness) ? body.harness : null;
+      const harness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(body.harness) ? body.harness : null;
       const mode = body.mode === 'browser' ? 'browser' : (body.mode === 'desktop' ? 'desktop' : null);
       const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10);
+      const rawTimeout = body.timeoutMs;
+      const parsedTimeout = rawTimeout === undefined || rawTimeout === null || rawTimeout === ''
+        ? 1_800_000
+        : Number.parseInt(String(rawTimeout), 10);
+      const unlimitedTime = Number.isFinite(parsedTimeout) && parsedTimeout === 0;
+      const timeoutMs = unlimitedTime
+        ? 0
+        : (Number.isFinite(parsedTimeout) ? Math.max(60_000, Math.min(7_200_000, parsedTimeout)) : 1_800_000);
+      const proportionalSteps = unlimitedTime ? 0 : Math.max(100, Math.round((timeoutMs / 60_000) * 20));
       const profile = body.profile === undefined || body.profile === null || body.profile === '' ? null : body.profile;
+      const virtualMemories = body.virtualMemories === true;
+      const isDirectFast = harness === 'local' || harness === 'anthropic' || harness === 'openai';
 
       if (!goal) return sendJson(res, 400, { error: 'Informe o objetivo da tarefa.' });
       if (profile !== null && !PROFILE_NAMES.includes(profile)) {
         return sendJson(res, 400, { error: `Perfil inválido. Use ${PROFILE_NAMES.join(', ')}.` });
       }
-      if (!harness) return sendJson(res, 400, { error: 'Harness inválido. Use claude, agy ou local.' });
+      if (!harness) return sendJson(res, 400, { error: 'Motor/harness inválido. Use claude, codex, agy, anthropic, openai ou local.' });
       if (!mode) return sendJson(res, 400, { error: 'Modo inválido. Use desktop ou browser.' });
-      if (harness === 'local' && mode !== 'desktop') {
-        return sendJson(res, 400, { error: 'Ollama local (fast-run) está disponível apenas no modo Desktop real.' });
+      if (isDirectFast && mode !== 'desktop') {
+        return sendJson(res, 400, { error: 'Motores diretos (Ollama, Anthropic API e OpenAI API) estão disponíveis apenas no modo Desktop real.' });
       }
       if (body.criterionConfirmed !== true || !criterion) {
         return sendJson(res, 400, { error: 'Confirme o critério de pronto antes de iniciar a execução.' });
       }
       const existingActive = [...runs.values()].find(r => r.status === 'running');
-      if (existingActive) {
+      if (runStartPending || existingActive) {
         return sendJson(res, 409, {
-          error: `Já existe uma execução ativa (${existingActive.id}). Pare-a antes de iniciar outra.`,
-          activeRunId: existingActive.id,
+          error: existingActive
+            ? `Já existe uma execução ativa (${existingActive.id}). Pare-a antes de iniciar outra.`
+            : 'Já existe uma execução sendo iniciada. Aguarde um instante.',
+          ...(existingActive ? { activeRunId: existingActive.id } : {}),
         });
       }
 
       const runEnv = effectiveEnv();
-      const usesDefaultRunner = !options.runHarnessGoal && !options.AcpHostClass && !options.agyBin;
-      if (usesDefaultRunner && (harness === 'claude' || harness === 'agy')) {
-        try {
-          const resolved = harness === 'claude'
-            ? resolveClaudeBinary({ env: runEnv, toolsDir })
-            : resolveAgyBinary({ env: runEnv, toolsDir });
-          const cmd = resolved.command;
-          if ((cmd.includes('/') || cmd.includes('\\')) && !existsSync(cmd)) {
-            throw new Error(`Executável não encontrado em ${cmd}`);
-          }
-        } catch {
-          const msg = harness === 'claude'
-            ? 'Claude Code (claude) não foi encontrado nesta máquina. Abra "Configurar caminhos" no painel Ambiente para instalá-lo com 1 clique ou informar o caminho do executável.'
-            : 'Antigravity CLI (agy) não foi encontrado nesta máquina. Abra "Configurar caminhos" no painel Ambiente para informar o caminho ou selecione Claude Code / Ollama local.';
-          return sendJson(res, 400, { error: msg });
+      if (!options.runFast) {
+        if (harness === 'anthropic' && !runEnv.ANTHROPIC_API_KEY) {
+          return sendJson(res, 400, { error: 'Chave ANTHROPIC_API_KEY não configurada. Abra "Configurações" e salve sua chave de API.' });
         }
+        if (harness === 'openai' && !runEnv.OPENAI_API_KEY) {
+          return sendJson(res, 400, { error: 'Chave OPENAI_API_KEY não configurada. Abra "Configurações" e salve sua chave de API.' });
+        }
+      }
+      const usesDefaultRunner = !options.runHarnessGoal && !options.AcpHostClass && !options.agyBin;
+      if (usesDefaultRunner) {
+        const binErr = checkHarnessBinaryError(harness, runEnv);
+        if (binErr) return sendJson(res, 400, { error: binErr });
+      }
+
+      const adaptedPrompt = typeof body.adaptedPrompt === 'string' ? body.adaptedPrompt.trim() : '';
+      const selectedMemoryIds = Array.isArray(body.selectedMemoryIds)
+        ? body.selectedMemoryIds.map(x => String(x).trim()).filter(Boolean).slice(0, 8)
+        : [];
+      let memoriesContext = '';
+      if (selectedMemoryIds.length > 0) {
+        const loadedMems = await Promise.all(selectedMemoryIds.map(mid => readMemory(memoriesDir, mid).catch(() => null)));
+        memoriesContext = formatMemoriesForPrompt(loadedMems.filter(Boolean));
       }
 
       const id = `run-${Date.now()}-${++runSeq}`;
       const outDir = resolve(runsDir, id);
       const auditDir = resolve(outDir, mode);
-      await mkdir(auditDir, { recursive: true });
+      const abortFile = resolve(outDir, 'user-abort.flag');
+      runStartPending = true;
+      let run;
+      try {
+        await mkdir(auditDir, { recursive: true });
+        run = createRunRecord({
+          id,
+          kind: 'freeform',
+          status: 'running',
+          goal,
+          criterion,
+          harness,
+          mode,
+          monitor: mode === 'desktop' && Number.isInteger(monitor) && monitor >= 0 ? monitor : 0,
+          profile,
+          virtualMemories,
+          outDir,
+          auditDir,
+          abortFile,
+        });
+      } finally {
+        runStartPending = false;
+      }
 
-      const run = createRunRecord({
-        id,
-        kind: 'freeform',
-        status: 'running',
-        goal,
-        criterion,
-        harness,
-        mode,
-        monitor: mode === 'desktop' && Number.isInteger(monitor) && monitor >= 0 ? monitor : 0,
-        profile,
-        outDir,
-        auditDir,
-      });
+      const childRuntimeEnv = {
+        ...runEnv,
+        ECHOFLOW_OWNER_PIDS: buildOwnerPids(),
+        ECHOFLOW_ABORT_FILE: abortFile,
+        ECHOFLOW_SESSION_MS: runEnv.ECHOFLOW_SESSION_MS || String(timeoutMs),
+        ECHOFLOW_MAX_STEPS: runEnv.ECHOFLOW_MAX_STEPS || String(proportionalSteps),
+      };
 
       const cliArgs = [
         HARNESS_RUN_SCRIPT,
@@ -892,13 +1292,25 @@ export function createAppServer(options = {}) {
         '--criterion', criterion,
         '--out-dir', outDir,
         '--audit-dir', auditDir,
+        '--timeout-ms', String(timeoutMs),
       ];
+      if (adaptedPrompt) {
+        const adaptedFile = resolve(outDir, 'adapted-prompt.txt');
+        await writeFile(adaptedFile, adaptedPrompt, 'utf8');
+        cliArgs.push('--adapted-prompt-file', adaptedFile);
+      }
+      if (memoriesContext) {
+        const memoriesFile = resolve(outDir, 'memories.txt');
+        await writeFile(memoriesFile, memoriesContext, 'utf8');
+        cliArgs.push('--memories-file', memoriesFile);
+      }
       if (mode === 'desktop') cliArgs.push('--monitor', String(run.monitor));
       if (typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim()) {
         cliArgs.push('--fixture-url', body.fixtureUrl.trim());
       }
       if (profile) cliArgs.push('--profile', profile);
       if (body.allowExecutor === true && mode === 'desktop') cliArgs.push('--allow-executor');
+      if (virtualMemories) cliArgs.push('--virtual-memories');
 
       const finishRun = async (code, error) => {
         run.exitCode = code;
@@ -908,7 +1320,21 @@ export function createAppServer(options = {}) {
         if (!run.stopRequested) {
           run.status = code === 0 ? 'completed' : 'failed';
           if (code !== 0 && !run.error) {
-            run.error = `Harness encerrou com código ${code}`;
+            const reportRaw = await readFile(resolve(outDir, 'report.json'), 'utf8').catch(() => '');
+            if (reportRaw) {
+              try {
+                const rep = JSON.parse(reportRaw);
+                if (rep?.error) run.error = String(rep.error);
+                else if (rep?.timedOut) {
+                  run.error = timeoutMs > 0
+                    ? `Tempo limite de ${Math.round(timeoutMs / 60000)} min excedido (timedOut).`
+                    : 'Tempo limite excedido (timedOut).';
+                }
+              } catch {}
+            }
+            if (!run.error) {
+              run.error = `Harness encerrou com código ${code}`;
+            }
           }
           run.finishedAt = run.finishedAt ?? new Date().toISOString();
           broadcast(run, 'status', serializeRun(run));
@@ -925,26 +1351,44 @@ export function createAppServer(options = {}) {
         broadcast(run, 'output', entry);
       };
 
-      if (harness === 'local') {
+      if (isDirectFast) {
         const controller = new AbortController();
         run.abortController = controller;
         ensureAuditWatcher(run);
         const desktop = options.runFast
           ? undefined
-          : new DesktopSession(undefined, undefined, { steps: 125, sessionMs: 300_000, requestMs: 55_000 }, auditDir, 'fast-local');
+          : new DesktopSession(
+              undefined,
+              undefined,
+              {
+                steps: unlimitedTime ? Number.POSITIVE_INFINITY : proportionalSteps,
+                sessionMs: unlimitedTime ? Number.POSITIVE_INFINITY : timeoutMs,
+                requestMs: 55_000,
+              },
+              auditDir,
+              `fast-${harness}`,
+              undefined,
+              childRuntimeEnv,
+            );
         run.localPromise = runFastFn({
           goal,
+          criterion,
+          adaptedPrompt,
+          memoriesContext,
+          virtualMemories,
+          timeoutMs,
+          maxSteps: unlimitedTime ? 0 : Math.max(40, Math.min(200, Math.round((timeoutMs / 60_000) * 4))),
           profile: profile ?? 'balanced',
-          motor: 'local',
+          motor: harness,
           monitor: run.monitor,
-          env: runEnv,
+          env: childRuntimeEnv,
           signal: controller.signal,
           ...(desktop ? { desktop } : {}),
           log: evt => pushRunLog('stdout', JSON.stringify(evt) + '\n'),
         }).then(async result => {
           pushRunLog('stdout', JSON.stringify(result) + '\n');
           const ok = result?.status === 'completed';
-          const errMsg = ok ? null : (result?.summary || `Ollama local encerrou com status: ${result?.status ?? 'failed'}`);
+          const errMsg = ok ? null : (result?.summary || `Motor ${harness} encerrou com status: ${result?.status ?? 'failed'}`);
           await finishRun(ok ? 0 : 1, errMsg);
         }, async err => {
           const msg = String(err?.message ?? err);
@@ -961,11 +1405,16 @@ export function createAppServer(options = {}) {
         run.acp = { warm };
         ensureAuditWatcher(run);
         run.acpPromise = runHarnessGoalFn({
-          harness, mode, goal, criterion, outDir, auditDir,
+          harness, mode, goal, criterion, adaptedPrompt, memoriesContext, timeoutMs, outDir, auditDir,
+          env: {
+            ECHOFLOW_OWNER_PIDS: childRuntimeEnv.ECHOFLOW_OWNER_PIDS,
+            ECHOFLOW_ABORT_FILE: abortFile,
+          },
           ...(mode === 'desktop' ? { monitor: run.monitor } : {}),
           ...(typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim() ? { fixtureUrl: body.fixtureUrl.trim() } : {}),
           ...(profile ? { profile } : {}),
           ...(body.allowExecutor === true ? { allowExecutor: true } : {}),
+          ...(virtualMemories ? { virtualMemories: true } : {}),
           acpHost: host,
         }).then(async report => {
           run.acp = { warm, ...(report.acp ?? {}) };
@@ -988,7 +1437,7 @@ export function createAppServer(options = {}) {
 
       const child = spawn(process.execPath, cliArgs, {
         cwd: REPO_ROOT,
-        env: runEnv,
+        env: childRuntimeEnv,
         detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -1062,6 +1511,31 @@ export function createAppServer(options = {}) {
         return sendJson(res, 200, result);
       }
 
+      if (req.method === 'POST' && sub === 'learn') {
+        await syncRunAudit(run);
+        const body = await readJsonBody(req);
+        const pf = await getPreflightCached({ refresh: false });
+        const engine = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
+          ? run.harness
+          : pf.recommendedHarness;
+        if (!engine) {
+          return sendJson(res, 400, { error: 'Nenhum motor de IA pronto para extrair memórias desta execução.' });
+        }
+        const auditRecords = await readAuditRecords(run.auditDir, run.mode);
+        const result = await extractRunMemories({
+          run,
+          auditRecords,
+          memoriesDir,
+          engine,
+          env: effectiveEnv(),
+          toolsDir,
+          acpHost: engine === 'agy' ? sharedAcpHost() : null,
+          autoSave: body.autoSave !== false,
+          ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+        });
+        return sendJson(res, 200, result);
+      }
+
       if (req.method === 'POST' && sub === 'save') {
         await syncRunAudit(run);
         const body = await readJsonBody(req);
@@ -1076,6 +1550,9 @@ export function createAppServer(options = {}) {
           goal: run.goal || taskName,
           name: taskName,
         });
+        if (Array.isArray(task.history) && task.history[0]) {
+          task.history[0] = { ...task.history[0], runId: run.id };
+        }
         if (run.criterion) {
           task.done = {
             ...task.done,
@@ -1094,14 +1571,14 @@ export function createAppServer(options = {}) {
         const taskPath = resolve(tasksDir, `${id}.json`);
         await writeFile(taskPath, JSON.stringify(task, null, 2) + '\n', 'utf8');
 
-        // Copy recorded PNG/JPEG thumbnails into sidecar <id>.assets/ for Preview screen.
+        // Copy fresh recorded PNG/JPEG thumbnails aligned with stepsFromAuditRecords into <id>.assets/.
         const records = await readAuditRecords(run.auditDir, run.mode);
         const assetsDir = resolve(tasksDir, `${id}.assets`);
         let stepIdx = 0;
         for (const rec of records) {
           const isBrowser = rec?.action && typeof rec.action === 'object';
-          if (!isBrowser && rec?.ok === false) continue;
-          const imgFile = isBrowser ? rec.screenshot : (rec.after ?? rec.result?.screenshot);
+          if (!isBrowser && (rec?.ok !== true || !rec?.params || typeof rec.params !== 'object')) continue;
+          const imgFile = isBrowser ? rec.screenshot : (rec.captured !== false ? (rec.after ?? rec.result?.screenshot) : null);
           const contentType = typeof imgFile === 'string' && basename(imgFile) === imgFile ? imageContentType(imgFile) : null;
           if (contentType) {
             const src = resolve(run.auditDir, imgFile);
@@ -1186,45 +1663,102 @@ export function createAppServer(options = {}) {
         return;
       }
 
+      if (req.method === 'POST' && sub === 'repair') {
+        const { id, taskPath, task } = await loadSavedTask(taskId);
+        const assetsDir = resolve(tasksDir, `${id}.assets`);
+        const repaired = await repairTaskFromAssetsDir(task, assetsDir);
+        const afterVerification = inspectTaskVerification(repaired.task);
+        if (repaired.repairedSteps === 0 && !repaired.updatedDoneHash) {
+          return sendJson(res, 400, {
+            error: 'Não há capturas gravadas suficientes em .assets para reconstruir as verificações desta tarefa. Regrave a tarefa.',
+            verification: afterVerification,
+          });
+        }
+        const tmpTaskPath = `${taskPath}.tmp-${process.pid}-${Date.now()}`;
+        await writeFile(tmpTaskPath, JSON.stringify(repaired.task, null, 2) + '\n', 'utf8');
+        await rename(tmpTaskPath, taskPath);
+        const preview = await buildTaskPreview(id);
+        return sendJson(res, 200, {
+          ok: true,
+          repairedSteps: repaired.repairedSteps,
+          repairedPreconditions: repaired.repairedPreconditions,
+          repairedHashes: repaired.repairedHashes,
+          updatedDoneHash: repaired.updatedDoneHash,
+          verification: afterVerification,
+          preview,
+        });
+      }
+
       if (req.method === 'POST' && sub === 'replay') {
         const body = await readJsonBody(req);
         if (body.confirmed !== true) {
           return sendJson(res, 400, { error: 'É obrigatório revisar o preview e confirmar antes de reexecutar.' });
         }
-        const fallback = body.fallback === 'claude' || body.fallback === 'agy' ? body.fallback : undefined;
+        let fallback;
+        if (body.fallback !== undefined && body.fallback !== null && body.fallback !== '') {
+          if (!SUPPORTED_FALLBACK_HARNESSES.includes(body.fallback)) {
+            return sendJson(res, 400, {
+              error: `Fallback inválido. Use ${SUPPORTED_FALLBACK_HARNESSES.join(', ')}.`,
+            });
+          }
+          fallback = body.fallback;
+        }
         const { id, taskPath, task } = await loadSavedTask(taskId);
+        const verification = inspectTaskVerification(task);
+        const allowUnverified = body.allowUnverified === true;
+        if (task.tool === 'desktop' && !verification.canReplayStrict && !allowUnverified) {
+          return sendJson(res, 400, {
+            error: `Esta tarefa possui verificações incompletas (${verification.summary}). Clique em "Reconstruir verificações" ou marque a opção explícita de reexecução sem pré-condição visual.`,
+            verification,
+          });
+        }
+        if (fallback && !options.replayTask) {
+          const binErr = checkHarnessBinaryError(fallback, effectiveEnv());
+          if (binErr) return sendJson(res, 400, { error: binErr });
+        }
 
         const existingActive = [...runs.values()].find(r => r.status === 'running');
-        if (existingActive) {
+        if (runStartPending || existingActive) {
           return sendJson(res, 409, {
-            error: `Já existe uma execução ativa (${existingActive.id}). Pare-a antes de reexecutar.`,
-            activeRunId: existingActive.id,
+            error: existingActive
+              ? `Já existe uma execução ativa (${existingActive.id}). Pare-a antes de reexecutar.`
+              : 'Já existe uma execução sendo iniciada. Aguarde um instante.',
+            ...(existingActive ? { activeRunId: existingActive.id } : {}),
           });
         }
 
         const runId = `replay-${Date.now()}-${++runSeq}`;
         const outDir = resolve(runsDir, runId);
         const auditDir = resolve(outDir, task.tool);
-        await mkdir(auditDir, { recursive: true });
-
-        const run = createRunRecord({
-          id: runId,
-          kind: 'replay',
-          status: 'running',
-          goal: task.goal,
-          criterion: task.done.criterion,
-          harness: fallback ?? 'replay',
-          mode: task.tool,
-          monitor: 0,
-          taskId: id,
-          fallback: fallback ?? null,
-          outDir,
-          auditDir,
-        });
+        const abortFile = resolve(outDir, 'user-abort.flag');
+        runStartPending = true;
+        let run;
+        try {
+          await mkdir(auditDir, { recursive: true });
+          run = createRunRecord({
+            id: runId,
+            kind: 'replay',
+            status: 'running',
+            goal: task.goal,
+            criterion: task.done.criterion,
+            harness: fallback ?? 'replay',
+            mode: task.tool,
+            monitor: 0,
+            taskId: id,
+            fallback: fallback ?? null,
+            outDir,
+            auditDir,
+            abortFile,
+          });
+        } finally {
+          runStartPending = false;
+        }
+        const abortController = new AbortController();
+        run.abortController = abortController;
         ensureAuditWatcher(run);
 
         // Execute replay asynchronously so UI streams live steps via SSE.
-        (async () => {
+        run.replayPromise = (async () => {
           let fixture = null;
           let fixtureUrl = typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim() ? body.fixtureUrl.trim() : undefined;
           try {
@@ -1238,23 +1772,33 @@ export function createAppServer(options = {}) {
               auditDir,
               artifactDir: auditDir,
               taskPath,
+              assetsDir: resolve(tasksDir, `${id}.assets`),
               fallback,
               fixtureUrl,
+              allowUnverified,
+              signal: abortController.signal,
+              env: {
+                ...effectiveEnv(),
+                ECHOFLOW_OWNER_PIDS: buildOwnerPids(),
+                ECHOFLOW_ABORT_FILE: abortFile,
+              },
+              toolsDir,
             });
             run.replayResult = {
               ok: result.ok,
               stepsExecuted: result.stepsExecuted,
               fallbackUsed: Boolean(result.fallbackUsed),
+              unverified: Boolean(result.unverified),
               deviation: result.deviation ?? null,
             };
-            if (!run.stopRequested) {
+            if (!run.stopRequested && !abortController.signal.aborted) {
               run.status = result.ok ? 'completed' : 'failed';
               if (!result.ok && result.deviation) {
                 run.error = `Desvio no passo ${result.deviation.stepIndex + 1}: ${result.deviation.reason}`;
               }
             }
           } catch (error) {
-            if (!run.stopRequested) {
+            if (!run.stopRequested && !abortController.signal.aborted) {
               run.status = 'failed';
               run.error = String(error?.message ?? error);
             }
@@ -1269,6 +1813,36 @@ export function createAppServer(options = {}) {
         })();
 
         return sendJson(res, 202, { run: serializeRun(run) });
+      }
+    }
+
+    // Memories endpoints (memories/*.md)
+    if (req.method === 'GET' && pathname === '/api/memories') {
+      const memories = await listMemories(memoriesDir);
+      return sendJson(res, 200, { memoriesDir, memories });
+    }
+    if (req.method === 'POST' && pathname === '/api/memories') {
+      const body = await readJsonBody(req);
+      const saved = body.merge
+        ? (await mergeMemoryBullets(memoriesDir, body.id || body.title, body)).memory
+        : await saveMemory(memoriesDir, body.id || body.title, body);
+      return sendJson(res, 201, { memory: saved });
+    }
+    const memMatch = pathname.match(/^\/api\/memories\/([^/]+)$/);
+    if (memMatch) {
+      const memId = decodeURIComponent(memMatch[1]);
+      if (req.method === 'GET') {
+        const memory = await readMemory(memoriesDir, memId);
+        return sendJson(res, 200, { memory });
+      }
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req);
+        const memory = await saveMemory(memoriesDir, memId, body);
+        return sendJson(res, 200, { memory });
+      }
+      if (req.method === 'DELETE') {
+        const resDel = await deleteMemory(memoriesDir, memId);
+        return sendJson(res, 200, resDel);
       }
     }
 
@@ -1299,6 +1873,9 @@ export function createAppServer(options = {}) {
     get url() {
       return `http://${host}:${api.port}/?token=${token}`;
     },
+    setWindowPid(pid) {
+      windowPid = Number.isInteger(pid) && pid > 1 && pid !== process.pid ? pid : null;
+    },
     attachRun(meta) {
       const run = createRunRecord(meta);
       ensureAuditWatcher(run);
@@ -1316,9 +1893,13 @@ export function createAppServer(options = {}) {
       return api;
     },
     async close() {
+      const cleanupWaits = [];
       for (const run of runs.values()) {
+        run.stopRequested = true;
         if (run.child?.pid) killProcessTree(run.child.pid);
         if (run.abortController) run.abortController.abort();
+        if (run.replayPromise) cleanupWaits.push(run.replayPromise.catch(() => {}));
+        if (run.localPromise) cleanupWaits.push(run.localPromise.catch(() => {}));
         if (run.pollTimer) clearInterval(run.pollTimer);
         if (run.fsWatcher) run.fsWatcher.close();
         for (const clientRes of run.clients) {
@@ -1330,7 +1911,10 @@ export function createAppServer(options = {}) {
         acpHost.cancelAll();
         const host = acpHost;
         acpHost = null;
-        await host.close().catch(() => {});
+        cleanupWaits.push(host.close().catch(() => {}));
+      }
+      if (cleanupWaits.length > 0) {
+        await Promise.race([Promise.allSettled(cleanupWaits), new Promise(r => setTimeout(r, 1200))]);
       }
       server.closeIdleConnections?.();
       await new Promise(resolveClose => server.close(resolveClose));

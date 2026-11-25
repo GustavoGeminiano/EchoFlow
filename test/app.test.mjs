@@ -624,3 +624,175 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
   }
   assert.equal(hosts[0].closed, 1, 'app.close() closes the warm host');
 });
+
+test('criterion decomposition, ambiguity warnings, synchronous unverified replay guard, repair endpoint and codex fallback', async () => {
+  const proposal = proposeGoalCriterion({
+    goal: 'Abra o google, pesquise por jogo da agua e do fogo e passe pela primeira página',
+    mode: 'desktop',
+    monitor: 0,
+  });
+  assert.match(proposal.criterion, /monitor 0/);
+  assert.ok(Array.isArray(proposal.stages) && proposal.stages.length >= 3);
+  assert.ok(Array.isArray(proposal.warnings) && proposal.warnings.length >= 2);
+  assert.doesNotMatch(proposal.criterion, /com estado visual final na tela comprova/i);
+
+  const codexPrompt = buildFreeformPrompt({
+    harness: 'codex',
+    mode: 'desktop',
+    goal: proposal.goal,
+    criterion: proposal.criterion,
+    monitor: 0,
+    profile: 'balanced',
+    allowSteps: true,
+  });
+  assert.doesNotMatch(codexPrompt, /[^.]\.\.(?!\.)/);
+  assert.match(codexPrompt, /PageDown/i);
+  assert.match(codexPrompt, /do not stop on the initial search results/i);
+
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-app-verify-'));
+  const runsDir = join(dir, 'runs');
+  const tasksDir = join(dir, 'tasks');
+  await mkdir(runsDir, { recursive: true });
+  await mkdir(tasksDir, { recursive: true });
+
+  const pngBytes = makeTinyPng(10, 120, 200);
+  const legacyTask = {
+    version: '1.0',
+    name: 'legacy-unverified',
+    goal: 'Clicar sem precondicao',
+    tool: 'desktop',
+    start: { platform: process.platform, notes: 'Legacy' },
+    steps: [
+      { args: { action: 'open', monitor: 0 }, expect: { ok: true } },
+      { args: { action: 'click', x: 5, y: 5 }, expect: { ok: true } },
+      { args: { action: 'stop' }, expect: { ok: true } },
+    ],
+    done: { criterion: 'Click completed', check: { type: 'desktop_hash' }, confirmed: true },
+    history: [{ timestamp: new Date().toISOString(), event: 'recorded', tool: 'desktop', stepsCount: 3 }],
+  };
+  await writeFile(join(tasksDir, 'legacy-unverified.json'), JSON.stringify(legacyTask, null, 2));
+  await mkdir(join(tasksDir, 'legacy-unverified.assets'), { recursive: true });
+  await writeFile(join(tasksDir, 'legacy-unverified.assets', 'step-000.png'), pngBytes);
+  await writeFile(join(tasksDir, 'legacy-unverified.assets', 'step-001.png'), pngBytes);
+
+  const replayCalls = [];
+  const app = createAppServer({
+    port: 0,
+    runsDir,
+    tasksDir,
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+    replayTask: async (_task, opts) => {
+      replayCalls.push(opts);
+      return { ok: true, mode: 'replay', stepsExecuted: 3, fallbackUsed: false, unverified: Boolean(opts.allowUnverified) };
+    },
+  });
+  try {
+    await app.start();
+    // Invalid fallback -> 400 (never silently discarded)
+    const badFb = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/legacy-unverified/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, fallback: 'invalid-engine' }),
+    });
+    assert.equal(badFb.statusCode, 400);
+
+    // Unverified task without allowUnverified -> 400 synchronously, zero orphan replay-* dirs
+    const blocked = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/legacy-unverified/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, fallback: 'codex' }),
+    });
+    assert.equal(blocked.statusCode, 400);
+    assert.equal(replayCalls.length, 0);
+    assert.equal((await import('node:fs/promises').then(m => m.readdir(runsDir))).length, 0, 'no empty replay-* folder allocated');
+
+    // Explicit allowUnverified + codex fallback -> 202
+    const allowed = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/legacy-unverified/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, fallback: 'codex', allowUnverified: true }),
+    });
+    assert.equal(allowed.statusCode, 202);
+    const runId = JSON.parse(allowed.body).run.id;
+    await waitUntil(() => app.getRun(runId)?.status === 'completed');
+    assert.equal(replayCalls[0].fallback, 'codex');
+    assert.equal(replayCalls[0].allowUnverified, true);
+
+    // Repair verification from .assets/ unlocks strict replay without allowUnverified
+    const repairRes = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/legacy-unverified/repair?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(repairRes.statusCode, 200);
+    const repairedBody = JSON.parse(repairRes.body);
+    assert.equal(repairedBody.verification.canReplayStrict, true);
+    assert.equal(repairedBody.repairedPreconditions, 1);
+
+    const strictReplay = await rawHttp({
+      port: app.port,
+      path: `/api/tasks/legacy-unverified/replay?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true, fallback: 'codex' }),
+    });
+    assert.equal(strictReplay.statusCode, 202);
+    const strictId = JSON.parse(strictReplay.body).run.id;
+    await waitUntil(() => app.getRun(strictId)?.status === 'completed');
+
+    // Stopping an active replay aborts its AbortSignal cleanly before settling.
+    let signalAborted = false;
+    const stopApp = createAppServer({
+      port: 0,
+      runsDir: join(dir, 'stop-runs'),
+      tasksDir,
+      listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+      onDesktopStop: async () => ({ ok: true, called: true }),
+      replayTask: async (_task, opts) => {
+        await new Promise(resolveWait => {
+          opts.signal.addEventListener('abort', () => {
+            signalAborted = true;
+            resolveWait();
+          }, { once: true });
+        });
+        return { ok: false, aborted: true, mode: 'replay', stepsExecuted: 0, fallbackUsed: false };
+      },
+    });
+    try {
+      await stopApp.start();
+      const started = await rawHttp({
+        port: stopApp.port,
+        path: `/api/tasks/legacy-unverified/replay?token=${stopApp.token}`,
+        method: 'POST',
+        headers: { Host: `127.0.0.1:${stopApp.port}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmed: true }),
+      });
+      assert.equal(started.statusCode, 202);
+      const activeId = JSON.parse(started.body).run.id;
+      const stopRes = await rawHttp({
+        port: stopApp.port,
+        path: `/api/runs/${activeId}/stop?token=${stopApp.token}`,
+        method: 'POST',
+        headers: { Host: `127.0.0.1:${stopApp.port}`, 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(stopRes.statusCode, 200);
+      assert.equal(signalAborted, true);
+      assert.equal(stopApp.getRun(activeId)?.status, 'stopped');
+    } finally {
+      await stopApp.close();
+    }
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

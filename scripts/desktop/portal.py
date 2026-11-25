@@ -1,15 +1,78 @@
 """Ubuntu Wayland worker. JSON lines on stdin/stdout; no shell commands."""
+import atexit
 import base64
+import ctypes
 import json
 import math
 import os
+import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import zlib
 import gi
+
+
+def _arm_pdeathsig():
+    if sys.platform != 'linux':
+        return
+    try:
+        ctypes.CDLL('libc.so.6').prctl(1, signal.SIGTERM, 0, 0, 0)
+    except Exception:
+        pass
+
+
+def _parse_owner_pids():
+    raw = os.environ.get('ECHOFLOW_OWNER_PIDS', '')
+    pids = []
+    self_pid = os.getpid()
+    for part in raw.split(','):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            pid = int(part)
+        except ValueError:
+            continue
+        if pid > 1 and pid != self_pid and pid not in pids:
+            pids.append(pid)
+    return pids
+
+
+def _is_pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _any_owner_dead(pids):
+    return any(not _is_pid_alive(pid) for pid in pids)
+
+
+def _write_abort_file(reason='abortedByUser'):
+    abort_path = os.environ.get('ECHOFLOW_ABORT_FILE', '').strip()
+    if not abort_path:
+        return
+    try:
+        parent = os.path.dirname(abort_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(abort_path, 'w', encoding='utf-8') as f:
+            f.write(f'{reason}\n')
+    except OSError:
+        pass
+
+
+_arm_pdeathsig()
 
 gi.require_version('Gst', '1.0')
 from gi.repository import Gio, GLib, Gst
@@ -132,6 +195,10 @@ class Desktop:
         self.permission_persisted = False
         self.restored_without_prompt = False
         self._notify_on_close = False
+        self._aborted_by_user = False
+        self._ignore_space_until = 0.0
+        self._stdout_lock = threading.Lock()
+        self._close_lock = threading.Lock()
         self.last_thumbs = {}
         self.last_elements = []
         self.last_elements_monitor = None
@@ -217,6 +284,39 @@ class Desktop:
     def _has_graphical_env(self):
         return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
 
+    def _abort_file_exists(self):
+        abort_path = os.environ.get('ECHOFLOW_ABORT_FILE', '').strip()
+        return bool(abort_path and os.path.exists(abort_path))
+
+    def _watch_overlay_stdout(self, proc):
+        try:
+            for raw in proc.stdout:
+                line = raw.decode('utf-8', errors='replace').strip().lower()
+                if line == 'abort':
+                    if time.monotonic() < self._ignore_space_until:
+                        continue
+                    self._aborted_by_user = True
+                    _write_abort_file('abortedByUser')
+                    self.overlay_proc = None
+                    try:
+                        self._notify_on_close = False
+                        self.close()
+                        self._notify_desktop(
+                            'EchoFlow interrompido',
+                            'Controle encerrado pelo usuário (Espaço).',
+                        )
+                    except Exception:
+                        pass
+                    with self._stdout_lock:
+                        print(json.dumps({
+                            'ok': False,
+                            'abortedByUser': True,
+                            'error': 'Controle interrompido pelo usuário (Espaço).',
+                        }), flush=True)
+                    break
+        except Exception:
+            pass
+
     def _start_overlay(self):
         self._stop_overlay()
         if os.environ.get('ECHOFLOW_OVERLAY', '1') == '0' or os.environ.get('ECHOFLOW_HEADLESS') == '1':
@@ -227,12 +327,16 @@ class Desktop:
         if not os.path.exists(overlay_script):
             return
         try:
-            self.overlay_proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 [sys.executable, '-B', overlay_script],
                 stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
+                preexec_fn=_arm_pdeathsig,
             )
+            self.overlay_proc = proc
+            if proc.stdout is not None:
+                threading.Thread(target=self._watch_overlay_stdout, args=(proc,), daemon=True).start()
         except Exception:
             self.overlay_proc = None
 
@@ -323,7 +427,7 @@ class Desktop:
                        'position': props.get('position'), 'pixels': None,
                        'sourceId': props.get('id')}
             self.monitors.append(monitor)
-            pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=100 ! videoconvert ! video/x-raw,format=RGB ! appsink name=frame sync=false max-buffers=1 drop=true')
+            pipeline = Gst.parse_launch(f'pipewiresrc fd={self.fd} path={node} do-timestamp=true keepalive-time=33 ! videoconvert ! video/x-raw,format=RGB ! appsink name=frame sync=false max-buffers=1 drop=true')
             monitor['pipeline'] = pipeline
             monitor['sink'] = pipeline.get_by_name('frame')
             pipeline.set_state(Gst.State.PLAYING)
@@ -917,14 +1021,25 @@ class Desktop:
                     [monitor['node'], x*monitor['size'][0]/w, y*monitor['size'][1]/h])
 
     def key(self, sym, down):
+        if sym == 0x0020:
+            self._ignore_space_until = max(self._ignore_space_until, time.monotonic() + 0.45)
+            proc = self.overlay_proc
+            if proc and proc.stdin:
+                try:
+                    proc.stdin.write(b'ignore_space 0.45\n')
+                    proc.stdin.flush()
+                except OSError:
+                    pass
         self.notify('NotifyKeyboardKeysym', 'iu', [sym, int(down)])
 
-    def chord(self, symbols):
+    def chord(self, symbols, hold_ms=0):
         pressed = []
         try:
             for sym in symbols:
                 self.key(sym, True)
                 pressed.append(sym)
+            if hold_ms > 0:
+                time.sleep(min(3.0, max(0.0, hold_ms / 1000.0)))
         finally:
             for sym in reversed(pressed):
                 self.key(sym, False)
@@ -936,6 +1051,9 @@ class Desktop:
         quality = a.get('quality', 75)
         do_capture = a.get('capture', True)
         if action == 'open':
+            if self._aborted_by_user or self._abort_file_exists():
+                self._aborted_by_user = True
+                raise RuntimeError('Controle interrompido pelo usuário (Espaço).')
             return self.open(a.get('monitor', 0), fmt=fmt, quality=quality, opts=a, capture=do_capture)
         if action == 'close':
             self.close()
@@ -943,6 +1061,9 @@ class Desktop:
         if action == 'stop':
             self.close()
             return {'stopped': True, 'closed': True}
+        if self._aborted_by_user or self._abort_file_exists():
+            self._aborted_by_user = True
+            raise RuntimeError('Controle interrompido pelo usuário (Espaço).')
         if action in ('elements', 'click_mark') or a.get('marks'):
             if _get_atspi() is None:
                 raise RuntimeError('AT-SPI2 (gir1.2-atspi-2.0) is not available in this session')
@@ -982,7 +1103,7 @@ class Desktop:
             self.notify('NotifyPointerMotionAbsolute', 'udd', [mon['node'], cx * mon['size'][0] / nw, cy * mon['size'][1] / nh])
             self.notify('NotifyPointerButton', 'iu', [272, 1])
             try:
-                time.sleep(.05)
+                time.sleep(.02)
             finally:
                 self.notify('NotifyPointerButton', 'iu', [272, 0])
             extra = {'target': {'name': target_el['name'], 'controlType': target_el['controlType'],
@@ -993,6 +1114,7 @@ class Desktop:
             self.select(origin)
         if action in ('click', 'double_click', 'right_click', 'move', 'drag') or (action == 'scroll' and 'x' in a and 'y' in a):
             self.move(a['x'], a['y'])
+        hold_ms = 0
         if action in ('click', 'double_click', 'right_click', 'drag'):
             button = 273 if action == 'right_click' else 272
             for _ in range(2 if action == 'double_click' else 1):
@@ -1006,13 +1128,25 @@ class Desktop:
                         self.move(a['x'] + nudge, a['y'])
                         time.sleep(.05)
                         self.move(a['toX'], a['toY'], a.get('toMonitor', self.selected))
-                    time.sleep(.05)
+                        time.sleep(.05)
+                    else:
+                        time.sleep(.02)
                 finally:
                     self.notify('NotifyPointerButton', 'iu', [button, 0])
         elif action == 'type':
             if a.get('clearFirst'):
                 self.chord([0xffe3, 0x61])
                 self.chord([0xff08])
+            if ' ' in a['text']:
+                ignore_dur = round(0.45 + len(a['text']) * 0.015, 2)
+                self._ignore_space_until = max(self._ignore_space_until, time.monotonic() + ignore_dur)
+                proc = self.overlay_proc
+                if proc and proc.stdin:
+                    try:
+                        proc.stdin.write(f'ignore_space {ignore_dur}\n'.encode('ascii'))
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
             for char in a['text']:
                 code = ord(char)
                 sym = 0xff0d if char == '\n' else (code if code <= 255 else 0x01000000 | code)
@@ -1021,11 +1155,13 @@ class Desktop:
         elif action == 'key':
             keys = {'Enter': 0xff0d, 'Tab': 0xff09, 'Escape': 0xff1b, 'Backspace': 0xff08,
                     'Delete': 0xffff, 'Left': 0xff51, 'Up': 0xff52, 'Right': 0xff53, 'Down': 0xff54,
-                    'Home': 0xff50, 'End': 0xff57, 'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9,
+                    'Home': 0xff50, 'End': 0xff57, 'PageUp': 0xff55, 'PageDown': 0xff56,
+                    'Control': 0xffe3, 'Shift': 0xffe1, 'Alt': 0xffe9,
                     'Super': 0xffeb, 'Space': 0x0020}
             symbols = [keys[k] if k in keys else ord(k) for k in a['keys']]
+            hold_ms = max(0, min(3000, int(a.get('holdMs', 0) or 0)))
             for _ in range(max(1, min(50, int(a.get('repeat', 1))))):
-                self.chord(symbols)
+                self.chord(symbols, hold_ms=hold_ms)
         elif action == 'scroll':
             dx, dy = float(a.get('dx', 0)), float(a.get('dy', 0))
             self.call(RD, 'NotifyPointerAxis', '(oa{sv}dd)', (self.session, {'finish': GLib.Variant('b', True)}, dx, dy))
@@ -1042,7 +1178,7 @@ class Desktop:
         read_only_action = action in ('screenshot', 'list_monitors', 'select_monitor', 'wait', 'wait_until', 'elements')
         settle_ms = a.get('settleMs')
         if settle_ms is None:
-            settle_ms = 0 if (not do_capture or read_only_action) else 150
+            settle_ms = 0 if (not do_capture or read_only_action or (action == 'key' and hold_ms >= 80)) else 60
         if settle_ms > 0:
             time.sleep(settle_ms / 1000.0)
         t_after_settle = time.perf_counter()
@@ -1093,27 +1229,32 @@ class Desktop:
         return frame
 
     def close(self):
-        should_notify = self._notify_on_close
-        self._notify_on_close = False
-        self._stop_overlay()
-        for monitor in self.monitors:
-            if monitor.get('pipeline'):
-                monitor['pipeline'].set_state(Gst.State.NULL)
-        self.monitors = []
-        self.selected = 0
-        self.last_elements = []
-        self.last_elements_monitor = None
-        self.last_elements_window_title = ''
-        self.has_last_elements = False
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
-        if self.session:
-            try:
-                self.call('org.freedesktop.portal.Session', 'Close', '()', (), self.session)
-            except GLib.Error:
-                pass
-            self.session = None
+        should_notify = False
+        with self._close_lock:
+            should_notify = self._notify_on_close
+            self._notify_on_close = False
+            self._stop_overlay()
+            for monitor in self.monitors:
+                if monitor.get('pipeline'):
+                    monitor['pipeline'].set_state(Gst.State.NULL)
+            self.monitors = []
+            self.selected = 0
+            self.last_elements = []
+            self.last_elements_monitor = None
+            self.last_elements_window_title = ''
+            self.has_last_elements = False
+            if self.fd is not None:
+                try:
+                    os.close(self.fd)
+                except OSError:
+                    pass
+                self.fd = None
+            if self.session:
+                try:
+                    self.call('org.freedesktop.portal.Session', 'Close', '()', (), self.session)
+                except GLib.Error:
+                    pass
+                self.session = None
         if should_notify:
             self._notify_desktop(
                 'EchoFlow concluído',
@@ -1122,13 +1263,44 @@ class Desktop:
 
 if __name__ == '__main__':
     desktop = Desktop()
+    atexit.register(desktop.close)
+    start_ppid = os.getppid()
+    owner_pids = _parse_owner_pids()
+
+    def _watch_owners():
+        while True:
+            time.sleep(0.3)
+            if (start_ppid > 1 and os.getppid() != start_ppid) or _any_owner_dead(owner_pids):
+                desktop._notify_on_close = False
+                try:
+                    desktop.close()
+                except Exception:
+                    pass
+                os._exit(0)
+
+    threading.Thread(target=_watch_owners, daemon=True).start()
+
+    def _on_term_signal(_signum, _frame):
+        desktop._notify_on_close = False
+        desktop.close()
+        raise SystemExit(0)
+
+    for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            signal.signal(_sig, _on_term_signal)
+        except Exception:
+            pass
+
     try:
         for line in sys.stdin:
             try:
                 result = desktop.action(json.loads(line))
-                print(json.dumps({'ok': True, **result}), flush=True)
+                with desktop._stdout_lock:
+                    print(json.dumps({'ok': True, **result}), flush=True)
             except Exception as exc:
                 desktop.close()
-                print(json.dumps({'ok': False, 'error': str(exc)}), flush=True)
+                with desktop._stdout_lock:
+                    print(json.dumps({'ok': False, 'error': str(exc)}), flush=True)
     finally:
+        desktop._notify_on_close = False
         desktop.close()
