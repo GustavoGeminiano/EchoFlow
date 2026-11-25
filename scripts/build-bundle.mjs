@@ -19,6 +19,7 @@ const RUNTIME_SCRIPT_FILES = [
   'scripts/harness-config.mjs',
   'scripts/harness-run.mjs',
   'scripts/jsonl.mjs',
+  'scripts/stagnation.mjs',
   'scripts/task.mjs',
   'scripts/virtual-memory.mjs',
 ];

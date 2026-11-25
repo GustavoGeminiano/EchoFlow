@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import { DesktopSession, desktopSchema } from '../dist/desktop.js';
 import { resolveProfile } from '../dist/profiles.js';
 import { fetchVirtualMemories } from './virtual-memory.mjs';
+import { computeScreenDelta, createStagnationGuard, isMutatingDesktopAction } from './stagnation.mjs';
 
 /**
  * Fast in-process runner: DesktopSession driven directly (no CLI/MCP startup per step) by a local
@@ -259,7 +260,27 @@ export async function runFast({
   const screenshot = async (why, extra = {}) => {
     const shot = await exec({ action: 'screenshot', ...capture, ...(monitor !== undefined ? { monitor } : {}), ...extra });
     stats.screenshots++;
-    buffer.addObservation({ text: `Screenshot (${why}): ${resultLine(shot)}`, image: shot.image, mimeType: shot.mimeType, action: why, result: shot.ok ? 'ok' : 'error' });
+    if (shot.image) {
+      const { screenDelta, nextHash, nextNoOpCount } = computeScreenDelta({
+        prevHash,
+        nextImage: shot.image,
+        prevWindowTitle,
+        nextWindowTitle: shot.windowTitle,
+        action: 'screenshot',
+        prevNoOpCount: noOpCount,
+        isCrop: Boolean(extra.crop),
+      });
+      prevHash = nextHash;
+      if (shot.windowTitle) prevWindowTitle = shot.windowTitle;
+      noOpCount = nextNoOpCount;
+      if (!extra.crop) freshCaptureSinceLastMutation = true;
+      const deltaText = screenDelta && screenDelta.screenChanged !== null
+        ? ` [screenChanged=${screenDelta.screenChanged}]`
+        : '';
+      buffer.addObservation({ text: `Screenshot (${why}): ${resultLine(shot)}${deltaText}`, image: shot.image, mimeType: shot.mimeType, action: why, result: shot.ok ? 'ok' : 'error' });
+    } else {
+      buffer.addObservation({ text: `Screenshot (${why}): ${resultLine(shot)}`, image: shot.image, mimeType: shot.mimeType, action: why, result: shot.ok ? 'ok' : 'error' });
+    }
     return shot;
   };
   const elements = async () => {
@@ -271,11 +292,22 @@ export async function runFast({
   let status = 'step_limit';
   let summary = null;
   let steps = 0;
+  let prevHash = null;
+  let prevWindowTitle = '';
+  let noOpCount = 0;
+  let freshCaptureSinceLastMutation = false;
+  const stagnation = createStagnationGuard();
   try {
     const virtualSearchPromise = virtualMemories
       ? Promise.resolve(virtualSearchImpl({ goal, criterion, signal, ...(fetchImpl ? { fetchImpl } : {}), timeoutMs: 2500 })).catch(() => null)
       : null;
     const opened = await exec({ action: 'open', ...capture, ...(monitor !== undefined ? { monitor } : {}), ...(profile.accessibilityFirst ? { includeImage: false } : {}) });
+    if (opened.image) {
+      const { nextHash } = computeScreenDelta({ nextImage: opened.image, nextWindowTitle: opened.windowTitle, action: 'open' });
+      prevHash = nextHash;
+      freshCaptureSinceLastMutation = true;
+    }
+    if (opened.windowTitle) prevWindowTitle = opened.windowTitle;
     if (profile.accessibilityFirst) {
       const el = (platform === 'win32' || platform === 'linux') ? await elements().catch(() => null) : null;
       if (el && (el.elements?.length ?? 0) > 0) buffer.addObservation({ text: summarizeElements(el) });
@@ -295,6 +327,9 @@ export async function runFast({
     let repeats = 0;
     let mutatingActions = 0;
     let prematureDoneRejected = false;
+    let lastActionFailed = false;
+    let doneRejections = 0;
+    let forceNextImage = false;
     const isInspectionGoal = /\b(inspecion[ae]r?|verifi(?:car|que)|resum[ao]|olh[ae]r?|sem alterar)\b/i.test(`${goal} ${criterion}`);
     for (steps = 1; steps <= effectiveMaxSteps; steps++) {
       signal.throwIfAborted();
@@ -316,13 +351,43 @@ export async function runFast({
         if (!isInspectionGoal && mutatingActions === 0) {
           if (!prematureDoneRejected) {
             prematureDoneRejected = true;
+            doneRejections++;
             buffer.addObservation({
-              text: 'Rejected premature done: no desktop interaction has been executed yet. Perform the required actions and confirm the final done criterion visually before calling done.',
+              text: 'Rejected premature done: no successful desktop interaction has been executed yet. Perform the required actions and confirm the final done criterion visually before calling done.',
             });
             continue;
           }
           status = 'unverified';
           summary = String(decision.summary ?? 'Conclusão não verificada: nenhuma ação foi executada.');
+          break;
+        }
+        if (lastActionFailed && doneRejections < 2) {
+          doneRejections++;
+          buffer.addObservation({
+            text: 'Rejected done: the last desktop action failed or reported an error. Recover and verify the final state before calling done.',
+          });
+          continue;
+        }
+        if (criterion.trim() && !isInspectionGoal) {
+          if (!freshCaptureSinceLastMutation && doneRejections < 2) {
+            doneRejections++;
+            await screenshot('verify done criterion');
+            buffer.addObservation({
+              text: `Verify the confirmed done criterion against this fresh screenshot before calling done: ${criterion}`,
+            });
+            continue;
+          }
+          if (String(decision.summary ?? '').trim().length < 8 && doneRejections < 2) {
+            doneRejections++;
+            buffer.addObservation({
+              text: `Rejected done: provide concrete observed evidence in "summary" proving the done criterion is met (${criterion}).`,
+            });
+            continue;
+          }
+        }
+        if (doneRejections >= 3) {
+          status = 'unverified';
+          summary = String(decision.summary ?? 'Conclusão não verificada após rejeições do gatekeeper.');
           break;
         }
         status = 'completed';
@@ -348,22 +413,51 @@ export async function runFast({
       repeats = key === lastKey ? repeats + 1 : 0;
       lastKey = key;
       const args = { ...decision, ...(monitor !== undefined && decision.monitor === undefined ? { monitor } : {}) };
-      const wantsImage = !profile.accessibilityFirst || repeats + 1 >= STALL_REPEATS;
+      const wantsImage = !profile.accessibilityFirst || repeats + 1 >= STALL_REPEATS || forceNextImage;
+      forceNextImage = false;
       const checked = desktopSchema.safeParse({ ...args, ...capture, ...(wantsImage ? {} : { includeImage: false }) });
       if (!checked.success) {
         buffer.addObservation({ text: `Rejected action: ${checked.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300)}` });
         continue;
       }
       const reply = await exec(checked.data);
-      if (!['wait', 'wait_until', 'list_monitors', 'screenshot', 'elements'].includes(decision.action)) {
-        mutatingActions++;
+      const actionSucceeded = reply.ok !== false && !reply.error && reply.status !== 'failed' && reply.status !== 'not_found';
+      if (isMutatingDesktopAction(decision.action)) {
+        lastActionFailed = !actionSucceeded;
+        freshCaptureSinceLastMutation = Boolean(reply.image);
+        if (actionSucceeded) mutatingActions++;
       }
-      const text = `Result of ${decision.action}: ${resultLine(reply)}`;
+      const { screenDelta, nextHash, nextNoOpCount } = computeScreenDelta({
+        prevHash,
+        nextImage: reply.image,
+        prevWindowTitle,
+        nextWindowTitle: reply.windowTitle,
+        action: decision.action,
+        prevNoOpCount: noOpCount,
+      });
+      prevHash = nextHash;
+      if (reply.windowTitle) prevWindowTitle = reply.windowTitle;
+      noOpCount = nextNoOpCount;
+      const stag = stagnation.record({
+        decision,
+        screenDelta,
+        screenHash: reply.image ? nextHash : null,
+        windowTitle: reply.windowTitle ?? prevWindowTitle,
+      });
+      if (stag.forceImage) forceNextImage = true;
+      const deltaNote = screenDelta && screenDelta.screenChanged !== null
+        ? ` [screenChanged=${screenDelta.screenChanged}${screenDelta.windowChanged ? ' windowChanged=true' : ''}${screenDelta.noOpCount > 0 ? ` noOpCount=${screenDelta.noOpCount}` : ''}]`
+        : '';
+      const stallNotes = [
+        ...(repeats + 1 >= STALL_REPEATS ? [`Same action repeated ${repeats + 1}x; look at the screen before repeating.`] : []),
+        ...(stag.stalled && stag.hint ? [stag.hint] : []),
+      ];
+      const text = [`Result of ${decision.action}: ${resultLine(reply)}${deltaNote}`, ...stallNotes].join('\n');
       if (reply.image) {
         stats.screenshots++;
         buffer.addObservation({ text, image: reply.image, mimeType: reply.mimeType, action: decision.action, result: reply.status ?? (reply.ok ? 'ok' : 'error') });
       } else {
-        buffer.addObservation({ text: repeats + 1 >= STALL_REPEATS ? `${text}\nSame action repeated ${repeats + 1}x; look at the screen before repeating.` : text });
+        buffer.addObservation({ text });
       }
     }
     if (Number.isFinite(effectiveMaxSteps) && steps > effectiveMaxSteps) steps = effectiveMaxSteps;

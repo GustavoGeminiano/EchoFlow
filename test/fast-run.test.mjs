@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateSync } from 'node:zlib';
 import {
   ImageHistoryBuffer, bufferOptionsFor, buildSystemPrompt, parseDecision, parseFastArgs, runFast,
 } from '../scripts/fast-run.mjs';
+import { computeScreenDelta, createStagnationGuard } from '../scripts/stagnation.mjs';
 import { PROFILES } from '../dist/profiles.js';
 
 const img = n => Buffer.from(`img-${n}`).toString('base64');
@@ -174,4 +176,122 @@ test('runFast max over OpenAI and local strict ring; invalid replies and runner-
   for (const { body } of ring.bodies) assert.ok(body.messages.flatMap(m => m.images ?? []).length <= 4);
   await assert.rejects(runFast({ goal: 'x', motor: 'openai', desktop: fakeDesktop(), env: {} }), /OPENAI_API_KEY/);
   await assert.rejects(runFast({ goal: ' ', desktop: fakeDesktop() }), /goal/);
+});
+
+function makeSolidPngBase64(patternFn, width = 32, height = 32) {
+  const raw = Buffer.alloc((1 + width * 3) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 3);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = patternFn(x, y);
+      raw[row + 1 + x * 3] = r;
+      raw[row + 2 + x * 3] = g;
+      raw[row + 3 + x * 3] = b;
+    }
+  }
+  const crc32 = buf => {
+    let c = 0xffffffff;
+    for (const byte of buf) {
+      c ^= byte;
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64');
+}
+
+test('Phase 2: computeScreenDelta and StagnationGuard detect no-op streaks, same-target clicks, and A<->B oscillation', () => {
+  const pngA = makeSolidPngBase64((x, y) => (x < 16 && y < 16 ? [255, 255, 255] : [10, 10, 10]));
+  const pngB = makeSolidPngBase64((x, y) => (x >= 16 && y >= 16 ? [255, 255, 255] : [10, 10, 10]));
+
+  const d0 = computeScreenDelta({ nextImage: pngA, nextWindowTitle: 'App', action: 'open' });
+  assert.ok(d0.nextHash);
+
+  const cropIgnored = computeScreenDelta({
+    prevHash: d0.nextHash, nextImage: pngB, prevWindowTitle: 'App', nextWindowTitle: 'App',
+    action: 'screenshot', prevNoOpCount: 1, isCrop: true,
+  });
+  assert.equal(cropIgnored.screenDelta, null);
+  assert.equal(cropIgnored.nextHash, d0.nextHash);
+
+  const guard = createStagnationGuard();
+  const d1 = computeScreenDelta({ prevHash: d0.nextHash, nextImage: pngA, prevWindowTitle: 'App', nextWindowTitle: 'App', action: 'click', prevNoOpCount: 0 });
+  assert.equal(d1.screenDelta.screenChanged, false);
+  assert.equal(d1.screenDelta.noOpCount, 1);
+  assert.equal(guard.record({ decision: { action: 'click', x: 100, y: 100 }, screenDelta: d1.screenDelta, screenHash: d1.nextHash }).stalled, false);
+
+  const d2 = computeScreenDelta({ prevHash: d1.nextHash, nextImage: pngA, prevWindowTitle: 'App', nextWindowTitle: 'App', action: 'click', prevNoOpCount: d1.nextNoOpCount });
+  assert.equal(d2.screenDelta.noOpCount, 2);
+  const s2 = guard.record({ decision: { action: 'click', x: 102, y: 101 }, screenDelta: d2.screenDelta, screenHash: d2.nextHash });
+  assert.equal(s2.stalled, true);
+
+  const oscGuard = createStagnationGuard();
+  const hashA = d0.nextHash;
+  const hashB = computeScreenDelta({ prevHash: hashA, nextImage: pngB, action: 'click' }).nextHash;
+  oscGuard.record({ decision: { action: 'click', x: 10, y: 10 }, screenDelta: { screenChanged: true, noOpCount: 0 }, screenHash: hashA });
+  oscGuard.record({ decision: { action: 'click', x: 20, y: 20 }, screenDelta: { screenChanged: true, noOpCount: 0 }, screenHash: hashB });
+  oscGuard.record({ decision: { action: 'click', x: 10, y: 10 }, screenDelta: { screenChanged: true, noOpCount: 0 }, screenHash: hashA });
+  const sOsc = oscGuard.record({ decision: { action: 'click', x: 20, y: 20 }, screenDelta: { screenChanged: true, noOpCount: 0 }, screenHash: hashB });
+  assert.equal(sOsc.oscillating, true);
+  assert.equal(sOsc.stalled, true);
+});
+
+test('Phase 3: runFast done gatekeeper rejects done after failed action and captures fresh screenshot for criterion', async () => {
+  const calls = [];
+  let clickCount = 0;
+  const desktop = {
+    async execute(args) {
+      calls.push(args);
+      if (args.action === 'stop') return { ok: true };
+      if (args.action === 'elements') return { ok: true, windowTitle: 'App', elements: [{ id: 1, name: 'Save', controlType: 'Button', center: { x: 10, y: 10 } }] };
+      if (args.action === 'click_mark') {
+        clickCount++;
+        if (clickCount === 1) return { ok: false, status: 'not_found', error: 'missing' };
+        return { ok: true, captured: false };
+      }
+      return { ok: true, width: 1280, height: 720, image: img(calls.length), mimeType: 'image/jpeg' };
+    },
+    stop() {},
+  };
+  const { fetchImpl, bodies } = scriptedFetch('local', [
+    { action: 'click_mark', mark: 1 },
+    { action: 'done', summary: 'tried' },
+    { action: 'click_mark', mark: 1 },
+    { action: 'done', summary: 'Saved confirmation visible' },
+    { action: 'done', summary: 'Saved confirmation visible on fresh capture' },
+  ]);
+  const res = await runFast({
+    goal: 'Salvar arquivo',
+    criterion: 'Mensagem de confirmação visível na tela',
+    profile: 'eco',
+    motor: 'local',
+    desktop,
+    fetchImpl,
+    platform: 'win32',
+    env: {},
+  });
+  assert.equal(res.status, 'completed');
+  assert.equal(res.stats.screenshots, 1, 'gatekeeper took 1 fresh verification screenshot');
+  const allObs = JSON.stringify(bodies.at(-1).body.messages);
+  assert.match(allObs, /no successful desktop interaction/i);
+  assert.match(allObs, /Verify the confirmed done criterion/i);
 });
