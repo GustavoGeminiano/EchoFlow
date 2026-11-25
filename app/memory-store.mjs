@@ -255,6 +255,15 @@ export async function deleteMemory(dir, rawId) {
   return { ok: true, id };
 }
 
+const MEMORY_STOPWORDS = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'para', 'com', 'sem', 'por', 'em', 'no', 'na', 'nos', 'nas',
+  'um', 'uma', 'uns', 'umas', 'que', 'como', 'qual', 'quais', 'ate', 'sobre', 'entre', 'apos',
+  'abra', 'abrir', 'abre', 'inicie', 'iniciar', 'clique', 'clicar', 'digite', 'digitar',
+  'pesquise', 'pesquisar', 'procure', 'procurar', 'busque', 'buscar', 'entre', 'entrar',
+  'acesse', 'acessar', 'termine', 'terminar', 'complete', 'completar', 'mostre', 'mostrar',
+  'the', 'and', 'for', 'with', 'without', 'from', 'into', 'that', 'this', 'open', 'click', 'type',
+]);
+
 function tokenize(text) {
   return String(text ?? '')
     .toLowerCase()
@@ -265,27 +274,32 @@ function tokenize(text) {
 }
 
 /**
- * Lexical pre-filter returning up to `limit` memories ordered by relevance to `goal` (fallback to recent).
+ * Lexical pre-filter returning up to `limit` memories ordered by weighted relevance to `goal`.
+ * Filters common stopwords and drops zero-score noise when `goal` contains meaningful tokens.
  */
-export function selectCandidateMemories(memories, goal, { limit = 20 } = {}) {
+export function selectCandidateMemories(memories, goal, { limit = 20, minScore = 1 } = {}) {
   if (!Array.isArray(memories) || memories.length === 0) return [];
-  const goalTokens = new Set(tokenize(goal));
+  const rawGoalTokens = tokenize(goal);
+  const meaningful = rawGoalTokens.filter(t => !MEMORY_STOPWORDS.has(t));
+  const goalTokens = new Set(meaningful.length > 0 ? meaningful : rawGoalTokens);
   const scored = memories.map(mem => {
-    const hayTokens = new Set([
+    const metaTokens = new Set([
       ...tokenize(mem.id),
       ...tokenize(mem.title),
       ...tokenize((mem.tags ?? []).join(' ')),
       ...tokenize((mem.apps ?? []).join(' ')),
-      ...tokenize(mem.body),
     ]);
+    const bodyTokens = new Set(tokenize(mem.body));
     let hits = 0;
     for (const t of goalTokens) {
-      if (hayTokens.has(t)) hits++;
+      if (metaTokens.has(t)) hits += 3;
+      else if (bodyTokens.has(t)) hits += 1;
     }
     return { mem, hits };
   });
-  scored.sort((a, b) => (b.hits - a.hits) || String(b.mem.updatedAt ?? '').localeCompare(String(a.mem.updatedAt ?? '')));
-  return scored.slice(0, limit).map(s => s.mem);
+  const filtered = goalTokens.size > 0 ? scored.filter(s => s.hits >= minScore) : scored;
+  filtered.sort((a, b) => (b.hits - a.hits) || String(b.mem.updatedAt ?? '').localeCompare(String(a.mem.updatedAt ?? '')));
+  return filtered.slice(0, limit).map(s => s.mem);
 }
 
 export function formatMemoriesForPrompt(memories, { maxBytes = 4096 } = {}) {

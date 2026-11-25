@@ -126,6 +126,17 @@ function splitGoalStages(cleanGoal) {
   return stages.length > 0 ? stages : [cleanGoal];
 }
 
+export function resolveAutoProfile(goal, mode = 'desktop') {
+  const text = String(goal ?? '');
+  if (/\b(jog[aeo]r?|game|canvas|power\s*bi|pbix|desenh[ae]r?|ícone|icone|pequen[oa]|pixel|planilha|gráfico|grafico)\b/i.test(text)) {
+    return 'max';
+  }
+  if (mode === 'browser' || /\b(preencher|formulário|formulario|botão|botao|inspecion[ae]r?|resum[ao]|ler)\b/i.test(text)) {
+    return 'eco';
+  }
+  return 'balanced';
+}
+
 export function proposeGoalCriterion({ goal, mode = 'desktop', monitor = 0 }) {
   const cleanGoal = String(goal ?? '').trim().replace(/\s+/g, ' ');
   if (!cleanGoal) {
@@ -1151,7 +1162,10 @@ export function createAppServer(options = {}) {
       const harness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(body.harness)
         ? body.harness
         : 'codex';
-      const profile = PROFILE_NAMES.includes(body.profile) ? body.profile : 'balanced';
+      const requestedProfile = typeof body.profile === 'string' ? body.profile.trim() : 'balanced';
+      const profile = requestedProfile === 'auto'
+        ? resolveAutoProfile(body.goal, mode)
+        : (PROFILE_NAMES.includes(requestedProfile) ? requestedProfile : 'balanced');
       const heuristicProposal = proposeGoalCriterion({ goal: body.goal, mode, monitor });
       const plan = await prepareTaskPlan({
         goal: heuristicProposal.goal,
@@ -1168,7 +1182,7 @@ export function createAppServer(options = {}) {
         feedback: typeof body.feedback === 'string' ? body.feedback : '',
         ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
       });
-      return sendJson(res, 200, plan);
+      return sendJson(res, 200, { ...plan, resolvedProfile: profile });
     }
 
     if (req.method === 'GET' && pathname === '/api/runs') {
@@ -1193,13 +1207,14 @@ export function createAppServer(options = {}) {
         ? 0
         : (Number.isFinite(parsedTimeout) ? Math.max(60_000, Math.min(7_200_000, parsedTimeout)) : 1_800_000);
       const proportionalSteps = unlimitedTime ? 0 : Math.max(100, Math.round((timeoutMs / 60_000) * 20));
-      const profile = body.profile === undefined || body.profile === null || body.profile === '' ? null : body.profile;
+      const rawProfile = body.profile === undefined || body.profile === null || body.profile === '' ? null : body.profile;
+      const profile = rawProfile === 'auto' ? resolveAutoProfile(goal, mode) : rawProfile;
       const virtualMemories = body.virtualMemories === true;
       const isDirectFast = harness === 'local' || harness === 'anthropic' || harness === 'openai';
 
       if (!goal) return sendJson(res, 400, { error: 'Informe o objetivo da tarefa.' });
       if (profile !== null && !PROFILE_NAMES.includes(profile)) {
-        return sendJson(res, 400, { error: `Perfil inválido. Use ${PROFILE_NAMES.join(', ')}.` });
+        return sendJson(res, 400, { error: `Perfil inválido. Use ${PROFILE_NAMES.join(', ')} ou auto.` });
       }
       if (!harness) return sendJson(res, 400, { error: 'Motor/harness inválido. Use claude, codex, agy, anthropic, openai ou local.' });
       if (!mode) return sendJson(res, 400, { error: 'Modo inválido. Use desktop ou browser.' });

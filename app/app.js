@@ -85,6 +85,9 @@ const els = {
   confirmMemoriesList: document.getElementById('confirm-memories-list'),
   adaptedPromptInput: document.getElementById('adapted-prompt-input'),
   repreparePlanBtn: document.getElementById('reprepare-plan-btn'),
+  reprepareFeedbackInput: document.getElementById('reprepare-feedback-input'),
+  confirmStepsBox: document.getElementById('confirm-steps-box'),
+  confirmStepsList: document.getElementById('confirm-steps-list'),
   criterionWarningsBox: document.getElementById('criterion-warnings-box'),
   criterionWarningsList: document.getElementById('criterion-warnings-list'),
   criterionInput: document.getElementById('criterion-input'),
@@ -785,16 +788,28 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     method: 'POST',
     body: { goal, harness, mode, monitor, profile, currentAdaptedPrompt, feedback },
   });
+  const resolvedProfile = plan.resolvedProfile || profile;
   state.pendingTask = { goal, harness, mode, monitor, profile, timeoutMs, virtualMemories: Boolean(virtualMemories) };
   els.confirmGoalText.textContent = plan.goal;
   const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
-  els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profile}`;
+  const profileLabel = profile === 'auto' ? `auto → ${resolvedProfile}` : resolvedProfile;
+  els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profileLabel}`;
   if (els.confirmPlanSource) {
     els.confirmPlanSource.textContent = plan.source === 'ai'
       ? `Adaptado por ${formatHarness(harness)}`
       : `Modo heurístico (${formatHarness(harness)} indisponível)`;
   }
   renderConfirmMemories(plan);
+  if (els.confirmStepsList && els.confirmStepsBox) {
+    els.confirmStepsList.textContent = '';
+    const stepsPlan = Array.isArray(plan.stepsPlan) ? plan.stepsPlan : [];
+    for (const step of stepsPlan) {
+      const li = document.createElement('li');
+      li.textContent = step;
+      els.confirmStepsList.appendChild(li);
+    }
+    els.confirmStepsBox.hidden = stepsPlan.length === 0;
+  }
   if (els.adaptedPromptInput) {
     els.adaptedPromptInput.value = plan.adaptedPrompt || '';
   }
@@ -851,12 +866,14 @@ async function handleNewTaskSubmit(event) {
 async function handleRepreparePlan() {
   if (!state.pendingTask || !els.repreparePlanBtn) return;
   els.repreparePlanBtn.disabled = true;
+  const userFeedback = els.reprepareFeedbackInput?.value.trim() || '';
   try {
     await prepareAndRenderConfirm({
       ...state.pendingTask,
       currentAdaptedPrompt: els.adaptedPromptInput?.value || '',
-      feedback: 'Refinar o plano mantendo foco em concluir todas as etapas sem parar em telas intermediárias.',
+      feedback: userFeedback || 'Refinar o plano mantendo foco em concluir todas as etapas sem parar em telas intermediárias.',
     });
+    if (els.reprepareFeedbackInput) els.reprepareFeedbackInput.value = '';
     showToast(`Prompt reajustado por ${formatHarness(state.pendingTask.harness)}.`);
   } catch (error) {
     showToast(error.message, true);

@@ -203,6 +203,7 @@
               <div class="field">
                 <label for="profile-select">Velocidade e qualidade</label>
                 <select id="profile-select" name="profile" aria-describedby="profile-hint">
+                  <option value="auto">Automático — escolhe o melhor perfil por tarefa</option>
                   <option value="eco">Eco — mais econômico (usa acessibilidade)</option>
                   <option value="balanced" selected>Equilibrado — recomendado</option>
                   <option value="max">Alta precisão — tela cheia sem compressão</option>
@@ -280,12 +281,18 @@
           <div id="confirm-memories-list" class="quick-prompts"></div>
         </div>
 
+        <div id="confirm-steps-box" class="glass-card summary-item" hidden>
+          <span class="summary-label">Etapas previstas do plano</span>
+          <ol id="confirm-steps-list" class="checklist"></ol>
+        </div>
+
         <div class="field">
           <div class="label-row">
             <label for="adapted-prompt-input">Prompt adaptado pelo assistente (editável)</label>
             <button type="button" class="btn-link" id="reprepare-plan-btn">↻ Reajustar com IA</button>
           </div>
           <textarea id="adapted-prompt-input" rows="5" placeholder="Plano tático adaptado que será enviado ao agente..."></textarea>
+          <input id="reprepare-feedback-input" type="text" placeholder="Opcional: diga à IA o que ajustar no plano (ex.: usar PageDown em vez de Space)">
         </div>
 
         <div class="field">

@@ -1332,3 +1332,46 @@ test('virtual-memory: ephemeral web search runs only on execution, never persist
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Phase 4: selectCandidateMemories filters stopwords/zero-score noise and resolveAutoProfile picks eco/balanced/max', async () => {
+  const { selectCandidateMemories } = await import('../app/memory-store.mjs');
+  const { resolveAutoProfile } = await import('../app/server.mjs');
+
+  const memories = [
+    { id: 'unrelated', title: 'Configurar impressora', tags: ['printer'], apps: [], body: 'Abra o painel e clique em imprimir.', updatedAt: '2026-11-20' },
+    { id: 'fireboy', title: 'Fireboy and Watergirl', tags: ['jogo', 'lava'], apps: ['chrome'], body: 'Fireboy morre na agua azul.', updatedAt: '2026-11-19' },
+  ];
+  const picked = selectCandidateMemories(memories, 'Abra o jogo da lava e clique em jogar');
+  assert.deepEqual(picked.map(m => m.id), ['fireboy']);
+
+  assert.equal(resolveAutoProfile('Jogar Fireboy no canvas', 'desktop'), 'max');
+  assert.equal(resolveAutoProfile('Preencher formulário simples', 'desktop'), 'eco');
+  assert.equal(resolveAutoProfile('Qualquer coisa', 'browser'), 'eco');
+  assert.equal(resolveAutoProfile('Organizar arquivos na pasta Downloads', 'desktop'), 'balanced');
+
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-phase4-'));
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    memoriesDir: join(dir, 'memories'),
+    skipAutoEnv: true,
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+  });
+  await app.start();
+  try {
+    const prep = await rawHttp({
+      port: app.port,
+      path: `/api/plan/prepare?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal: 'Jogar Fireboy no browser', harness: 'local', mode: 'desktop', profile: 'auto' }),
+    });
+    assert.equal(prep.statusCode, 200);
+    const body = JSON.parse(prep.body);
+    assert.equal(body.resolvedProfile, 'max');
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
