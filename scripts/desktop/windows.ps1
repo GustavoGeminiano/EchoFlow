@@ -1,4 +1,4 @@
-param(
+﻿param(
   [switch]$ReleaseOnly
 )
 
@@ -946,12 +946,20 @@ function Send-Text([string]$text) {
   }
 }
 
-function Send-Chord([uint16[]]$vks) {
+function Test-AbortRequested {
+  $p = $env:ECHOFLOW_ABORT_FILE
+  return (-not [string]::IsNullOrWhiteSpace($p)) -and (Test-Path -LiteralPath $p)
+}
+
+function Send-Chord([uint16[]]$vks, [int]$holdMs = 0) {
   $pressed = New-Object System.Collections.Generic.List[uint16]
   try {
     foreach ($vk in $vks) {
       Send-Inputs @((New-KeyInput $vk 0 0))
       $pressed.Add($vk)
+    }
+    if ($holdMs -gt 0) {
+      Start-Sleep -Milliseconds ([Math]::Min(3000, [Math]::Max(0, $holdMs)))
     }
   } finally {
     for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
@@ -968,6 +976,21 @@ function Get-ScreenThumb($m) {
   return [EchoFlowWin.Imaging]::GrabThumb([int]$m.left, [int]$m.top, [int]$m.width, [int]$m.height)
 }
 
+function Get-RegionThumb($m, $roi) {
+  if ($null -eq $roi) { throw 'region condition requires roi' }
+  $cs = Get-CoordSpace $m
+  $s = [double]$cs.scale
+  if ($s -le 0) { $s = 1.0 }
+  $nx = [int][Math]::Floor([double]$roi.x / $s)
+  $ny = [int][Math]::Floor([double]$roi.y / $s)
+  if ($nx -lt 0 -or $ny -lt 0 -or $nx -ge [int]$m.width -or $ny -ge [int]$m.height) {
+    throw 'roi origin is outside the selected monitor screenshot'
+  }
+  $nw = [Math]::Max(1, [Math]::Min([int][Math]::Ceiling([double]$roi.width / $s), [int]$m.width - $nx))
+  $nh = [Math]::Max(1, [Math]::Min([int][Math]::Ceiling([double]$roi.height / $s), [int]$m.height - $ny))
+  return [EchoFlowWin.Imaging]::GrabThumb([int]($m.left + $nx), [int]($m.top + $ny), [int]$nw, [int]$nh)
+}
+
 function Invoke-WaitUntil($a) {
   $cond = [string]$a.condition
   $timeout = if ($null -ne $a.timeoutMs) { [int]$a.timeoutMs } else { 10000 }
@@ -977,10 +1000,16 @@ function Invoke-WaitUntil($a) {
   $winFilter = if ($null -ne $a.window) { [string]$a.window } else { $null }
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   $result = @{ condition = $cond; matched = $false }
-  # screen_changed baseline: the last frame this session returned for the monitor, so a change that
-  # happened during the preceding action still counts; else the first polled frame.
-  $baseline = $script:lastThumbs[[int]$m.id]
-  $result['baseline'] = if ($null -ne $baseline) { 'last_capture' } else { 'first_frame' }
+  $baseline = if ($cond -eq 'screen_changed') {
+    $script:lastThumbs[[int]$m.id]
+  } elseif ($cond -eq 'region_changed') {
+    Get-RegionThumb $m $a.roi
+  } else {
+    $null
+  }
+  if ($cond -eq 'screen_changed' -or $cond -eq 'region_changed') {
+    $result['baseline'] = if ($cond -eq 'screen_changed' -and $null -ne $baseline) { 'last_capture' } else { 'first_frame' }
+  }
   $prev = $null
   $prevAt = 0
   $stableSince = $null
@@ -1001,8 +1030,8 @@ function Invoke-WaitUntil($a) {
         $result['matched'] = $true
         $result['element'] = @{ name = [string]$hit.name; controlType = [string]$hit.controlType; automationId = [string]$hit.automationId }
       }
-    } elseif ($cond -eq 'screen_changed') {
-      $thumb = Get-ScreenThumb $m
+    } elseif ($cond -eq 'screen_changed' -or $cond -eq 'region_changed') {
+      $thumb = if ($cond -eq 'region_changed') { Get-RegionThumb $m $a.roi } else { Get-ScreenThumb $m }
       if ($null -eq $baseline) {
         $baseline = $thumb
       } else {
@@ -1010,8 +1039,8 @@ function Invoke-WaitUntil($a) {
         $result['changedPct'] = [Math]::Round($pct, 2)
         if ($pct -ge $minChanged) { $result['matched'] = $true }
       }
-    } elseif ($cond -eq 'screen_stable') {
-      $thumb = Get-ScreenThumb $m
+    } elseif ($cond -eq 'screen_stable' -or $cond -eq 'region_stable') {
+      $thumb = if ($cond -eq 'region_stable') { Get-RegionThumb $m $a.roi } else { Get-ScreenThumb $m }
       if ($null -ne $prev) {
         $pct = [EchoFlowWin.Imaging]::DiffPct($prev, $thumb)
         $result['changedPct'] = [Math]::Round($pct, 2)
@@ -1032,6 +1061,153 @@ function Invoke-WaitUntil($a) {
   }
   $result['status'] = if ($result['matched']) { 'matched' } else { 'timeout' }
   $result['polls'] = $polls
+  $result['elapsedMs'] = [int]$sw.ElapsedMilliseconds
+  return $result
+}
+
+function Sleep-Abortable([int]$ms) {
+  $deadline = [DateTime]::UtcNow.AddMilliseconds([Math]::Max(0, $ms))
+  while ($true) {
+    if (Test-AbortRequested) { return $true }
+    $rem = [int][Math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalMilliseconds)
+    if ($rem -le 0) { return $false }
+    Start-Sleep -Milliseconds ([Math]::Min(40, $rem))
+  }
+}
+
+function Invoke-KeyUntil([uint16[]]$vks, $u, $m) {
+  $cond = [string]$u.condition
+  $mode = if ($null -ne $u.mode) { [string]$u.mode } else { 'pulse' }
+  $maxMs = if ($null -ne $u.maxMs) { [Math]::Max(200, [Math]::Min(15000, [int]$u.maxMs)) } else { 8000 }
+  $checkMs = if ($null -ne $u.checkEveryMs) { [Math]::Max(40, [Math]::Min(1000, [int]$u.checkEveryMs)) } else { 80 }
+  $pulseMs = if ($null -ne $u.pulseMs) { [Math]::Max(30, [Math]::Min(500, [int]$u.pulseMs)) } else { 120 }
+  $minChanged = if ($null -ne $u.minChangedPct) { [double]$u.minChangedPct } else { 1.5 }
+  $stableMs = if ($null -ne $u.stableMs) { [int]$u.stableMs } else { 400 }
+  $winFilter = if ($null -ne $u.window) { [string]$u.window } else { $null }
+
+  $baseline = if ($cond -eq 'region_changed') {
+    Get-RegionThumb $m $u.roi
+  } elseif ($cond -eq 'screen_changed') {
+    Get-ScreenThumb $m
+  } else {
+    $null
+  }
+  $prev = $null
+  $prevAt = 0
+  $stableSince = $null
+  $polls = 0
+  $heldMs = 0
+  $matched = $false
+  $reason = 'timeout'
+  $result = @{ until = $true; condition = $cond; mode = $mode; matched = $false }
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+
+  $evalStep = {
+    $now = $sw.ElapsedMilliseconds
+    if ($cond -eq 'window_title_contains') {
+      $title = [EchoFlowWin.UiaHelper]::FindVisibleTitle([string]$u.text)
+      if ($null -ne $title) { $result['matchedTitle'] = $title; return $true }
+      return $false
+    }
+    if ($cond -eq 'element_appears') {
+      $hit = $null
+      try { $hit = [EchoFlowWin.UiaHelper]::FindByName($winFilter, [string]$u.text, [int]$m.left, [int]$m.top, [int]$m.width, [int]$m.height) } catch {}
+      if ($null -ne $hit) {
+        $result['element'] = @{ name = [string]$hit.name; controlType = [string]$hit.controlType; automationId = [string]$hit.automationId }
+        return $true
+      }
+      return $false
+    }
+    if ($cond -eq 'screen_changed' -or $cond -eq 'region_changed') {
+      $thumb = if ($cond -eq 'region_changed') { Get-RegionThumb $m $u.roi } else { Get-ScreenThumb $m }
+      $pct = [EchoFlowWin.Imaging]::DiffPct($baseline, $thumb)
+      $result['changedPct'] = [Math]::Round($pct, 2)
+      return ($pct -ge $minChanged)
+    }
+    if ($cond -eq 'screen_stable' -or $cond -eq 'region_stable') {
+      $thumb = if ($cond -eq 'region_stable') { Get-RegionThumb $m $u.roi } else { Get-ScreenThumb $m }
+      $isHit = $false
+      if ($null -ne $prev) {
+        $pct = [EchoFlowWin.Imaging]::DiffPct($prev, $thumb)
+        $result['changedPct'] = [Math]::Round($pct, 2)
+        if ($pct -lt 0.5) {
+          if ($null -eq $stableSince) { $stableSince = $prevAt }
+          if (($now - $stableSince) -ge $stableMs) { $isHit = $true }
+        } else {
+          $stableSince = $null
+        }
+      }
+      $prev = $thumb
+      $prevAt = $now
+      return $isHit
+    }
+    throw "Unsupported key.until condition: $cond"
+  }
+
+  if ($mode -eq 'hold') {
+    $pressed = New-Object System.Collections.Generic.List[uint16]
+    $holdStart = $null
+    try {
+      if (Test-AbortRequested) {
+        $reason = 'aborted'
+      } else {
+        foreach ($vk in $vks) {
+          Send-Inputs @((New-KeyInput $vk 0 0))
+          $pressed.Add($vk)
+        }
+        $holdStart = $sw.ElapsedMilliseconds
+        while ($true) {
+          $rem = $maxMs - [int]$sw.ElapsedMilliseconds
+          if ($rem -le 0) { $reason = 'timeout'; break }
+          if (Sleep-Abortable ([Math]::Min($checkMs, $rem))) { $reason = 'aborted'; break }
+          $polls++
+          if (& $evalStep) { $matched = $true; $reason = 'condition_met'; break }
+          if ($sw.ElapsedMilliseconds -ge $maxMs) { $reason = 'timeout'; break }
+        }
+      }
+    } finally {
+      if ($null -ne $holdStart) { $heldMs += ($sw.ElapsedMilliseconds - $holdStart) }
+      for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
+        Send-Inputs @((New-KeyInput $pressed[$i] 0 2))
+      }
+    }
+  } else {
+    while ($true) {
+      if (Test-AbortRequested) { $reason = 'aborted'; break }
+      $rem = $maxMs - [int]$sw.ElapsedMilliseconds
+      if ($rem -le 0) { $reason = 'timeout'; break }
+      $pressed = New-Object System.Collections.Generic.List[uint16]
+      $t0Pulse = $sw.ElapsedMilliseconds
+      $abortedPulse = $false
+      try {
+        foreach ($vk in $vks) {
+          Send-Inputs @((New-KeyInput $vk 0 0))
+          $pressed.Add($vk)
+        }
+        $abortedPulse = Sleep-Abortable ([Math]::Min($pulseMs, $rem))
+      } finally {
+        $heldMs += ($sw.ElapsedMilliseconds - $t0Pulse)
+        for ($i = $pressed.Count - 1; $i -ge 0; $i--) {
+          Send-Inputs @((New-KeyInput $pressed[$i] 0 2))
+        }
+      }
+      if ($abortedPulse) { $reason = 'aborted'; break }
+      $rem = $maxMs - [int]$sw.ElapsedMilliseconds
+      if ($rem -gt 0 -and (Sleep-Abortable ([Math]::Min($checkMs, $rem)))) { $reason = 'aborted'; break }
+      $polls++
+      if (& $evalStep) { $matched = $true; $reason = 'condition_met'; break }
+      if ($sw.ElapsedMilliseconds -ge $maxMs) { $reason = 'timeout'; break }
+    }
+  }
+
+  if ($reason -eq 'aborted') {
+    throw 'Controle interrompido pelo usuário (Espaço).'
+  }
+  $result['matched'] = $matched
+  $result['reason'] = $reason
+  $result['status'] = if ($matched) { 'matched' } else { 'timeout' }
+  $result['polls'] = $polls
+  $result['heldMs'] = [int]$heldMs
   $result['elapsedMs'] = [int]$sw.ElapsedMilliseconds
   return $result
 }
@@ -1179,6 +1355,7 @@ function Invoke-Action($a) {
     Move-Pointer ([double]$a.x) ([double]$a.y)
   }
   $extraReply = $null
+  $holdMs = 0
   if ($act -in @('click', 'double_click', 'right_click', 'drag')) {
     $downFlag = if ($act -eq 'right_click') { [uint32]0x0008 } else { [uint32]0x0002 }
     $upFlag = if ($act -eq 'right_click') { [uint32]0x0010 } else { [uint32]0x0004 }
@@ -1212,9 +1389,14 @@ function Invoke-Action($a) {
     foreach ($k in $a.keys) {
       $vks += (Resolve-VirtualKey ([string]$k))
     }
-    $repeat = if ($null -ne $a.repeat) { [Math]::Max(1, [Math]::Min(50, [int]$a.repeat)) } else { 1 }
-    for ($r = 0; $r -lt $repeat; $r++) {
-      Send-Chord ([uint16[]]$vks)
+    if ($null -ne $a.until) {
+      $extraReply = Invoke-KeyUntil ([uint16[]]$vks) $a.until $script:monitors[$script:selected]
+    } else {
+      $holdMs = if ($null -ne $a.holdMs) { [Math]::Max(0, [Math]::Min(3000, [int]$a.holdMs)) } else { 0 }
+      $repeat = if ($null -ne $a.repeat) { [Math]::Max(1, [Math]::Min(50, [int]$a.repeat)) } else { 1 }
+      for ($r = 0; $r -lt $repeat; $r++) {
+        Send-Chord ([uint16[]]$vks) $holdMs
+      }
     }
   } elseif ($act -eq 'scroll') {
     $dx = if ($null -ne $a.dx) { [int][Math]::Round([double]$a.dx) } else { 0 }
@@ -1232,7 +1414,7 @@ function Invoke-Action($a) {
     $extraReply = Invoke-WaitUntil $a
   }
   $readOnlyAction = $act -in @('screenshot', 'list_monitors', 'select_monitor', 'elements', 'wait', 'wait_until')
-  $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif (-not $doCapture -or $readOnlyAction) { 0 } else { 150 }
+  $settleMs = if ($null -ne $a.settleMs) { [int]$a.settleMs } elseif (-not $doCapture -or $readOnlyAction -or ($act -eq 'key' -and ($holdMs -ge 80 -or $null -ne $a.until))) { 0 } else { 150 }
   if ($settleMs -gt 0) {
     Start-Sleep -Milliseconds $settleMs
   }

@@ -238,6 +238,49 @@ impl Worker {
         input::set_cursor(m.left + px, m.top + py)
     }
 
+    fn abort_file_exists(&self) -> bool {
+        std::env::var("ECHOFLOW_ABORT_FILE")
+            .ok()
+            .filter(|p| !p.trim().is_empty())
+            .is_some_and(|p| std::path::Path::new(&p).exists())
+    }
+
+    fn sleep_abortable(&self, ms: i64) -> bool {
+        let total = ms.max(0) as u64;
+        let deadline = Instant::now() + Duration::from_millis(total);
+        loop {
+            if self.abort_file_exists() {
+                return true;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            let slice = deadline.duration_since(now).as_millis().min(40).max(1) as i64;
+            sleep_ms(slice);
+        }
+    }
+
+    fn grab_roi_thumb(&mut self, m: &Monitor, idx: usize, roi: &Value) -> Result<Vec<u8>, String> {
+        let cs = self.coord_space(idx);
+        let c = crop_native(
+            m,
+            &cs,
+            int(roi, "x").unwrap_or(0),
+            int(roi, "y").unwrap_or(0),
+            int(roi, "width").unwrap_or(0),
+            int(roi, "height").unwrap_or(0),
+        )
+        .map_err(|_| "roi origin is outside the selected monitor screenshot".to_string())?;
+        if c.native.width <= 0 || c.native.height <= 0 {
+            return Err("roi is outside the selected monitor screenshot".into());
+        }
+        let full = self.grab(m)?;
+        let n = c.native;
+        let sub = full.sub(n.x as usize, n.y as usize, n.width as usize, n.height as usize);
+        Ok(imaging::thumb(&sub))
+    }
+
     fn wait_until(&mut self, a: &Value) -> Result<Obj, String> {
         let cond = string(a, "condition").unwrap_or("").to_string();
         let timeout = int(a, "timeoutMs").unwrap_or(10000);
@@ -245,16 +288,24 @@ impl Worker {
         let stable_ms = int(a, "stableMs").unwrap_or(400) as f64;
         let text = string(a, "text").unwrap_or("").to_string();
         let win_filter = string(a, "window").map(str::to_string);
+        let roi = a.get("roi").filter(|v| v.is_object()).cloned();
         let idx = self.selected;
         let m = self.monitors[idx].clone();
         let sw = Instant::now();
         let mut result = Obj::new();
         result.insert("condition".into(), json!(cond));
         let mut matched = false;
-        // screen_changed baseline: the last frame this session returned for the monitor, so a change
-        // that happened during the preceding action still counts; else the first polled frame.
-        let mut baseline = self.last_thumbs.get(&idx).cloned();
-        result.insert("baseline".into(), json!(if baseline.is_some() { "last_capture" } else { "first_frame" }));
+        let mut baseline = match cond.as_str() {
+            "screen_changed" => self.last_thumbs.get(&idx).cloned(),
+            "region_changed" => Some(self.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_changed requires roi")?)?),
+            _ => None,
+        };
+        if matches!(cond.as_str(), "screen_changed" | "region_changed") {
+            result.insert(
+                "baseline".into(),
+                json!(if cond == "screen_changed" && baseline.is_some() { "last_capture" } else { "first_frame" }),
+            );
+        }
         let mut prev: Option<Vec<u8>> = None;
         let mut prev_at = 0f64;
         let mut stable_since: Option<f64> = None;
@@ -277,8 +328,12 @@ impl Worker {
                         result.insert("element".into(), json!({ "name": h.name, "controlType": h.control_type, "automationId": h.automation_id }));
                     }
                 }
-                "screen_changed" => {
-                    let th = imaging::thumb(&self.grab(&m)?);
+                "screen_changed" | "region_changed" => {
+                    let th = if cond == "region_changed" {
+                        self.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_changed requires roi")?)?
+                    } else {
+                        imaging::thumb(&self.grab(&m)?)
+                    };
                     match &baseline {
                         None => baseline = Some(th),
                         Some(b) => {
@@ -290,8 +345,12 @@ impl Worker {
                         }
                     }
                 }
-                "screen_stable" => {
-                    let th = imaging::thumb(&self.grab(&m)?);
+                "screen_stable" | "region_stable" => {
+                    let th = if cond == "region_stable" {
+                        self.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_stable requires roi")?)?
+                    } else {
+                        imaging::thumb(&self.grab(&m)?)
+                    };
                     if let Some(p) = &prev {
                         let pct = imaging::diff_pct(p, &th);
                         result.insert("changedPct".into(), json!((pct * 100.0).round_ties_even() / 100.0));
@@ -322,6 +381,185 @@ impl Worker {
         result.insert("polls".into(), json!(polls));
         result.insert("elapsedMs".into(), json!(elapsed(&sw) as i64));
         // Poll capture time is the action itself here, not a reply capture.
+        self.timing.capture_ms = 0.0;
+        Ok(result)
+    }
+
+    fn key_until(&mut self, vks: &[u16], u: &Value) -> Result<Obj, String> {
+        let cond = string(u, "condition").unwrap_or("").to_string();
+        let mode = string(u, "mode").unwrap_or("pulse").to_string();
+        let max_ms = int(u, "maxMs").unwrap_or(8000).clamp(200, 15000);
+        let check_ms = int(u, "checkEveryMs").unwrap_or(80).clamp(40, 1000);
+        let pulse_ms = int(u, "pulseMs").unwrap_or(120).clamp(30, 500);
+        let min_changed = num(u, "minChangedPct").unwrap_or(1.5);
+        let stable_ms = int(u, "stableMs").unwrap_or(400) as f64;
+        let text = string(u, "text").unwrap_or("").to_string();
+        let win_filter = string(u, "window").map(str::to_string);
+        let roi = u.get("roi").filter(|v| v.is_object()).cloned();
+        let idx = self.selected;
+        let m = self.monitors[idx].clone();
+
+        let baseline = match cond.as_str() {
+            "screen_changed" => Some(imaging::thumb(&self.grab(&m)?)),
+            "region_changed" => Some(self.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_changed requires roi")?)?),
+            "window_title_contains" | "element_appears" | "screen_stable" | "region_stable" => None,
+            other => return Err(format!("Unsupported key.until condition: {other}")),
+        };
+        if cond == "region_stable" {
+            let _ = self.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_stable requires roi")?)?;
+        }
+
+        let mut result = Obj::new();
+        result.insert("until".into(), json!(true));
+        result.insert("condition".into(), json!(cond));
+        result.insert("mode".into(), json!(mode));
+        let mut prev: Option<Vec<u8>> = None;
+        let mut prev_at = 0f64;
+        let mut stable_since: Option<f64> = None;
+        let mut polls = 0i64;
+        let mut held_ms = 0f64;
+        let mut matched = false;
+        let mut reason = "timeout";
+        let sw = Instant::now();
+        let elapsed = |sw: &Instant| sw.elapsed().as_secs_f64() * 1000.0;
+
+        let check_cond = |worker: &mut Worker, prev: &mut Option<Vec<u8>>, prev_at: &mut f64, stable_since: &mut Option<f64>, result: &mut Obj, now: f64| -> Result<bool, String> {
+            match cond.as_str() {
+                "window_title_contains" => {
+                    if let Some(t) = win::find_visible_title(&text) {
+                        result.insert("matchedTitle".into(), json!(t));
+                        return Ok(true);
+                    }
+                    Ok(false)
+                }
+                "element_appears" => {
+                    let hit = worker.uia().ok().and_then(|u| u.find_by_name(win_filter.as_deref(), &text, &m).ok().flatten());
+                    if let Some(h) = hit {
+                        result.insert("element".into(), json!({ "name": h.name, "controlType": h.control_type, "automationId": h.automation_id }));
+                        return Ok(true);
+                    }
+                    Ok(false)
+                }
+                "screen_changed" | "region_changed" => {
+                    let th = if cond == "region_changed" {
+                        worker.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_changed requires roi")?)?
+                    } else {
+                        imaging::thumb(&worker.grab(&m)?)
+                    };
+                    let pct = imaging::diff_pct(baseline.as_deref().unwrap_or(&[]), &th);
+                    result.insert("changedPct".into(), json!((pct * 100.0).round_ties_even() / 100.0));
+                    Ok(pct >= min_changed)
+                }
+                "screen_stable" | "region_stable" => {
+                    let th = if cond == "region_stable" {
+                        worker.grab_roi_thumb(&m, idx, roi.as_ref().ok_or("region_stable requires roi")?)?
+                    } else {
+                        imaging::thumb(&worker.grab(&m)?)
+                    };
+                    let mut hit = false;
+                    if let Some(p) = prev.as_ref() {
+                        let pct = imaging::diff_pct(p, &th);
+                        result.insert("changedPct".into(), json!((pct * 100.0).round_ties_even() / 100.0));
+                        if pct < 0.5 {
+                            let since = *stable_since.get_or_insert(*prev_at);
+                            if now - since >= stable_ms {
+                                hit = true;
+                            }
+                        } else {
+                            *stable_since = None;
+                        }
+                    }
+                    *prev = Some(th);
+                    *prev_at = now;
+                    Ok(hit)
+                }
+                _ => Ok(false),
+            }
+        };
+
+        if mode == "hold" {
+            if self.abort_file_exists() {
+                reason = "aborted";
+            } else {
+                let held_guard = input::press_chord(vks)?;
+                let hold_start = elapsed(&sw);
+                loop {
+                    let rem = max_ms - elapsed(&sw) as i64;
+                    if rem <= 0 {
+                        reason = "timeout";
+                        break;
+                    }
+                    if self.sleep_abortable(check_ms.min(rem)) {
+                        reason = "aborted";
+                        break;
+                    }
+                    polls += 1;
+                    let now = elapsed(&sw);
+                    if check_cond(self, &mut prev, &mut prev_at, &mut stable_since, &mut result, now)? {
+                        matched = true;
+                        reason = "condition_met";
+                        break;
+                    }
+                    if elapsed(&sw) >= max_ms as f64 {
+                        reason = "timeout";
+                        break;
+                    }
+                }
+                held_ms += elapsed(&sw) - hold_start;
+                let _ = held_guard.release();
+            }
+        } else {
+            loop {
+                if self.abort_file_exists() {
+                    reason = "aborted";
+                    break;
+                }
+                let rem = max_ms - elapsed(&sw) as i64;
+                if rem <= 0 {
+                    reason = "timeout";
+                    break;
+                }
+                let t0_pulse = elapsed(&sw);
+                let aborted_pulse = {
+                    let held_guard = input::press_chord(vks)?;
+                    let ab = self.sleep_abortable(pulse_ms.min(rem));
+                    held_ms += elapsed(&sw) - t0_pulse;
+                    let _ = held_guard.release();
+                    ab
+                };
+                if aborted_pulse {
+                    reason = "aborted";
+                    break;
+                }
+                let rem_after = max_ms - elapsed(&sw) as i64;
+                if rem_after > 0 && self.sleep_abortable(check_ms.min(rem_after)) {
+                    reason = "aborted";
+                    break;
+                }
+                polls += 1;
+                let now = elapsed(&sw);
+                if check_cond(self, &mut prev, &mut prev_at, &mut stable_since, &mut result, now)? {
+                    matched = true;
+                    reason = "condition_met";
+                    break;
+                }
+                if elapsed(&sw) >= max_ms as f64 {
+                    reason = "timeout";
+                    break;
+                }
+            }
+        }
+
+        if reason == "aborted" {
+            return Err("Controle interrompido pelo usuário (Espaço).".into());
+        }
+
+        result.insert("matched".into(), json!(matched));
+        result.insert("reason".into(), json!(reason));
+        result.insert("status".into(), json!(if matched { "matched" } else { "timeout" }));
+        result.insert("polls".into(), json!(polls));
+        result.insert("heldMs".into(), json!(held_ms.round() as i64));
+        result.insert("elapsedMs".into(), json!(elapsed(&sw) as i64));
         self.timing.capture_ms = 0.0;
         Ok(result)
     }
@@ -495,9 +733,14 @@ impl Worker {
             "key" => {
                 let keys = a.get("keys").and_then(Value::as_array).ok_or("key requires keys")?;
                 let vks = keys.iter().map(|k| resolve_vk(k.as_str().unwrap_or(""))).collect::<Result<Vec<u16>, String>>()?;
-                let repeat = int(a, "repeat").unwrap_or(1).clamp(1, 50);
-                for _ in 0..repeat {
-                    input::send_chord(&vks)?;
+                if let Some(u) = a.get("until").filter(|v| v.is_object()) {
+                    extra = Some(self.key_until(&vks, u)?);
+                } else {
+                    let hold_ms = int(a, "holdMs").unwrap_or(0).clamp(0, 3000) as u64;
+                    let repeat = int(a, "repeat").unwrap_or(1).clamp(1, 50);
+                    for _ in 0..repeat {
+                        input::send_chord_hold(&vks, hold_ms)?;
+                    }
                 }
             }
             "scroll" => {
@@ -515,7 +758,8 @@ impl Worker {
             _ => {}
         }
         let read_only = matches!(act, "wait" | "wait_until");
-        let settle = int(a, "settleMs").unwrap_or(if !do_capture || read_only { 0 } else { 150 });
+        let key_hold_or_until = act == "key" && (int(a, "holdMs").unwrap_or(0) >= 80 || a.get("until").is_some());
+        let settle = int(a, "settleMs").unwrap_or(if !do_capture || read_only || key_hold_or_until { 0 } else { 150 });
         self.settle(settle);
         if let Some(expect) = a.get("expect").filter(|e| string(e, "kind") == Some("window_title_contains")) {
             let want = string(expect, "text").unwrap_or("");

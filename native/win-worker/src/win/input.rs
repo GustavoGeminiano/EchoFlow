@@ -79,22 +79,50 @@ pub fn send_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// RAII guard that releases every pressed key in reverse order on drop or release().
+pub struct HeldKeys(Vec<u16>);
+
+impl HeldKeys {
+    pub fn release(mut self) -> Result<(), String> {
+        let mut first_err: Result<(), String> = Ok(());
+        for vk in self.0.drain(..).rev() {
+            let r = send(&[key(vk, 0, KEYUP)], false);
+            if first_err.is_ok() {
+                first_err = r;
+            }
+        }
+        first_err
+    }
+}
+
+impl Drop for HeldKeys {
+    fn drop(&mut self) {
+        for vk in self.0.drain(..).rev() {
+            let _ = send(&[key(vk, 0, KEYUP)], true);
+        }
+    }
+}
+
+/// Presses keys in order and returns a guard that guarantees release in reverse order.
+pub fn press_chord(vks: &[u16]) -> Result<HeldKeys, String> {
+    let mut held = HeldKeys(Vec::with_capacity(vks.len()));
+    for &vk in vks {
+        send(&[key(vk, 0, 0)], false)?;
+        held.0.push(vk);
+    }
+    Ok(held)
+}
+
+/// Presses keys in order, optionally holds up to 3000 ms, and always releases in reverse.
+pub fn send_chord_hold(vks: &[u16], hold_ms: u64) -> Result<(), String> {
+    let held = press_chord(vks)?;
+    if hold_ms > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms.min(3000)));
+    }
+    held.release()
+}
+
 /// Presses keys in order and always releases the pressed ones in reverse.
 pub fn send_chord(vks: &[u16]) -> Result<(), String> {
-    let mut pressed: Vec<u16> = Vec::with_capacity(vks.len());
-    let mut result = Ok(());
-    for &vk in vks {
-        if let Err(e) = send(&[key(vk, 0, 0)], false) {
-            result = Err(e);
-            break;
-        }
-        pressed.push(vk);
-    }
-    for &vk in pressed.iter().rev() {
-        let r = send(&[key(vk, 0, KEYUP)], false);
-        if result.is_ok() {
-            result = r;
-        }
-    }
-    result
+    send_chord_hold(vks, 0)
 }
