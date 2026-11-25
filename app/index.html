@@ -305,6 +305,11 @@
           <ul id="criterion-checklist" class="checklist"></ul>
         </details>
 
+        <label class="inline-toggle" for="confirm-virtual-memories-checkbox">
+          <input type="checkbox" id="confirm-virtual-memories-checkbox">
+          <span>Usar Memórias Virtuais (pesquisa web e playbook em RAM ao iniciar)</span>
+        </label>
+
         <label class="confirm-check glass-card" for="criterion-confirm-checkbox">
           <input type="checkbox" id="criterion-confirm-checkbox">
           <span>Confirmo e autorizo o EchoFlow a iniciar na tela agora.</span>
@@ -330,6 +335,18 @@
           <span class="pill pill-subtle" id="live-mode-badge">—</span>
           <span class="pill pill-subtle" id="live-steps-badge">0 passos</span>
         </div>
+
+        <details id="live-playbook-card" class="glass-card logs-drawer" hidden>
+          <summary>Playbook virtual da execução (apenas em RAM)</summary>
+          <div class="summary-grid" style="margin-top:0.6rem;">
+            <p id="live-playbook-summary" class="summary-value"></p>
+            <p id="live-playbook-meta" class="muted small"></p>
+          </div>
+          <ol id="live-playbook-steps" class="checklist"></ol>
+          <p id="live-playbook-controls" class="muted small"></p>
+          <ul id="live-playbook-pitfalls" class="checklist"></ul>
+          <div id="live-playbook-sources" class="quick-prompts"></div>
+        </details>
 
         <div id="live-error-banner" class="glass-card live-error-banner" role="alert" hidden>
           <div class="live-error-copy">
@@ -386,6 +403,7 @@
             <label class="sr-only" for="save-task-name">Nome da automação</label>
             <input type="text" id="save-task-name" placeholder="Nome curto (opcional)">
             <button type="button" class="btn btn-ghost" id="learn-memories-btn">Extrair memórias (.md)</button>
+            <button type="button" class="btn btn-ghost" id="save-playbook-memory-btn" hidden>Salvar playbook como memória (.md)</button>
             <button type="button" class="btn btn-primary" id="save-run-btn">Salvar automação</button>
           </div>
         </div>

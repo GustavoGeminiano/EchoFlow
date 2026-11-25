@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DesktopSession, desktopSchema } from '../dist/desktop.js';
 import { resolveProfile } from '../dist/profiles.js';
-import { fetchVirtualMemories } from './virtual-memory.mjs';
+import { buildTroubleshootingQuery, fetchVirtualMemories } from './virtual-memory.mjs';
 import { computeScreenDelta, createStagnationGuard, isMutatingDesktopAction } from './stagnation.mjs';
 
 /**
@@ -386,6 +386,8 @@ export async function runFast({
     let lastActionFailed = false;
     let doneRejections = 0;
     let forceNextImage = false;
+    let reSearchCount = 0;
+    let lastReSearchStep = -99;
     const isInspectionGoal = /\b(inspecion[ae]r?|verifi(?:car|que)|resum[ao]|olh[ae]r?|sem alterar)\b/i.test(`${goal} ${criterion}`);
     for (steps = 1; steps <= effectiveMaxSteps; steps++) {
       signal.throwIfAborted();
@@ -525,6 +527,41 @@ export async function runFast({
         buffer.addObservation({ text, image: reply.image, mimeType: reply.mimeType, action: decision.action, result: reply.status ?? (reply.ok ? 'ok' : 'error') });
       } else {
         buffer.addObservation({ text });
+      }
+      if (virtualMemories && stag.stalled && reSearchCount < 2 && (steps - lastReSearchStep) >= 3) {
+        reSearchCount++;
+        lastReSearchStep = steps;
+        const troubleQuery = buildTroubleshootingQuery({
+          goal,
+          windowTitle: reply.windowTitle ?? prevWindowTitle,
+          reason: stag.reason,
+          lastAction: decision.action,
+        });
+        if (troubleQuery) {
+          const vmHelp = await Promise.resolve(virtualSearchImpl({
+            goal: troubleQuery,
+            criterion,
+            engine: motor,
+            env,
+            toolsDir,
+            acpHost,
+            ...(distillTurnFn ? { distillTurnFn } : {}),
+            signal,
+            ...(fetchImpl ? { fetchImpl } : {}),
+            timeoutMs: 6000,
+            multiQuery: false,
+            fetchPages: true,
+          })).catch(() => null);
+          if (vmHelp?.playbook) activePlaybook = vmHelp.playbook;
+          if (vmHelp?.contextText) buffer.appendTextToLatestUser(vmHelp.contextText);
+          log({
+            type: 'virtual-research',
+            query: troubleQuery,
+            count: vmHelp?.items?.length ?? 0,
+            pagesFetched: vmHelp?.pagesFetched ?? 0,
+            playbook: vmHelp?.playbook ?? null,
+          });
+        }
       }
     }
     if (Number.isFinite(effectiveMaxSteps) && steps > effectiveMaxSteps) steps = effectiveMaxSteps;

@@ -567,7 +567,20 @@ export function createAppServer(options = {}) {
       canSave: run.steps.length > 0 && run.status !== 'running',
       replayResult: run.replayResult ?? null,
       virtualMemories: Boolean(run.virtualMemories),
+      virtualPlaybook: run.virtualPlaybook ?? null,
     };
+  }
+
+  function applyRunPlaybook(run, playbook, reSearchQuery = null) {
+    if (!playbook || typeof playbook !== 'object') return;
+    const prevReSearches = Array.isArray(run.virtualPlaybook?.reSearches) ? run.virtualPlaybook.reSearches : [];
+    const nextReSearches = reSearchQuery ? [...prevReSearches, reSearchQuery].slice(-4) : prevReSearches;
+    run.virtualPlaybook = {
+      ...playbook,
+      ...(nextReSearches.length > 0 ? { reSearches: nextReSearches } : {}),
+    };
+    broadcast(run, 'playbook', run.virtualPlaybook);
+    broadcast(run, 'status', serializeRun(run));
   }
 
   function broadcast(run, event, data) {
@@ -712,6 +725,7 @@ export function createAppServer(options = {}) {
       error: meta.error ?? null,
       replayResult: meta.replayResult ?? null,
       virtualMemories: Boolean(meta.virtualMemories),
+      virtualPlaybook: null,
       steps: [],
       logs: [],
       auditByteOffset: 0,
@@ -1321,7 +1335,10 @@ export function createAppServer(options = {}) {
       if (profile) cliArgs.push('--profile', profile);
       const allowExecutor = body.allowExecutor !== false && mode === 'desktop';
       if (allowExecutor) cliArgs.push('--allow-executor');
-      if (virtualMemories) cliArgs.push('--virtual-memories');
+      if (virtualMemories) {
+        cliArgs.push('--virtual-memories');
+        childRuntimeEnv.ECHOFLOW_EMIT_PLAYBOOK_EVENTS = '1';
+      }
 
       const finishRun = async (code, error) => {
         run.exitCode = code;
@@ -1395,7 +1412,12 @@ export function createAppServer(options = {}) {
           env: childRuntimeEnv,
           signal: controller.signal,
           ...(desktop ? { desktop } : {}),
-          log: evt => pushRunLog('stdout', JSON.stringify(evt) + '\n'),
+          log: evt => {
+            if ((evt?.type === 'virtual-memories' || evt?.type === 'virtual-research') && evt.playbook) {
+              applyRunPlaybook(run, evt.playbook, evt.type === 'virtual-research' ? evt.query : null);
+            }
+            pushRunLog('stdout', JSON.stringify(evt) + '\n');
+          },
         }).then(async result => {
           pushRunLog('stdout', JSON.stringify(result) + '\n');
           const ok = result?.status === 'completed';
@@ -1426,6 +1448,7 @@ export function createAppServer(options = {}) {
           ...(profile ? { profile } : {}),
           ...(allowExecutor ? { allowExecutor: true } : { allowExecutor: false }),
           ...(virtualMemories ? { virtualMemories: true } : {}),
+          onPlaybook: pb => applyRunPlaybook(run, pb),
           acpHost: host,
         }).then(async report => {
           run.acp = { warm, ...(report.acp ?? {}) };
@@ -1456,7 +1479,22 @@ export function createAppServer(options = {}) {
       run.child = child;
       ensureAuditWatcher(run);
 
-      child.stdout.on('data', chunk => pushRunLog('stdout', chunk));
+      let cliStdoutLineBuf = '';
+      child.stdout.on('data', chunk => {
+        pushRunLog('stdout', chunk);
+        if (!virtualMemories) return;
+        cliStdoutLineBuf += String(chunk);
+        const lines = cliStdoutLineBuf.split('\n');
+        cliStdoutLineBuf = lines.pop() ?? '';
+        for (const ln of lines) {
+          const t = ln.trim();
+          if (!t.startsWith('{') || !t.includes('__echoflowPlaybook')) continue;
+          try {
+            const parsed = JSON.parse(t);
+            if (parsed?.__echoflowPlaybook) applyRunPlaybook(run, parsed.__echoflowPlaybook);
+          } catch {}
+        }
+      });
       child.stderr.on('data', chunk => pushRunLog('stderr', chunk));
       child.on('error', err => {
         run.error = String(err?.message ?? err);
@@ -1494,6 +1532,9 @@ export function createAppServer(options = {}) {
 
         await syncRunAudit(run).catch(() => {});
         writeSseEvent(res, 'status', serializeRun(run));
+        if (run.virtualPlaybook) {
+          writeSseEvent(res, 'playbook', run.virtualPlaybook);
+        }
         for (const step of run.steps) {
           writeSseEvent(res, 'step', step);
         }
@@ -1545,6 +1586,43 @@ export function createAppServer(options = {}) {
           ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
         });
         return sendJson(res, 200, result);
+      }
+
+      if (req.method === 'POST' && sub === 'playbook/save') {
+        if (!run.virtualPlaybook) {
+          return sendJson(res, 400, { error: 'Nenhum playbook virtual em memória nesta execução.' });
+        }
+        const body = await readJsonBody(req);
+        const pb = run.virtualPlaybook;
+        const bullets = [];
+        if (pb.summary) bullets.push(`Resumo: ${String(pb.summary).trim()}`);
+        for (const s of Array.isArray(pb.steps) ? pb.steps : []) {
+          const line = [s.intent, s.ui_hint ? `(UI: ${s.ui_hint})` : '', s.success_signal ? `(Sinal: ${s.success_signal})` : '']
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          if (line) bullets.push(line);
+        }
+        if (Array.isArray(pb.controls) && pb.controls.length > 0) {
+          bullets.push(`Controles: ${pb.controls.join(', ')}`);
+        }
+        for (const p of Array.isArray(pb.pitfalls) ? pb.pitfalls : []) {
+          if (p) bullets.push(`Cuidado: ${String(p).trim()}`);
+        }
+        if (bullets.length === 0) {
+          return sendJson(res, 400, { error: 'Playbook virtual não possui passos ou fatos úteis para salvar.' });
+        }
+        const rawId = String(body.id || run.goal || run.id).trim();
+        const memId = slugify(rawId) || 'playbook-virtual';
+        const title = String(body.title || run.goal || 'Playbook virtual').trim().slice(0, 120);
+        const merged = await mergeMemoryBullets(memoriesDir, memId, {
+          title,
+          tags: ['playbook', 'web'],
+          apps: [],
+          bullets: bullets.slice(0, 25),
+          sourceRunId: run.id,
+        });
+        return sendJson(res, 201, { ok: true, id: merged.memory.id, memory: merged.memory, addedCount: merged.addedCount });
       }
 
       if (req.method === 'POST' && sub === 'save') {

@@ -95,6 +95,20 @@ export function buildVirtualSearchQueries(goal) {
   return [...new Set(queries.filter(Boolean))].slice(0, 3);
 }
 
+export function buildTroubleshootingQuery({ goal, windowTitle = '', reason = '', lastAction = '' } = {}) {
+  const base = buildVirtualSearchQuery(goal);
+  const win = scrubPrivateTokens(String(windowTitle ?? ''))
+    .replace(/[|—–\-•].*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  const hint = reason === 'same_target_no_effect' || lastAction === 'key'
+    ? 'como controlar resolver travado'
+    : 'como passar resolver erro';
+  const combined = [base, win, hint].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  return combined.slice(0, 110).trim();
+}
+
 export function decodeResultUrl(rawHref) {
   let href = decodeHtmlEntities(String(rawHref ?? '').trim());
   if (!href) return '';

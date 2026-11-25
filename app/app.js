@@ -92,6 +92,7 @@ const els = {
   criterionWarningsList: document.getElementById('criterion-warnings-list'),
   criterionInput: document.getElementById('criterion-input'),
   criterionChecklist: document.getElementById('criterion-checklist'),
+  confirmVirtualMemoriesCheckbox: document.getElementById('confirm-virtual-memories-checkbox'),
   criterionConfirmCheckbox: document.getElementById('criterion-confirm-checkbox'),
   confirmBackBtn: document.getElementById('confirm-back-btn'),
   confirmStartBtn: document.getElementById('confirm-start-btn'),
@@ -108,6 +109,13 @@ const els = {
   liveErrorText: document.getElementById('live-error-text'),
   liveErrorConfigBtn: document.getElementById('live-error-config-btn'),
   liveRunIdLabel: document.getElementById('live-run-id-label'),
+  livePlaybookCard: document.getElementById('live-playbook-card'),
+  livePlaybookSummary: document.getElementById('live-playbook-summary'),
+  livePlaybookMeta: document.getElementById('live-playbook-meta'),
+  livePlaybookSteps: document.getElementById('live-playbook-steps'),
+  livePlaybookControls: document.getElementById('live-playbook-controls'),
+  livePlaybookPitfalls: document.getElementById('live-playbook-pitfalls'),
+  livePlaybookSources: document.getElementById('live-playbook-sources'),
   followLiveCheckbox: document.getElementById('follow-live-checkbox'),
   liveScreenshotImg: document.getElementById('live-screenshot-img'),
   screenshotPlaceholder: document.getElementById('screenshot-placeholder'),
@@ -117,6 +125,7 @@ const els = {
   saveRunBar: document.getElementById('save-run-bar'),
   saveTaskName: document.getElementById('save-task-name'),
   learnMemoriesBtn: document.getElementById('learn-memories-btn'),
+  savePlaybookMemoryBtn: document.getElementById('save-playbook-memory-btn'),
   saveRunBtn: document.getElementById('save-run-btn'),
 
   // Screen 6: Memories (.md)
@@ -829,6 +838,9 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     els.criterionChecklist.appendChild(li);
   }
   els.criterionConfirmCheckbox.checked = false;
+  if (els.confirmVirtualMemoriesCheckbox) {
+    els.confirmVirtualMemoriesCheckbox.checked = Boolean(virtualMemories);
+  }
   updateConfirmButtonState();
 }
 
@@ -916,6 +928,60 @@ function closeEventSource() {
   }
 }
 
+function renderLivePlaybook(run) {
+  const pb = run?.virtualPlaybook;
+  if (!els.livePlaybookCard) return;
+  if (!pb || typeof pb !== 'object') {
+    els.livePlaybookCard.hidden = true;
+    return;
+  }
+  els.livePlaybookCard.hidden = false;
+  if (els.livePlaybookSummary) els.livePlaybookSummary.textContent = pb.summary || '';
+  if (els.livePlaybookMeta) {
+    const bits = [
+      pb.confidence ? `Confiança: ${pb.confidence}` : '',
+      pb.distilledBy ? `Destilado por: ${pb.distilledBy}` : '',
+      Array.isArray(pb.reSearches) && pb.reSearches.length > 0 ? `Re-pesquisas: ${pb.reSearches.length}` : '',
+    ].filter(Boolean);
+    els.livePlaybookMeta.textContent = bits.join(' · ');
+  }
+  if (els.livePlaybookSteps) {
+    els.livePlaybookSteps.textContent = '';
+    for (const s of Array.isArray(pb.steps) ? pb.steps : []) {
+      const li = document.createElement('li');
+      const parts = [s.intent, s.ui_hint ? `UI: ${s.ui_hint}` : '', s.success_signal ? `Sinal: ${s.success_signal}` : ''].filter(Boolean);
+      li.textContent = parts.join(' — ');
+      els.livePlaybookSteps.appendChild(li);
+    }
+  }
+  if (els.livePlaybookControls) {
+    els.livePlaybookControls.textContent = Array.isArray(pb.controls) && pb.controls.length > 0
+      ? `Controles: ${pb.controls.join(', ')}`
+      : '';
+  }
+  if (els.livePlaybookPitfalls) {
+    els.livePlaybookPitfalls.textContent = '';
+    for (const p of Array.isArray(pb.pitfalls) ? pb.pitfalls : []) {
+      const li = document.createElement('li');
+      li.textContent = p;
+      els.livePlaybookPitfalls.appendChild(li);
+    }
+  }
+  if (els.livePlaybookSources) {
+    els.livePlaybookSources.textContent = '';
+    for (const src of Array.isArray(pb.sources) ? pb.sources : []) {
+      if (!src?.url || !String(src.url).startsWith('https://')) continue;
+      const a = document.createElement('a');
+      a.className = 'pill pill-subtle';
+      a.href = src.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = src.title || src.url;
+      els.livePlaybookSources.appendChild(a);
+    }
+  }
+}
+
 function renderRunHeader(run) {
   if (!run) return;
   els.liveTitle.textContent = run.goal || run.id;
@@ -933,6 +999,11 @@ function renderRunHeader(run) {
 
   const canSave = state.steps.length > 0 && run.status !== 'running';
   els.saveRunBar.hidden = !canSave;
+  if (els.savePlaybookMemoryBtn) {
+    els.savePlaybookMemoryBtn.hidden = !(run.virtualPlaybook && run.status !== 'running');
+    els.savePlaybookMemoryBtn.disabled = false;
+  }
+  renderLivePlaybook(run);
 
   if (run.error) {
     els.liveErrorText.textContent = run.error;
@@ -1055,6 +1126,14 @@ function attachToRun(run) {
     renderRunHeader(updated);
   });
 
+  es.addEventListener('playbook', evt => {
+    const playbook = JSON.parse(evt.data);
+    if (state.currentRun) {
+      state.currentRun = { ...state.currentRun, virtualPlaybook: playbook };
+      renderRunHeader(state.currentRun);
+    }
+  });
+
   es.addEventListener('step', evt => {
     const step = JSON.parse(evt.data);
     const exists = state.steps.some(s => s.index === step.index);
@@ -1134,6 +1213,22 @@ async function handleSaveRun() {
   } catch (error) {
     els.saveRunBtn.disabled = false;
     showToast(error.message, true);
+  }
+}
+
+async function handleSavePlaybookAsMemory() {
+  if (!state.currentRun || !els.savePlaybookMemoryBtn) return;
+  els.savePlaybookMemoryBtn.disabled = true;
+  try {
+    const res = await apiRequest(`/api/runs/${encodeURIComponent(state.currentRun.id)}/playbook/save`, {
+      method: 'POST',
+      body: {},
+    });
+    showToast(`Playbook salvo em ${res.id}.md (${res.addedCount} item(ns)).`);
+    await loadMemories().catch(() => {});
+  } catch (error) {
+    showToast(error.message, true);
+    els.savePlaybookMemoryBtn.disabled = false;
   }
 }
 
@@ -1663,7 +1758,13 @@ function wireEvents() {
   els.confirmStartBtn.addEventListener('click', handleConfirmAndStart);
 
   els.stopRunBtn.addEventListener('click', handleStopRun);
+  els.confirmVirtualMemoriesCheckbox?.addEventListener('change', () => {
+    const enabled = Boolean(els.confirmVirtualMemoriesCheckbox.checked);
+    if (state.pendingTask) state.pendingTask.virtualMemories = enabled;
+    if (els.virtualMemoriesCheckbox) els.virtualMemoriesCheckbox.checked = enabled;
+  });
   els.learnMemoriesBtn?.addEventListener('click', handleLearnFromRun);
+  els.savePlaybookMemoryBtn?.addEventListener('click', handleSavePlaybookAsMemory);
   els.saveRunBtn.addEventListener('click', handleSaveRun);
   els.refreshMemoriesBtn?.addEventListener('click', () => loadMemories().catch(err => showToast(err.message, true)));
   els.memoryNewBtn?.addEventListener('click', clearMemoryForm);

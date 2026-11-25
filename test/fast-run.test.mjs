@@ -295,3 +295,59 @@ test('Phase 3: runFast done gatekeeper rejects done after failed action and capt
   assert.match(allObs, /no successful desktop interaction/i);
   assert.match(allObs, /Verify the confirmed done criterion/i);
 });
+
+test('Etapa 3: StagnationGuard triggers virtual troubleshooting re-search capped at 2 per run', async () => {
+  const pngSame = makeSolidPngBase64(() => [42, 42, 42]);
+  let searchCount = 0;
+  const searchQueries = [];
+  const desktop = {
+    async execute(args) {
+      if (args.action === 'stop') return { ok: true };
+      return { ok: true, width: 1280, height: 720, windowTitle: 'StuckGame - Level 1', image: pngSame, mimeType: 'image/png' };
+    },
+    stop() {},
+  };
+  const { fetchImpl } = scriptedFetch('local', [
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'click', x: 50, y: 50 },
+    { action: 'done', summary: 'done after recovery' },
+  ]);
+  const res = await runFast({
+    goal: 'Passar fase 1 StuckGame',
+    profile: 'balanced',
+    motor: 'local',
+    virtualMemories: true,
+    virtualSearchImpl: async opts => {
+      searchCount++;
+      searchQueries.push(opts.goal);
+      return {
+        items: [{ title: 'Tip', snippet: 'Pressione W para ativar alavanca.', url: 'https://example.com/tip', source: 'web' }],
+        playbook: {
+          summary: 'Tip',
+          steps: [{ intent: 'Pressionar W', ui_hint: 'Centro', success_signal: 'Alavanca abre' }],
+          controls: ['W'],
+          pitfalls: [],
+          confidence: 'medium',
+          sources: [{ title: 'Tip', url: 'https://example.com/tip' }],
+          distilledBy: 'heuristic',
+        },
+        contextText: '[MEMÓRIA VIRTUAL DA INTERNET] Pressione W para ativar alavanca.',
+        pagesFetched: 1,
+        elapsedMs: 5,
+      };
+    },
+    desktop,
+    fetchImpl,
+    env: {},
+  });
+  assert.equal(res.status, 'completed');
+  assert.equal(searchCount, 3, '1 initial search + at most 2 stagnation re-searches despite 9 stalled clicks');
+  assert.match(searchQueries[1], /StuckGame/);
+});

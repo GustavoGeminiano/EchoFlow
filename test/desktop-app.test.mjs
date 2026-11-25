@@ -1376,3 +1376,90 @@ test('Phase 4: selectCandidateMemories filters stopwords/zero-score noise and re
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Etapa 3: server keeps virtualPlaybook strictly in RAM, broadcasts SSE playbook, and persists only on explicit /playbook/save', async () => {
+  const { listMemories } = await import('../app/memory-store.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-etapa3-pb-'));
+  const runsDir = join(dir, 'runs');
+  const tasksDir = join(dir, 'tasks');
+  const memoriesDir = join(dir, 'memories');
+  const samplePlaybook = {
+    summary: 'Abra a página e clique em Confirmar.',
+    steps: [{ intent: 'Clicar em Confirmar', ui_hint: 'Rodapé azul', success_signal: 'Banner Salvo aparece' }],
+    controls: ['Enter'],
+    pitfalls: ['Não fechar antes de confirmar'],
+    confidence: 'high',
+    sources: [{ title: 'Guia Oficial', url: 'https://example.com/oficial' }],
+    distilledBy: 'anthropic',
+  };
+  const app = createAppServer({
+    port: 0,
+    runsDir,
+    tasksDir,
+    memoriesDir,
+    skipAutoEnv: true,
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true }], source: 'mock' }),
+    runFast: async opts => {
+      opts.log?.({ type: 'virtual-memories', count: 1, pagesFetched: 1, playbook: samplePlaybook, elapsedMs: 12 });
+      return { status: 'completed', summary: 'Concluído com playbook', steps: 1 };
+    },
+  });
+  await app.start();
+  try {
+    const startRes = await rawHttp({
+      port: app.port,
+      path: `/api/runs?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        goal: 'Confirmar formulario Web',
+        criterion: 'Banner Salvo aparece',
+        criterionConfirmed: true,
+        harness: 'local',
+        mode: 'desktop',
+        virtualMemories: true,
+      }),
+    });
+    assert.equal(startRes.statusCode, 201);
+    const runId = JSON.parse(startRes.body).run.id;
+    await new Promise(r => setTimeout(r, 60));
+
+    // Must be exposed on GET /api/runs/:id in RAM
+    const getRes = await rawHttp({
+      port: app.port,
+      path: `/api/runs/${runId}?token=${app.token}`,
+      method: 'GET',
+      headers: { Host: `127.0.0.1:${app.port}` },
+    });
+    assert.equal(getRes.statusCode, 200);
+    const fetchedRun = JSON.parse(getRes.body).run;
+    assert.equal(fetchedRun.virtualPlaybook?.distilledBy, 'anthropic');
+
+    // Must NOT be persisted to disk (runsDir or memoriesDir) automatically
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const walkFiles = d => readdirSync(d).flatMap(n => {
+      const p = join(d, n);
+      return statSync(p).isDirectory() ? walkFiles(p) : [p];
+    });
+    for (const fp of walkFiles(join(runsDir, runId))) {
+      assert.equal(readFileSync(fp, 'utf8').includes('Guia Oficial'), false);
+    }
+    assert.equal((await listMemories(memoriesDir)).length, 0);
+
+    // Explicit POST /api/runs/:id/playbook/save persists clean markdown memory
+    const saveRes = await rawHttp({
+      port: app.port,
+      path: `/api/runs/${runId}/playbook/save?token=${app.token}`,
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(saveRes.statusCode, 201);
+    const saved = await listMemories(memoriesDir);
+    assert.equal(saved.length, 1);
+    assert.match(saved[0].body, /Clicar em Confirmar/);
+  } finally {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
