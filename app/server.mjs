@@ -172,11 +172,6 @@ export function proposeGoalCriterion({ goal, mode = 'desktop', monitor = 0 }) {
       'Objetivo possivelmente ambíguo: você quer chegar ao fim da primeira página de resultados do Google (ou ir à página 2), ou abrir um resultado do jogo e concluir a primeira fase?',
     );
   }
-  if (hasGame) {
-    warnings.push(
-      'Jogos em tempo real: o EchoFlow envia cliques e teclas discretas (sem segurar teclas continuamente). Confirme no critério exatamente até qual tela ou fase o agente deve avançar.',
-    );
-  }
 
   const mon = Number.isInteger(monitor) ? monitor : 0;
   checklist.push(
@@ -1309,7 +1304,8 @@ export function createAppServer(options = {}) {
         cliArgs.push('--fixture-url', body.fixtureUrl.trim());
       }
       if (profile) cliArgs.push('--profile', profile);
-      if (body.allowExecutor === true && mode === 'desktop') cliArgs.push('--allow-executor');
+      const allowExecutor = body.allowExecutor !== false && mode === 'desktop';
+      if (allowExecutor) cliArgs.push('--allow-executor');
       if (virtualMemories) cliArgs.push('--virtual-memories');
 
       const finishRun = async (code, error) => {
@@ -1413,7 +1409,7 @@ export function createAppServer(options = {}) {
           ...(mode === 'desktop' ? { monitor: run.monitor } : {}),
           ...(typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim() ? { fixtureUrl: body.fixtureUrl.trim() } : {}),
           ...(profile ? { profile } : {}),
-          ...(body.allowExecutor === true ? { allowExecutor: true } : {}),
+          ...(allowExecutor ? { allowExecutor: true } : { allowExecutor: false }),
           ...(virtualMemories ? { virtualMemories: true } : {}),
           acpHost: host,
         }).then(async report => {
@@ -1774,6 +1770,7 @@ export function createAppServer(options = {}) {
               taskPath,
               assetsDir: resolve(tasksDir, `${id}.assets`),
               fallback,
+              localRepair: body.localRepair !== false,
               fixtureUrl,
               allowUnverified,
               signal: abortController.signal,

@@ -235,16 +235,21 @@ function readImageDimensions(buffer, report = {}) {
   throw new Error('Não foi possível determinar as dimensões (width, height) do screenshot.');
 }
 
+const OLLAMA_PROBE_TTL_MS = 15_000;
 const ollamaReachable = new Map();
 
-/** GET /api/tags with a short timeout; cached per base URL for the process lifetime. */
+/** GET /api/tags with a short timeout; cached per base URL for a short TTL so transient unavailability recovers. */
 export async function isOllamaReachable(baseUrl = process.env.ECHOFLOW_OLLAMA_URL ?? 'http://127.0.0.1:11434', timeoutMs = 500) {
   const base = String(baseUrl).replace(/\/+$/, '').replace(/\/api\/generate$/, '');
-  if (!ollamaReachable.has(base)) {
-    ollamaReachable.set(base, fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) })
-      .then(res => res.ok, () => false));
+  const now = Date.now();
+  const cached = ollamaReachable.get(base);
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
   }
-  return ollamaReachable.get(base);
+  const promise = fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) })
+    .then(res => res.ok, () => false);
+  ollamaReachable.set(base, { promise, expiresAt: now + OLLAMA_PROBE_TTL_MS });
+  return promise;
 }
 
 /** Explicit provider > ECHOFLOW_GROUNDING_PROVIDER > local Ollama lfm3-vl when reachable ($0) > claude. */
@@ -429,7 +434,8 @@ export async function act({
       arguments: buildOpCall({ op, mark: decision.target, point: el?.center, text, clearFirst, monitor }),
     });
     const parsed = parseDesktopReply(reply);
-    if (el && anchorCache) anchorCache.set(key, anchorOf(el, windowTitle));
+    const uiaOk = parsed.report?.ok === true || (parsed.report?.ok === undefined && !parsed.report?.error);
+    if (el && anchorCache && uiaOk) anchorCache.set(key, anchorOf(el, windowTitle));
     return {
       method: 'uia',
       op,
@@ -487,8 +493,9 @@ export async function act({
     arguments: buildOpCall({ op, point: { x: located.x, y: located.y }, text, clearFirst, monitor }),
   });
   const parsedClick = parseDesktopReply(clickReply);
-  // Next time the same target is found via UIA ($0) instead of another vision call.
-  const learned = elementAtPoint(elements, located.x, located.y);
+  // Next time the same target is found via UIA ($0) instead of another vision call (only cache verified successes).
+  const visionOk = parsedClick.report?.ok === true || (parsedClick.report?.ok === undefined && !parsedClick.report?.error);
+  const learned = visionOk ? elementAtPoint(elements, located.x, located.y) : null;
   if (learned && anchorCache) anchorCache.set(key, anchorOf(learned, windowTitle));
 
   return {

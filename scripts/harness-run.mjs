@@ -135,8 +135,8 @@ export function killProcessTree(pid) {
 }
 
 export const PROFILE_HINTS = {
-  eco: ' Accessibility-first (eco profile): first call elements with includeImage: false and act with click_mark (or target_act when available) on the matching UI Automation element; actions return no screenshot by default, so request action="screenshot" (or includeImage: true) only when UI Automation returns no elements, an ambiguous match, or you must verify the result visually. Batch predictable sequences with action="steps".',
-  balanced: ' Balanced profile: screenshots are 1280 px JPEG. Batch predictable sequences with action="steps", use scroll or PageDown (never Space) to scroll pages, use wait_until (prefer screen_stable or timeoutMs <= 5000) only when waiting for a transition not yet visible (never wait on window_title_contains if the window is already visible; if wait_until times out on Wayland, inspect the returned screenshot instead of retrying blindly), type with clearFirst: true to replace a field, key repeat for repeated keys, and elements/click_mark when UI Automation exposes the target.',
+  eco: ' Accessibility-first (eco profile): first call elements with includeImage: false and act with click_mark (or target_act when available) on the matching UI Automation element; actions return no screenshot by default, so request action="screenshot" (or includeImage: true, or screenshot with crop {x, y, width, height} to inspect tiny icons 1:1 without changing coordinates) only when UI Automation returns no elements, an ambiguous match, or you must verify the result visually. Batch predictable sequences with action="steps".',
+  balanced: ' Balanced profile: screenshots are 1280 px JPEG. For tiny or dense icons, call screenshot with crop {x, y, width, height} around the area to see it 1:1 before clicking (crop does not change coordinates). Batch predictable sequences with action="steps", use scroll or PageDown (never Space) to scroll pages, use wait_until (prefer screen_stable or timeoutMs <= 5000) only when waiting for a transition not yet visible (never wait on window_title_contains if the window is already visible; if wait_until times out on Wayland, inspect the returned screenshot instead of retrying blindly), type with clearFirst: true to replace a field, key repeat for repeated keys, and elements/click_mark when UI Automation exposes the target.',
   max: ' High-precision profile: screenshots are native PNG. For tiny or dense icons call screenshot with crop {x, y, width, height} around the area to see it 1:1 before clicking, then click at crop.x + px * crop.width / imageWidth (and likewise for y); the crop does not change the coordinate space.',
 };
 
@@ -397,7 +397,7 @@ export async function runHarnessGoal(options) {
   const rawQuality = options.captureQuality ?? process.env.ECHOFLOW_CAPTURE_QUALITY ?? (profile ? undefined : '75');
   const captureQuality = rawQuality === undefined ? undefined : String(rawQuality);
   const effort = options.effort !== undefined ? String(options.effort ?? '').trim() : (process.env.ECHOFLOW_AGY_EFFORT ?? profile?.agyEffort ?? 'low').trim();
-  const executor = mode === 'desktop' && (Boolean(options.allowExecutor) || profile?.name === 'eco');
+  const executor = mode === 'desktop' && (options.allowExecutor !== false || profile?.name === 'eco');
 
   if (!['claude', 'agy', 'codex'].includes(harness)) {
     throw new Error('harness must be "claude", "agy" or "codex"');

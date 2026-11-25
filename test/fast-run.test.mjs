@@ -59,7 +59,9 @@ test('profiles drive buffer sizes and prompts (eco / balanced / max)', () => {
   assert.deepEqual(bufferOptionsFor(PROFILES.eco, 'local', 3), { keep: 3, compactAt: 3 });
   assert.deepEqual(bufferOptionsFor(PROFILES.balanced, 'anthropic', 6), { keep: 6, compactAt: 8 });
   assert.match(buildSystemPrompt({ goal: 'g', profile: PROFILES.eco }), /Accessibility-first/);
-  assert.doesNotMatch(buildSystemPrompt({ goal: 'g', profile: PROFILES.balanced }), /Accessibility-first|crop/);
+  assert.match(buildSystemPrompt({ goal: 'g', profile: PROFILES.eco }), /crop/);
+  assert.doesNotMatch(buildSystemPrompt({ goal: 'g', profile: PROFILES.balanced }), /Accessibility-first/);
+  assert.match(buildSystemPrompt({ goal: 'g', profile: PROFILES.balanced }), /crop/);
   assert.match(buildSystemPrompt({ goal: 'g', profile: PROFILES.max }), /crop/);
   assert.deepEqual(parseDecision('```json\n{"action":"done","summary":"ok"}\n```'), { action: 'done', summary: 'ok' });
   assert.throws(() => parseDecision('nope'), /no JSON/);

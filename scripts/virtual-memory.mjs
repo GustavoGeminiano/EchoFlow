@@ -39,8 +39,9 @@ function scrubPrivateTokens(text) {
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '');
 }
 
-export function buildVirtualSearchQuery(goal, criterion = '') {
-  let text = scrubPrivateTokens(`${goal ?? ''} ${criterion ?? ''}`);
+export function buildVirtualSearchQuery(goal, _criterion = '') {
+  // Keep search focused on the user's goal; server-generated criterion boilerplate pollutes web queries.
+  let text = scrubPrivateTokens(goal ?? '');
   for (const re of FILLER_PATTERNS) {
     text = text.replace(re, ' ');
   }

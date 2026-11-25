@@ -633,7 +633,8 @@ test('criterion decomposition, ambiguity warnings, synchronous unverified replay
   });
   assert.match(proposal.criterion, /monitor 0/);
   assert.ok(Array.isArray(proposal.stages) && proposal.stages.length >= 3);
-  assert.ok(Array.isArray(proposal.warnings) && proposal.warnings.length >= 2);
+  assert.ok(Array.isArray(proposal.warnings) && proposal.warnings.length >= 1);
+  assert.ok(!proposal.warnings.some(w => /teclas discretas/i.test(w)));
   assert.doesNotMatch(proposal.criterion, /com estado visual final na tela comprova/i);
 
   const codexPrompt = buildFreeformPrompt({

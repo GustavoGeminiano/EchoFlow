@@ -200,8 +200,8 @@ export function buildSystemPrompt({ goal, criterion = '', adaptedPrompt = '', me
     'Reply with ONE JSON object and nothing else. Either a desktop action, e.g. {"action":"click","x":120,"y":40},',
     '{"action":"type","text":"abc","clearFirst":true}, {"action":"key","keys":["Down"],"repeat":3,"holdMs":400}, {"action":"scroll","dy":-300},',
     '{"action":"steps","steps":[{"action":"click","x":10,"y":10},{"action":"type","text":"x"},{"action":"key","keys":["Enter"]}]} (1..5 predictable actions),',
-    '{"action":"wait_until","condition":"screen_stable"}, {"action":"elements"}, {"action":"click_mark","mark":3}, {"action":"screenshot"}',
-    ...(profile?.name === 'max' ? ['or {"action":"screenshot","crop":{"x":0,"y":0,"width":200,"height":120}} to zoom 1:1 on tiny icons (crop does not change coordinates),'] : []),
+    '{"action":"wait_until","condition":"screen_stable"}, {"action":"elements"}, {"action":"click_mark","mark":3}, {"action":"screenshot"},',
+    'or {"action":"screenshot","crop":{"x":0,"y":0,"width":200,"height":120}} to zoom 1:1 on tiny icons (crop does not change coordinates),',
     'or {"action":"done","summary":"what you observed"} ONLY when the done criterion is visibly complete in a fresh observation, or {"action":"fail","reason":"..."} if blocked.',
     'x/y are pixels of the latest full screenshot. Click a field before typing. Never act outside the goal.',
     ...(profile?.accessibilityFirst
