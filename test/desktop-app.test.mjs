@@ -1230,9 +1230,10 @@ test('virtual-memory: ephemeral web search runs only on execution, never persist
       }),
     };
   };
-  const vm = await fetchVirtualMemories({ goal: 'Jogo da agua e do fogo fase 1', fetchImpl: fakeSearchFetch });
-  assert.equal(seenUrls.length, 2);
-  assert.ok(seenUrls.every(u => u.redirect === 'error'));
+  const vm = await fetchVirtualMemories({ goal: 'Jogo da agua e do fogo fase 1', fetchImpl: fakeSearchFetch, dnsLookup: async () => { throw new Error('offline'); } });
+  const searchUrls = seenUrls.filter(u => u.url.includes('duckduckgo.com') || u.url.includes('wikipedia.org/w/rest.php'));
+  assert.ok(searchUrls.length >= 2);
+  assert.ok(searchUrls.every(u => u.redirect === 'error'));
   assert.ok(vm.items.length >= 2);
   assert.match(vm.contextText, /MEMÓRIA VIRTUAL DA INTERNET/);
   assert.match(vm.contextText, /Fireboy dies in blue water/);

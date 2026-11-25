@@ -505,14 +505,31 @@ export async function runHarnessGoal(options) {
   let runtimePrompt = prompt;
   let virtualMemoriesMeta = null;
   if (virtualMemories) {
-    const vm = await fetchVirtualMemories({ goal, criterion, timeoutMs: 2500 }).catch(() => null);
+    const vm = await fetchVirtualMemories({
+      goal,
+      criterion,
+      engine: harness,
+      env,
+      toolsDir,
+      acpHost: options.acpHost ?? null,
+      timeoutMs: 9000,
+    }).catch(() => null);
     if (vm?.contextText) {
       // Ephemeral: injected ONLY into runtimePrompt in RAM, never written to prompt.txt or report.json.
       runtimePrompt = `${prompt}\n\n${vm.contextText}`;
     }
+    if (vm?.playbook) {
+      options.onPlaybook?.(vm.playbook);
+      if (env.ECHOFLOW_EMIT_PLAYBOOK_EVENTS === '1' || process.env.ECHOFLOW_EMIT_PLAYBOOK_EVENTS === '1') {
+        console.log(JSON.stringify({ __echoflowPlaybook: vm.playbook }));
+      }
+    }
     virtualMemoriesMeta = {
       enabled: true,
       count: vm?.items?.length ?? 0,
+      pagesFetched: vm?.pagesFetched ?? 0,
+      hasPlaybook: Boolean(vm?.playbook),
+      distilledBy: vm?.playbook?.distilledBy ?? null,
       elapsedMs: vm?.elapsedMs ?? 0,
     };
   }

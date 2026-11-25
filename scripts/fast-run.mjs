@@ -41,6 +41,18 @@ export class ImageHistoryBuffer {
     this.messages.push({ role, content: [{ type: 'text', text: String(text) }] });
   }
 
+  /** Appends text to the trailing user message to keep strict user/assistant alternation (Anthropic prompt-cache safe). */
+  appendTextToLatestUser(text) {
+    const str = String(text ?? '').trim();
+    if (!str) return;
+    const last = this.messages[this.messages.length - 1];
+    if (last && last.role === 'user') {
+      last.content.push({ type: 'text', text: str });
+      return;
+    }
+    this.addObservation({ text: str });
+  }
+
   /** Adds an observation (text + optional screenshot) and compacts when the watermark is reached. */
   addObservation({ text, image, mimeType = 'image/jpeg', action = 'observe', result = 'ok' }) {
     const content = [{ type: 'text', text: String(text) }];
@@ -226,6 +238,7 @@ function resultLine(reply) {
 export async function runFast({
   goal, criterion = '', adaptedPrompt = '', memoriesContext = '', virtualMemories = false,
   virtualSearchImpl = fetchVirtualMemories,
+  distillTurnFn, toolsDir, acpHost = null,
   profile: profileName = 'balanced', motor = 'local', imageBuffer, maxSteps = 120, monitor, timeoutMs = 1_800_000,
   env = process.env, desktop, fetchImpl, signal: callerSignal, platform = process.platform, log = () => {},
 } = {}) {
@@ -297,10 +310,38 @@ export async function runFast({
   let noOpCount = 0;
   let freshCaptureSinceLastMutation = false;
   const stagnation = createStagnationGuard();
+  let activePlaybook = null;
+  let vmInjected = false;
   try {
     const virtualSearchPromise = virtualMemories
-      ? Promise.resolve(virtualSearchImpl({ goal, criterion, signal, ...(fetchImpl ? { fetchImpl } : {}), timeoutMs: 2500 })).catch(() => null)
+      ? Promise.resolve(virtualSearchImpl({
+          goal,
+          criterion,
+          engine: motor,
+          env,
+          toolsDir,
+          acpHost,
+          ...(distillTurnFn ? { distillTurnFn } : {}),
+          signal,
+          ...(fetchImpl ? { fetchImpl } : {}),
+          timeoutMs: 10_000,
+        })).then(vm => ({ settled: true, vm })).catch(() => ({ settled: true, vm: null }))
       : null;
+    const applyVirtualResult = vm => {
+      if (vmInjected) return;
+      vmInjected = true;
+      if (vm?.playbook) activePlaybook = vm.playbook;
+      if (vm?.contextText) {
+        buffer.appendTextToLatestUser(vm.contextText);
+      }
+      log({
+        type: 'virtual-memories',
+        count: vm?.items?.length ?? 0,
+        pagesFetched: vm?.pagesFetched ?? 0,
+        playbook: vm?.playbook ?? null,
+        elapsedMs: vm?.elapsedMs ?? 0,
+      });
+    };
     const opened = await exec({ action: 'open', ...capture, ...(monitor !== undefined ? { monitor } : {}), ...(profile.accessibilityFirst ? { includeImage: false } : {}) });
     if (opened.image) {
       const { nextHash } = computeScreenDelta({ nextImage: opened.image, nextWindowTitle: opened.windowTitle, action: 'open' });
@@ -316,12 +357,27 @@ export async function runFast({
       stats.screenshots++;
       buffer.addObservation({ text: `Opened: ${resultLine(opened)}`, image: opened.image, mimeType: opened.mimeType, action: 'open', result: 'ok' });
     }
+    let backgroundVmDone = null;
     if (virtualSearchPromise) {
-      const vm = await virtualSearchPromise;
-      if (vm?.contextText) {
-        buffer.addObservation({ text: vm.contextText });
+      backgroundVmDone = virtualSearchPromise.then(r => {
+        if (vmInjected) return r.vm;
+        return r.vm;
+      });
+      let raceTimer;
+      const raceOut = await Promise.race([
+        virtualSearchPromise,
+        new Promise(res => {
+          raceTimer = setTimeout(() => res({ settled: false, vm: null }), 1500);
+          raceTimer.unref?.();
+        }),
+      ]).finally(() => clearTimeout(raceTimer));
+      if (raceOut?.settled) {
+        applyVirtualResult(raceOut.vm);
       }
-      log({ type: 'virtual-memories', count: vm?.items?.length ?? 0, elapsedMs: vm?.elapsedMs ?? 0 });
+    }
+    let pendingAsyncVm = null;
+    if (backgroundVmDone && !vmInjected) {
+      backgroundVmDone.then(vm => { pendingAsyncVm = vm; }).catch(() => {});
     }
     let lastKey = null;
     let repeats = 0;
@@ -333,6 +389,10 @@ export async function runFast({
     const isInspectionGoal = /\b(inspecion[ae]r?|verifi(?:car|que)|resum[ao]|olh[ae]r?|sem alterar)\b/i.test(`${goal} ${criterion}`);
     for (steps = 1; steps <= effectiveMaxSteps; steps++) {
       signal.throwIfAborted();
+      if (!vmInjected && pendingAsyncVm !== null) {
+        applyVirtualResult(pendingAsyncVm);
+        pendingAsyncVm = null;
+      }
       const inferStart = Date.now();
       const out = await model.infer(buffer, system, signal);
       const inferMs = Date.now() - inferStart;
@@ -369,18 +429,24 @@ export async function runFast({
           continue;
         }
         if (criterion.trim() && !isInspectionGoal) {
+          const playbookSignals = (activePlaybook?.steps ?? [])
+            .map(s => s.success_signal)
+            .filter(Boolean)
+            .slice(-3)
+            .join('; ');
+          const signalSuffix = playbookSignals ? ` (playbook signals: ${playbookSignals})` : '';
           if (!freshCaptureSinceLastMutation && doneRejections < 2) {
             doneRejections++;
             await screenshot('verify done criterion');
-            buffer.addObservation({
-              text: `Verify the confirmed done criterion against this fresh screenshot before calling done: ${criterion}`,
-            });
+            buffer.appendTextToLatestUser(
+              `Verify the confirmed done criterion against this fresh screenshot before calling done: ${criterion}${signalSuffix}`,
+            );
             continue;
           }
           if (String(decision.summary ?? '').trim().length < 8 && doneRejections < 2) {
             doneRejections++;
             buffer.addObservation({
-              text: `Rejected done: provide concrete observed evidence in "summary" proving the done criterion is met (${criterion}).`,
+              text: `Rejected done: provide concrete observed evidence in "summary" proving the done criterion is met (${criterion}${signalSuffix}).`,
             });
             continue;
           }
