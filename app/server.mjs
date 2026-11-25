@@ -1410,11 +1410,13 @@ export function createAppServer(options = {}) {
         broadcast(run, 'output', entry);
       };
 
-      if (isOrchestratedInProcess) {
+      if (isOrchestratedInProcess || isDirectFast) {
         const controller = new AbortController();
         run.abortController = controller;
         ensureAuditWatcher(run);
-        const desktop = options.runOrchestrated
+        const usesCustomOrchestrator = isOrchestratedInProcess && Boolean(options.runOrchestrated);
+        const usesCustomFast = isDirectFast && Boolean(options.runFast);
+        const desktop = (usesCustomOrchestrator || usesCustomFast)
           ? undefined
           : new DesktopSession(
               undefined,
@@ -1425,80 +1427,32 @@ export function createAppServer(options = {}) {
                 requestMs: 55_000,
               },
               auditDir,
-              'orchestrator',
+              isOrchestratedInProcess ? 'orchestrator' : `fast-${harness}`,
               undefined,
               childRuntimeEnv,
             );
-        run.localPromise = runOrchestratedFn({
+        const runner = isOrchestratedInProcess ? runOrchestratedFn : runFastFn;
+        run.localPromise = runner({
           goal,
           criterion,
           adaptedPrompt,
           stepsPlan: Array.isArray(body.stepsPlan) ? body.stepsPlan : [],
           memoriesContext,
           virtualMemories,
-          team: orchestratorTeam,
+          ...(isOrchestratedInProcess ? {
+            team: orchestratorTeam,
+            toolsDir,
+            acpHost: orchestratorTeam?.escalator?.engine === 'agy' || orchestratorTeam?.judge?.engine === 'agy' ? sharedAcpHost() : null,
+            onRole: info => {
+              run.activeRole = info;
+              broadcast(run, 'role', info);
+            },
+          } : {
+            motor: harness,
+          }),
           timeoutMs,
           maxSteps: unlimitedTime ? 0 : Math.max(40, Math.min(200, Math.round((timeoutMs / 60_000) * 4))),
           profile: profile ?? 'balanced',
-          monitor: run.monitor,
-          env: childRuntimeEnv,
-          toolsDir,
-          acpHost: orchestratorTeam?.escalator?.engine === 'agy' || orchestratorTeam?.judge?.engine === 'agy' ? sharedAcpHost() : null,
-          signal: controller.signal,
-          ...(desktop ? { desktop } : {}),
-          onRole: info => {
-            run.activeRole = info;
-            broadcast(run, 'role', info);
-          },
-          log: evt => {
-            if ((evt?.type === 'virtual-memories' || evt?.type === 'virtual-research') && evt.playbook) {
-              applyRunPlaybook(run, evt.playbook, evt.type === 'virtual-research' ? evt.query : null);
-            }
-            pushRunLog('stdout', JSON.stringify(evt) + '\n');
-          },
-        }).then(async result => {
-          pushRunLog('stdout', JSON.stringify(result) + '\n');
-          const ok = result?.status === 'completed';
-          const explicitStatus = result?.status === 'unverified' ? 'unverified' : null;
-          const errMsg = ok ? null : (result?.summary || `Orquestrador encerrou com status: ${result?.status ?? 'failed'}`);
-          await finishRun(ok ? 0 : 1, errMsg, explicitStatus);
-        }, async err => {
-          const msg = String(err?.message ?? err);
-          pushRunLog('stderr', msg + '\n');
-          await finishRun(1, msg);
-        });
-        return sendJson(res, 201, { run: serializeRun(run) });
-      }
-
-      if (isDirectFast) {
-        const controller = new AbortController();
-        run.abortController = controller;
-        ensureAuditWatcher(run);
-        const desktop = options.runFast
-          ? undefined
-          : new DesktopSession(
-              undefined,
-              undefined,
-              {
-                steps: unlimitedTime ? Number.POSITIVE_INFINITY : proportionalSteps,
-                sessionMs: unlimitedTime ? Number.POSITIVE_INFINITY : timeoutMs,
-                requestMs: 55_000,
-              },
-              auditDir,
-              `fast-${harness}`,
-              undefined,
-              childRuntimeEnv,
-            );
-        run.localPromise = runFastFn({
-          goal,
-          criterion,
-          adaptedPrompt,
-          memoriesContext,
-          virtualMemories,
-          timeoutMs,
-          maxSteps: unlimitedTime ? 0 : Math.max(40, Math.min(200, Math.round((timeoutMs / 60_000) * 4))),
-          profile: profile ?? 'balanced',
-          motor: harness,
           monitor: run.monitor,
           env: childRuntimeEnv,
           signal: controller.signal,

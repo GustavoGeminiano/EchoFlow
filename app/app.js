@@ -264,6 +264,7 @@ function formatStatusPt(status) {
   const map = {
     running: 'Em execução',
     completed: 'Concluída',
+    unverified: 'Não verificada',
     stopped: 'Parada pelo usuário',
     failed: 'Encerrada com erro',
   };
@@ -275,6 +276,7 @@ function applyStatusPill(el, status) {
   el.className = 'pill';
   if (status === 'running') el.classList.add('pill-running');
   else if (status === 'completed') el.classList.add('pill-success');
+  else if (status === 'unverified') el.classList.add('pill-warning');
   else if (status === 'stopped' || status === 'failed') el.classList.add('pill-danger');
   else el.classList.add('pill-neutral');
 }

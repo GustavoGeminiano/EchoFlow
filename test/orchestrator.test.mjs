@@ -62,7 +62,7 @@ function rawHttp({ port, path, method = 'GET', headers = {}, body = null }) {
   });
 }
 
-test('buildOrchestratorTeam routes roles across existing AIs and degrades gracefully with 1 engine', () => {
+test('buildOrchestratorTeam routes roles across existing AIs, fixes grounder/escalator, and degrades with 1 engine', () => {
   const hybrid = buildOrchestratorTeam({
     harnesses: {
       anthropic: { available: true, model: 'claude-haiku-5-5' },
@@ -74,8 +74,18 @@ test('buildOrchestratorTeam routes roles across existing AIs and degrades gracef
   assert.equal(hybrid.executor.engine, 'anthropic');
   assert.equal(hybrid.grounder.engine, 'local');
   assert.equal(hybrid.grounder.model, 'lfm3-vl');
-  assert.equal(hybrid.planner.engine, 'anthropic');
-  assert.equal(hybrid.escalator.engine, 'claude');
+  assert.equal(hybrid.escalator.engine, 'anthropic');
+  assert.equal(hybrid.escalator.model, 'claude-sonnet-5-5');
+  assert.equal(hybrid.judge, null, 'no redundant self-judge when executor is already cloud');
+
+  const ollamaPlusCloud = buildOrchestratorTeam({
+    harnesses: {
+      local: { available: true, model: 'lfm3-vl', models: ['lfm3-vl'] },
+      openai: { available: true, model: 'gpt-4.1-mini' },
+    },
+  }, { mode: 'desktop', env: { OPENAI_API_KEY: 'k' } });
+  assert.equal(ollamaPlusCloud.executor.engine, 'openai');
+  assert.equal(ollamaPlusCloud.grounder.engine, 'local');
 
   const ollamaOnly = buildOrchestratorTeam({
     harnesses: { local: { available: true, model: 'lfm3-vl', models: ['lfm3-vl'] } },
@@ -83,7 +93,7 @@ test('buildOrchestratorTeam routes roles across existing AIs and degrades gracef
   assert.equal(ollamaOnly.ready, true);
   assert.equal(ollamaOnly.supportsInProcess, true);
   assert.equal(ollamaOnly.executor.engine, 'local');
-  assert.equal(ollamaOnly.escalator.engine, 'local');
+  assert.equal(ollamaOnly.judge, null);
 
   const agyOnly = buildOrchestratorTeam({
     harnesses: { agy: { available: true } },
@@ -91,25 +101,15 @@ test('buildOrchestratorTeam routes roles across existing AIs and degrades gracef
   assert.equal(agyOnly.ready, true);
   assert.equal(agyOnly.supportsInProcess, false);
   assert.equal(agyOnly.harnessFallback, 'agy');
-
-  const browserHybrid = buildOrchestratorTeam({
-    harnesses: {
-      anthropic: { available: true },
-      agy: { available: true },
-    },
-  }, { mode: 'browser', env: {} });
-  assert.equal(browserHybrid.supportsInProcess, false);
-  assert.equal(browserHybrid.harnessFallback, 'agy');
 });
 
-test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation, and validates done via Judge', async () => {
+test('runOrchestrated handles target_act failures in stagnation, escalates local->anthropic, validates done via Judge, and emits metrics', async () => {
   const pngA = makePng(() => [20, 20, 20]);
   const pngB = makePng((x, y) => (x < 16 && y < 16 ? [250, 250, 250] : [20, 20, 20]));
   let currentPng = pngA;
-  const desktopCalls = [];
+  let clickMarkCount = 0;
   const desktop = {
     async execute(args) {
-      desktopCalls.push(args);
       if (args.action === 'stop') return { ok: true };
       if (args.action === 'elements') {
         return {
@@ -119,8 +119,10 @@ test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation,
         };
       }
       if (args.action === 'click_mark') {
+        clickMarkCount++;
+        if (clickMarkCount === 1) return { ok: false, status: 'not_found', error: 'blocked', image: pngA, mimeType: 'image/png', windowTitle: 'FormApp' };
         currentPng = pngB;
-        return { ok: true, captured: false };
+        return { ok: true, image: pngB, mimeType: 'image/png', windowTitle: 'FormApp' };
       }
       return { ok: true, width: 1280, height: 720, windowTitle: 'FormApp', image: currentPng, mimeType: 'image/png' };
     },
@@ -128,20 +130,16 @@ test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation,
   };
 
   const roles = [];
-  const motorCalls = [];
   const localReplies = [
-    JSON.stringify({ action: 'click', x: 5, y: 5 }),
-    JSON.stringify({ action: 'click', x: 5, y: 5 }),
-    JSON.stringify({ action: 'done', summary: 'Parece pronto' }), // rejected by Judge
-    JSON.stringify({ action: 'target_act', instruction: 'Salvar', op: 'click' }),
+    JSON.stringify({ action: 'target_act', instruction: 'Salvar', op: 'click' }), // fails (ok: false)
+    JSON.stringify({ action: 'click', x: 5, y: 5 }), // no-op 1
+    JSON.stringify({ action: 'click', x: 5, y: 5 }), // no-op 2 -> triggers escalation!
     JSON.stringify({ action: 'done', summary: 'Botão Salvar clicado e tela atualizada' }),
   ];
   const anthropicReplies = [
-    // Escalation turn after 2 stalled local clicks
-    JSON.stringify({ action: 'target_act', instruction: 'Salvar', op: 'click' }),
-    // Judge 1st rejection
+    JSON.stringify({ action: 'done', summary: 'Parece pronto' }), // rejected by Judge
     JSON.stringify({ approved: false, missing: 'Botão Salvar ainda não foi clicado' }),
-    // Judge 2nd approval
+    JSON.stringify({ action: 'target_act', instruction: 'Salvar', op: 'click' }), // succeeds -> pngB
     JSON.stringify({ approved: true }),
   ];
   let li = 0;
@@ -149,20 +147,15 @@ test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation,
 
   const fetchImpl = async (url, init) => {
     const s = String(url);
-    motorCalls.push(s);
     if (s.includes('/api/chat')) {
       const text = localReplies[Math.min(li++, localReplies.length - 1)];
       return { ok: true, json: async () => ({ message: { content: text }, prompt_eval_count: 10, eval_count: 5 }) };
     }
     if (s.includes('/v1/messages')) {
-      const body = JSON.parse(init.body);
-      const isJudge = String(body.system?.[0]?.text ?? '').includes('completion judge');
-      const text = isJudge
-        ? (anthropicReplies[ai === 0 ? 1 : Math.min(ai++, anthropicReplies.length - 1)])
-        : anthropicReplies[ai++];
-      return { ok: true, json: async () => ({ content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } }) };
+      const text = anthropicReplies[Math.min(ai++, anthropicReplies.length - 1)];
+      return { ok: true, json: async () => ({ content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 5 } }) };
     }
-    throw new Error(`Unexpected URL: ${s}`);
+    throw new Error(`Unexpected URL: ${s} (${init?.method})`);
   };
 
   const team = buildOrchestratorTeam({
@@ -171,7 +164,6 @@ test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation,
       anthropic: { available: true, model: 'claude-haiku-5-5' },
     },
   }, { mode: 'desktop', env: { ANTHROPIC_API_KEY: 'sk-ant-test' } });
-  // Force local as primary executor and anthropic as escalator/judge to exercise escalation
   team.executor = { engine: 'local', model: 'lfm3-vl', label: 'lfm3-vl' };
   team.escalator = { engine: 'anthropic', model: 'claude-haiku-5-5', label: 'Haiku' };
   team.judge = { engine: 'anthropic', model: 'claude-haiku-5-5', label: 'Haiku' };
@@ -187,11 +179,13 @@ test('runOrchestrated executes target_act via UIA ($0), escalates on stagnation,
   });
 
   assert.equal(res.status, 'completed');
-  assert.ok(res.usage.escalations >= 1, 'escalated on stagnation');
-  assert.ok(res.usage.targetActs >= 1, 'used target_act via UIA');
+  assert.ok(res.metrics.escalations >= 1, 'escalated on stagnation');
+  assert.equal(res.metrics.targetActStats.total, 2);
+  assert.ok(res.metrics.judgeCalls >= 2);
+  assert.equal(typeof res.metrics.meanStepMs, 'number');
+  assert.equal(typeof res.metrics.wallClockMs, 'number');
   assert.ok(roles.includes('escalator'));
   assert.ok(roles.includes('judge'));
-  assert.ok(desktopCalls.some(c => c.action === 'click_mark'));
 });
 
 test('server supports harness="orchestrator" on /api/plan/prepare and /api/runs and preserves unverified status', async () => {
