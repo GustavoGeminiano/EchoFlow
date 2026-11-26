@@ -312,6 +312,9 @@ export class DesktopSession {
   private noOpStreak = 0;
   private lastWindowTitle = '';
   private lastImageSample: string | null = null;
+  private lastImageSample2: string | null = null;
+  private lastKeySignature = '';
+  private keyNoOpStreak = 0;
   private workingMemoryNotes: string[] = [];
   private workingMemoryReady = false;
   constructor(
@@ -504,7 +507,7 @@ export class DesktopSession {
     }
   }
 
-  private computePerception(actionName: string, rawReply: Reply) {
+  private computePerception(actionName: string, rawReply: Reply, keys?: string[]) {
     const nextWin = String(rawReply.windowTitle ?? '').trim();
     const windowChanged = Boolean(this.lastWindowTitle && nextWin && this.lastWindowTitle !== nextWin);
     if (nextWin) this.lastWindowTitle = nextWin;
@@ -512,31 +515,61 @@ export class DesktopSession {
     let changedPct: number | null = typeof rawReply.changedPct === 'number' && Number.isFinite(rawReply.changedPct)
       ? Number(rawReply.changedPct.toFixed(2))
       : null;
+    let netChangedPct: number | null = typeof rawReply.netChangedPct === 'number' && Number.isFinite(rawReply.netChangedPct)
+      ? Number(rawReply.netChangedPct.toFixed(2))
+      : null;
 
-    if (changedPct === null && typeof rawReply.image === 'string' && rawReply.image.length > 0) {
+    if (typeof rawReply.image === 'string' && rawReply.image.length > 0) {
       const sample = `${rawReply.image.length}:${rawReply.image.slice(0, 128)}:${rawReply.image.slice(Math.floor(rawReply.image.length / 2), Math.floor(rawReply.image.length / 2) + 128)}:${rawReply.image.slice(-128)}`;
-      if (this.lastImageSample !== null) {
+      if (changedPct === null && this.lastImageSample !== null) {
         changedPct = sample === this.lastImageSample ? 0 : (Math.abs(rawReply.image.length - Number(this.lastImageSample.split(':')[0])) / Math.max(1, rawReply.image.length) * 100);
         changedPct = Number(Math.min(100, changedPct).toFixed(2));
       }
+      if (netChangedPct === null && this.lastImageSample2 !== null) {
+        netChangedPct = sample === this.lastImageSample2 ? 0 : (Math.abs(rawReply.image.length - Number(this.lastImageSample2.split(':')[0])) / Math.max(1, rawReply.image.length) * 100);
+        netChangedPct = Number(Math.min(100, netChangedPct).toFixed(2));
+      }
+      if (this.lastImageSample !== null) this.lastImageSample2 = this.lastImageSample;
       this.lastImageSample = sample;
     }
 
+    const keySignature = Array.isArray(keys) && keys.length > 0 ? [...keys].sort().join('+') : '';
+    const oscillating = Boolean(!windowChanged && netChangedPct !== null && netChangedPct < 0.8 && changedPct !== null && changedPct >= 0.8);
     const nonMutating = actionName === 'screenshot' || actionName === 'elements' || actionName === 'open' || actionName === 'list_monitors' || actionName === 'select_monitor' || actionName === 'wait' || actionName === 'wait_until' || actionName === 'note';
     if (!nonMutating) {
-      if (windowChanged || (changedPct !== null && changedPct >= 0.8)) {
+      const hasNetProgress = windowChanged || (changedPct !== null && changedPct >= 0.8 && (netChangedPct === null || netChangedPct >= 0.8));
+      if (hasNetProgress) {
         this.noOpStreak = 0;
-      } else if (changedPct !== null && changedPct < 0.8) {
+        this.keyNoOpStreak = 0;
+        this.lastKeySignature = keySignature;
+      } else if (changedPct !== null && (changedPct < 0.8 || oscillating)) {
         this.noOpStreak++;
+        if (keySignature && keySignature === this.lastKeySignature) {
+          this.keyNoOpStreak++;
+        } else {
+          this.lastKeySignature = keySignature;
+          this.keyNoOpStreak = keySignature ? 1 : 0;
+        }
       }
     }
     const stalled = this.noOpStreak >= 2;
     return {
       ...(changedPct !== null ? { changedPct } : {}),
+      ...(netChangedPct !== null ? { netChangedPct } : {}),
+      ...(oscillating ? { oscillating: true } : {}),
+      ...(keySignature ? { keySignature, keyNoOpStreak: this.keyNoOpStreak } : {}),
       noOpStreak: this.noOpStreak,
       windowChanged,
       stalled,
     };
+  }
+
+  private buildStallWarning(
+    perception: { changedPct?: number; netChangedPct?: number; oscillating?: boolean; noOpStreak: number; keySignature?: string },
+  ) {
+    const oscNote = perception.oscillating ? ' (bate-e-volta sem avanço líquido)' : '';
+    const keyNote = perception.keySignature ? ` com tecla(s) [${perception.keySignature}]` : '';
+    return `ATENÇÃO: ${perception.noOpStreak} ações seguidas sem progresso visual${keyNote}${oscNote} (changedPct=${perception.changedPct ?? 0}%${perception.netChangedPct !== undefined ? `, netChangedPct=${perception.netChangedPct}%` : ''}). Verifique: (1) foco da janela/canvas; (2) auto-obstrução — há personagem embaixo de plataforma/porta impedindo que ela desça? Recue para desocupar a área; (3) acionamento remoto — o outro personagem precisa pisar/soltar botão ou alavanca.`;
   }
 
   async execute(input: unknown): Promise<Reply> {
@@ -582,6 +615,9 @@ export class DesktopSession {
         this.noOpStreak = 0;
         this.lastWindowTitle = '';
         this.lastImageSample = null;
+        this.lastImageSample2 = null;
+        this.lastKeySignature = '';
+        this.keyNoOpStreak = 0;
         this.stopReason = '';
         const child = spawn(this.command, this.args, {
           stdio: ['pipe', 'pipe', 'pipe'],
@@ -743,11 +779,26 @@ export class DesktopSession {
             };
           }
         }
+        const lastStep = steps[steps.length - 1];
+        const perception = lastReply ? this.computePerception(lastStep.action, lastReply, lastStep.keys) : undefined;
+        if (action.note) {
+          await this.appendWorkingMemory(`[step ${this.steps} | nota] ${action.note}`);
+        }
+        if (perception?.stalled) {
+          await this.appendWorkingMemory(`[step ${this.steps} | estagnação] ${perception.noOpStreak} ações seguidas sem progresso após steps (${lastStep.action}${perception.keySignature ? ` ${perception.keySignature}` : ''})`);
+        }
         return {
           ...(lastReply ?? { ok: true }),
           attempted,
           completed,
           durationMs: Date.now() - started,
+          ...(perception ? { perception } : {}),
+          ...(perception?.stalled
+            ? {
+                warning: this.buildStallWarning(perception),
+                ...(this.workingMemoryNotes.length > 0 ? { workingMemory: this.workingMemoryNotes.slice(-5) } : {}),
+              }
+            : {}),
           ...(lastAfter ? { screenshot: lastAfter } : {}),
           ...(lastImageBytes !== undefined ? { imageBytes: lastImageBytes } : {}),
         };
@@ -771,7 +822,7 @@ export class DesktopSession {
         after = saved.after;
         imageBytes = saved.imageBytes;
       }
-      const perception = this.computePerception(action.action, rawReply);
+      const perception = this.computePerception(action.action, rawReply, action.keys);
       if (action.note) {
         await this.appendWorkingMemory(`[step ${this.steps} | nota] ${action.note}`);
       }
@@ -781,7 +832,7 @@ export class DesktopSession {
         await this.appendWorkingMemory(`[step ${this.steps} | calibração] key ${JSON.stringify(action.keys)} (${dur}) -> changedPct=${perception.changedPct}%${winLabel}`);
       }
       if (perception.stalled) {
-        await this.appendWorkingMemory(`[step ${this.steps} | estagnação] ${perception.noOpStreak} ações seguidas sem mudança visual após ${action.action}`);
+        await this.appendWorkingMemory(`[step ${this.steps} | estagnação] ${perception.noOpStreak} ações seguidas sem progresso após ${action.action}${perception.keySignature ? ` (${perception.keySignature})` : ''}`);
       }
       const reply: Reply = {
         ...rawReply,
@@ -791,7 +842,7 @@ export class DesktopSession {
         perception,
         ...(perception.stalled
           ? {
-              warning: `ATENÇÃO: ${perception.noOpStreak} ações seguidas sem mudança visual relevante (changedPct=${perception.changedPct ?? 0}%). Verifique foco da janela/canvas, obstáculo físico ou mude de tática em vez de repetir a mesma ação.`,
+              warning: this.buildStallWarning(perception),
               ...(this.workingMemoryNotes.length > 0 ? { workingMemory: this.workingMemoryNotes.slice(-5) } : {}),
             }
           : {}),

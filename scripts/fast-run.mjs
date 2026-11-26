@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DesktopSession, desktopSchema } from '../dist/desktop.js';
 import { resolveProfile } from '../dist/profiles.js';
-import { buildTroubleshootingQuery, fetchVirtualMemories } from './virtual-memory.mjs';
+import { buildTroubleshootingQuery, fetchVirtualMemories, mergePlaybooks } from './virtual-memory.mjs';
 import { computeScreenDelta, createStagnationGuard, isMutatingDesktopAction } from './stagnation.mjs';
 
 /**
@@ -667,6 +667,7 @@ export async function runFast({
         if (troubleQuery) {
           const vmHelp = await Promise.resolve(virtualSearchImpl({
             goal: troubleQuery,
+            distillGoal: `${goal} (travado: ${stag.reason ?? 'no_progress'}, ultima_acao: ${decision.action})`,
             criterion,
             engine: motor,
             env,
@@ -676,11 +677,15 @@ export async function runFast({
             signal,
             ...(fetchImpl ? { fetchImpl } : {}),
             timeoutMs: 6000,
-            multiQuery: false,
+            multiQuery: true,
             fetchPages: true,
           })).catch(() => null);
-          if (vmHelp?.playbook) activePlaybook = vmHelp.playbook;
-          if (vmHelp?.contextText) buffer.appendTextToLatestUser(vmHelp.contextText);
+          if (vmHelp?.playbook) activePlaybook = mergePlaybooks(activePlaybook, vmHelp.playbook);
+          if (vmHelp?.contextText) {
+            buffer.appendTextToLatestUser(
+              `[DIAGNÓSTICO DE TRAVAMENTO] Verifique se há auto-obstrução (personagem embaixo de plataforma/porta bloqueando a descida) ou se outro personagem precisa acionar/soltar um botão ou alavanca.\n${vmHelp.contextText}`,
+            );
+          }
           log({
             type: 'virtual-research',
             query: troubleQuery,

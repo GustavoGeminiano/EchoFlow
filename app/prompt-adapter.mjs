@@ -48,8 +48,9 @@ export async function prepareTaskPlan({
     '1. NÃO execute nada; apenas planeje em JSON.',
     '2. Diferencie marco intermediário de conclusão real: abrir um jogo ou entrar na Fase 1 NÃO é terminar a Fase 1.',
     '3. Para jogos ou deslocamentos contínuos, oriente o executor a preferir `key` com `until` (`mode: "pulse"`|"hold", `condition: "region_changed"|"region_stable"|"screen_changed"|"element_appears"`, `maxMs` até 15000ms) para apertar até acontecer o resultado esperado na tela, evitando chutar `holdMs` fixo; combinação de teclas (ex: ["d","w"]) e `holdMs` fixo continuam disponíveis.',
-    '4. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
-    '5. Nunca invente credenciais ou ações fora do objetivo.',
+    '4. Em jogos de 2 personagens, oriente a mover os dois juntos em terreno livre (ex.: ["d","Right"] ou ["a","Left"]) e separar apenas perto de perigos, saltos finos ou mecanismos dependentes; lembre que plataformas/portas não descem enquanto houver personagem bloqueando embaixo.',
+    '5. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
+    '6. Nunca invente credenciais ou ações fora do objetivo.',
   ].join('\n');
 
   const prompt = [
@@ -205,7 +206,7 @@ export async function extractRunMemories({
   const system = [
     'Você é o extrator de aprendizados duráveis em Markdown para o sistema de memória do EchoFlow.',
     'Extraia REGRAS CAUSAIS, PERIGOS/CONDIÇÕES DE MORTE OU FALHA, BLOQUEIOS FÍSICOS/DE INTERFACE e RECUPERAÇÕES que funcionaram (ex.: "Fireboy morre na água azul; Watergirl morre na lava vermelha", "Plataforma não desce enquanto houver personagem embaixo", "Selecionar a filial Matriz antes de exportar o CSV").',
-    'Quando a execução falhar, estagnar, for abortada pelo usuário (stopped) ou recuperar de uma falha, trate isso como feedback negativo explícito sobre a tática usada: identifique o que causou o bloqueio/erro (ex.: teclas repetidas sem foco no canvas, acordes simultâneos perigosos) e extraia a regra preventiva.',
+    'Quando a execução falhar, estagnar, for abortada pelo usuário (stopped) ou recuperar de uma falha, trate isso como feedback negativo explícito sobre a tática usada: identifique o que causou o bloqueio/erro (ex.: teclas repetidas sem foco no canvas, personagem embaixo bloqueando plataforma, acordes simultâneos perto de perigos/saltos/bordas — permitido em terreno livre) e extraia a regra preventiva.',
     'NUNCA salve itens de menu/navegação, frases genéricas ("abriu o site"), coordenadas absolutas efêmeras (x, y), senhas, tokens ou dados pessoais.',
     'Use um id curto da entidade/sistema (ex.: "fireboy-watergirl", "erp-financeiro"), nunca verbos do objetivo.',
     'Se nada durável foi aprendido, retorne proposals: [].',

@@ -15,6 +15,7 @@ import { AgyAcpSessionHost, supportsAgyAcp } from '../scripts/acp-client.mjs';
 import { resolveAgyBinary, resolveClaudeBinary, resolveCodexBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
 import { runFast } from '../scripts/fast-run.mjs';
 import { buildOrchestratorTeam, runOrchestrated } from '../scripts/orchestrator.mjs';
+import { mergePlaybooks } from '../scripts/virtual-memory.mjs';
 import { DesktopSession } from '../dist/desktop.js';
 import { PROFILE_NAMES } from '../dist/profiles.js';
 import {
@@ -581,8 +582,9 @@ export function createAppServer(options = {}) {
     if (!playbook || typeof playbook !== 'object') return;
     const prevReSearches = Array.isArray(run.virtualPlaybook?.reSearches) ? run.virtualPlaybook.reSearches : [];
     const nextReSearches = reSearchQuery ? [...prevReSearches, reSearchQuery].slice(-4) : prevReSearches;
+    const merged = mergePlaybooks(run.virtualPlaybook, playbook);
     run.virtualPlaybook = {
-      ...playbook,
+      ...merged,
       ...(nextReSearches.length > 0 ? { reSearches: nextReSearches } : {}),
     };
     broadcast(run, 'playbook', run.virtualPlaybook);

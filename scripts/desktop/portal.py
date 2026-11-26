@@ -236,6 +236,7 @@ class Desktop:
         self._stdout_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self.last_thumbs = {}
+        self.prev_thumbs = {}
         self.last_elements = []
         self.last_elements_monitor = None
         self.last_elements_window_title = ''
@@ -954,14 +955,20 @@ class Desktop:
         data, out_fmt, out_w, out_h = self.encode(frame, out_w, out_h, fmt, quality, marks=draw_list)
         monitor['coord'] = (out_w, out_h)
         prev_thumb = self.last_thumbs.get(self.selected)
+        prev2_thumb = self.prev_thumbs.get(self.selected)
         new_thumb = thumb_of(frame)
         changed_pct = round(diff_pct(prev_thumb, new_thumb), 2) if prev_thumb is not None else None
+        net_changed_pct = round(diff_pct(prev2_thumb, new_thumb), 2) if prev2_thumb is not None else None
+        if prev_thumb is not None:
+            self.prev_thumbs[self.selected] = prev_thumb
         self.last_thumbs[self.selected] = new_thumb
         res = self.info()
         res.update({'image': base64.b64encode(data).decode(), 'format': out_fmt,
                     'mimeType': 'image/jpeg' if out_fmt == 'jpeg' else 'image/png'})
         if changed_pct is not None:
             res['changedPct'] = changed_pct
+        if net_changed_pct is not None:
+            res['netChangedPct'] = net_changed_pct
         if want_marks:
             res['marksDrawn'] = bool(draw_list)
         return res

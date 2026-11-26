@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildTroubleshootingQuery,
   buildVirtualSearchQueries,
   decodeResultUrl,
   distillVirtualPlaybook,
@@ -8,7 +9,9 @@ import {
   extractReadablePageContent,
   fetchReadablePage,
   fetchVirtualMemories,
+  formatPlaybookContext,
   isPrivateOrReservedIp,
+  mergePlaybooks,
   resolveDistillEngine,
   validateSafePublicUrl,
 } from '../scripts/virtual-memory.mjs';
@@ -17,7 +20,7 @@ test('Etapa 2: multi-query generation and DuckDuckGo uddg decoding', () => {
   const qs = buildVirtualSearchQueries('Abra o navegador e jogue Fireboy and Watergirl fase 1');
   assert.ok(qs.length >= 2 && qs.length <= 3);
   assert.match(qs[0], /Fireboy and Watergirl/i);
-  assert.match(qs[1], /passo a passo|walkthrough/i);
+  assert.match(qs[1], /puzzle mechanics|passo a passo|walkthrough/i);
 
   const decoded = decodeResultUrl('//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fwalkthrough%3Flv%3D1&rut=abc');
   assert.equal(decoded, 'https://example.com/walkthrough?lv=1');
@@ -188,4 +191,53 @@ test('Etapa 2: extrai regras/perigos e descarta menus de portal de jogos (Págin
   assert.ok(heuristic);
   assert.equal(heuristic.steps.some(s => /Top Jogos|Stickman|Página Inicial/i.test(s.intent)), false);
   assert.equal(heuristic.pitfalls.some(p => /água azul|lava vermelha|não desce/i.test(p)), true);
+});
+
+test('Etapa 2: troubleshooting query, mergePlaybooks e formatPlaybookContext com bullets causais', () => {
+  const ptTrouble = buildTroubleshootingQuery({
+    goal: 'Passar fase 1 do Fireboy e Watergirl',
+    reason: 'same_target_no_effect',
+    lastAction: 'key',
+  });
+  assert.match(ptTrouble, /plataforma|botão|alavanca|bloqueio/i);
+  assert.doesNotMatch(ptTrouble, /walkthrough/i);
+
+  const enTrouble = buildTroubleshootingQuery({
+    goal: 'Complete Fireboy and Watergirl level 1',
+    reason: 'same_target_no_effect',
+    lastAction: 'key',
+  });
+  assert.match(enTrouble, /platform|button|lever|blocking/i);
+
+  const merged = mergePlaybooks(
+    {
+      summary: 'Controles iniciais',
+      controls: ['W/A/D', 'Setas'],
+      rules: ['Botão roxo controla plataforma roxa'],
+      pitfalls: ['Fireboy morre na água azul'],
+      steps: [{ intent: 'Mover ambos', ui_hint: '', success_signal: '' }],
+      confidence: 'medium',
+      sources: [{ title: 'Guia A', url: 'https://example.com/a' }],
+      distilledBy: 'heuristic',
+    },
+    {
+      summary: 'Desbloqueio da plataforma',
+      controls: ['Setas'],
+      rules: ['Plataforma não desce enquanto houver personagem embaixo'],
+      pitfalls: ['Fireboy morre na água azul', 'Não ficar embaixo da plataforma'],
+      steps: [{ intent: 'Mover ambos', ui_hint: '', success_signal: '' }, { intent: 'Recuar debaixo da plataforma', ui_hint: '', success_signal: '' }],
+      confidence: 'high',
+      sources: [{ title: 'Guia B', url: 'https://example.com/b' }],
+      distilledBy: 'anthropic',
+    },
+  );
+  assert.equal(merged.rules.length, 2);
+  assert.equal(merged.pitfalls.length, 2);
+  assert.equal(merged.controls.length, 2);
+  assert.equal(merged.steps.length, 2);
+  assert.equal(merged.confidence, 'high');
+
+  const formatted = formatPlaybookContext(merged, 'Fireboy fase 1');
+  assert.match(formatted, /Regras e mecânicas:\n- Plataforma não desce/);
+  assert.match(formatted, /Perigos e armadilhas \(EVITE\):\n- /);
 });

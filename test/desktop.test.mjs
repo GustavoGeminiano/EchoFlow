@@ -571,7 +571,9 @@ test('desktop perception tracks noOpStreak/stalled and writes working-memory.md'
     const k2 = await s.execute({ action: 'key', keys: ['d'], holdMs: 500 });
     assert.equal(k2.perception.noOpStreak, 2);
     assert.equal(k2.perception.stalled, true);
-    assert.match(k2.warning, /sem mudança visual/);
+    assert.equal(k2.perception.keySignature, 'd');
+    assert.match(k2.warning, /sem progresso visual/);
+    assert.match(k2.warning, /auto-obstrução/);
     const wm = await readFile(join(dir, 'working-memory.md'), 'utf8');
     assert.match(wm, /Fireboy morre na água azul/);
     assert.match(wm, /calibração/);
@@ -579,5 +581,49 @@ test('desktop perception tracks noOpStreak/stalled and writes working-memory.md'
   } finally {
     await s.stop();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('desktop perception detects bounce-back oscillation via netChangedPct', async () => {
+  const oscWorker = `
+    let step = 0;
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', chunk => {
+      for (const line of chunk.split('\\n').filter(Boolean)) {
+        const req = JSON.parse(line);
+        if (req.action === 'open') {
+          process.stdout.write(JSON.stringify({ ok: true, image: Buffer.from('A').toString('base64'), changedPct: 0 }) + '\\n');
+        } else {
+          step++;
+          // Simula bate-e-volta: changedPct alto passo-a-passo, mas netChangedPct=0 contra N-2
+          process.stdout.write(JSON.stringify({
+            ok: true,
+            image: Buffer.from('B' + step).toString('base64'),
+            changedPct: 3.5,
+            netChangedPct: 0.1,
+          }) + '\\n');
+        }
+      }
+    });
+  `;
+  const s = new DesktopSession(
+    process.execPath,
+    ['-e', oscWorker],
+    { steps: 10, sessionMs: 5000, requestMs: 1000 },
+    undefined,
+    'test',
+    async () => {},
+  );
+  try {
+    await s.execute({ action: 'open' });
+    const k1 = await s.execute({ action: 'key', keys: ['w', 'd'], holdMs: 300 });
+    assert.equal(k1.perception.oscillating, true);
+    assert.equal(k1.perception.stalled, false);
+    const k2 = await s.execute({ action: 'key', keys: ['w', 'd'], holdMs: 300 });
+    assert.equal(k2.perception.stalled, true);
+    assert.equal(k2.perception.keySignature, 'd+w');
+    assert.match(k2.warning, /bate-e-volta/);
+  } finally {
+    await s.stop();
   }
 });
