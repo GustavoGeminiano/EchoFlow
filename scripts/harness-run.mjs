@@ -481,7 +481,8 @@ export async function runHarnessGoal(options) {
   });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
-  const { command: bin } = resolveHarnessBinary(harness);
+  const toolsDir = options.toolsDir ?? env.ECHOFLOW_TOOLS_DIR ?? process.env.ECHOFLOW_TOOLS_DIR;
+  const { command: bin } = resolveHarnessBinary(harness, { env: { ...process.env, ...env }, toolsDir });
   let harnessVersion = versionCache.get(bin) ?? null;
   const vStart = Date.now();
   if (!versionCache.has(bin)) {
