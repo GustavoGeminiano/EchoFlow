@@ -1,5 +1,5 @@
 import { runTextJsonTurn } from './ai-helper.mjs';
-import { formatMemoriesForPrompt, listMemories, mergeMemoryBullets, selectCandidateMemories } from './memory-store.mjs';
+import { formatMemoriesForPrompt, isValidDurableBullet, listMemories, mergeMemoryBullets, normalizeEntityMemoryId, sanitizeMemoryId, selectCandidateMemories } from './memory-store.mjs';
 
 function buildHeuristicAdaptedPrompt({ goal, criterion, mode, monitor, memoriesContext }) {
   const lines = [
@@ -150,6 +150,9 @@ export async function prepareTaskPlan({
 export async function extractRunMemories({
   run,
   auditRecords = [],
+  episodes = [],
+  agentNotes = [],
+  virtualPlaybook = null,
   memoriesDir,
   engine,
   env = process.env,
@@ -159,38 +162,60 @@ export async function extractRunMemories({
   autoSave = false,
 }) {
   const existing = memoriesDir ? await listMemories(memoriesDir).catch(() => []) : [];
-  const compactSteps = (Array.isArray(auditRecords) ? auditRecords : [])
-    .slice(-30)
-    .map((r, idx) => {
-      const act = r?.action?.action ?? r?.action ?? 'step';
-      const params = r?.params ?? r?.action ?? {};
-      const cleanParams = Object.fromEntries(
-        Object.entries(params).filter(([k]) => !['image', 'screenshot'].includes(k)),
-      );
-      const err = r?.error ? ` ERR=${String(r.error).slice(0, 120)}` : '';
-      return `${idx + 1}. ${act} ${JSON.stringify(cleanParams).slice(0, 160)} ok=${r?.ok !== false}${err}`;
-    })
-    .join('\n');
+  const allRecords = Array.isArray(auditRecords) ? auditRecords : [];
+  const formatRec = (r, idx) => {
+    const act = r?.action?.action ?? r?.action ?? 'step';
+    const params = r?.params ?? r?.action ?? {};
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([k]) => !['image', 'screenshot'].includes(k)),
+    );
+    const err = r?.error ? ` ERR=${String(r.error).slice(0, 120)}` : '';
+    return `${idx + 1}. ${act} ${JSON.stringify(cleanParams).slice(0, 140)} ok=${r?.ok !== false}${err}`;
+  };
+  const anomalyLines = allRecords
+    .map((r, idx) => ({ r, idx }))
+    .filter(({ r }) => r?.ok === false || r?.error)
+    .slice(0, 15)
+    .map(({ r, idx }) => formatRec(r, idx));
+  const tailLines = allRecords.slice(-15).map((r, idx) => formatRec(r, Math.max(0, allRecords.length - 15) + idx));
+  const episodeLines = (Array.isArray(episodes) ? episodes : [])
+    .slice(-20)
+    .map(ep => `- [step ${ep.step ?? '?'} | ${ep.type ?? 'obs'}] ${ep.action ?? ''}: ${ep.note ?? ''}`.trim());
+  const noteLines = (Array.isArray(agentNotes) ? agentNotes : [])
+    .filter(Boolean)
+    .slice(-6)
+    .map(n => `- ${String(n).slice(0, 260)}`);
+  const vmLines = virtualPlaybook
+    ? [
+        ...(Array.isArray(virtualPlaybook.rules) ? virtualPlaybook.rules : []).slice(0, 4),
+        ...(Array.isArray(virtualPlaybook.pitfalls) ? virtualPlaybook.pitfalls : []).slice(0, 4),
+      ].map(l => `- ${l}`)
+    : [];
 
   const existingSummary = existing.slice(0, 20).map(m => `- ${m.id}: ${m.title} [${m.tags.join(', ')}]`).join('\n') || '(nenhuma)';
 
   const system = [
     'Você é o extrator de aprendizados duráveis em Markdown para o sistema de memória do EchoFlow.',
-    'Salve APENAS fatos estáveis de domínio/sistema/interface (ex.: "Selecionar a filial Matriz antes de exportar o CSV", "Botão Confirmar envio fica no rodapé direito após a tabela").',
-    'Quando a execução falhar ou ficar unverified, extraia também armadilhas e anti-padrões observados (ex.: "Clicar fora do modal fecha o menu sem salvar", "Campo de busca exige Enter após digitar") para evitar repetir o mesmo erro.',
-    'NUNCA salve coordenadas absolutas efêmeras (x, y), senhas, tokens, emails, dados pessoais ou frases genéricas ("abriu o site").',
+    'Extraia REGRAS CAUSAIS, PERIGOS/CONDIÇÕES DE MORTE OU FALHA, BLOQUEIOS FÍSICOS/DE INTERFACE e RECUPERAÇÕES que funcionaram (ex.: "Fireboy morre na água azul; Watergirl morre na lava vermelha", "Plataforma não desce enquanto houver personagem embaixo", "Selecionar a filial Matriz antes de exportar o CSV").',
+    'Quando a execução falhar, estagnar ou recuperar de uma falha, priorize exatamente o que causou o bloqueio e o que destravou.',
+    'NUNCA salve itens de menu/navegação, frases genéricas ("abriu o site"), coordenadas absolutas efêmeras (x, y), senhas, tokens ou dados pessoais.',
+    'Use um id curto da entidade/sistema (ex.: "fireboy-watergirl", "erp-financeiro"), nunca verbos do objetivo.',
     'Se nada durável foi aprendido, retorne proposals: [].',
   ].join('\n');
 
   const prompt = [
     `Objetivo: ${run.goal}`,
     `Critério: ${run.criterion}`,
-    `Status final: ${run.status}${run.error ? ` | Erro: ${run.error}` : ''}`,
-    `Passos executados:\n${compactSteps || '(sem passos)'}`,
+    `Status final: ${run.status}${run.error ? ` | Erro: ${run.error}` : ''}${run.summary ? ` | Resumo: ${String(run.summary).slice(0, 260)}` : ''}`,
+    episodeLines.length > 0 ? `\nEpisódios observados (estagnações, erros, recuperações):\n${episodeLines.join('\n')}` : '',
+    noteLines.length > 0 ? `\nObservações do agente durante o run:\n${noteLines.join('\n')}` : '',
+    anomalyLines.length > 0 ? `\nErros de ação ao longo do run:\n${anomalyLines.join('\n')}` : '',
+    `\nPassos executados (${allRecords.length} no total):\n${tailLines.join('\n') || '(sem passos)'}`,
+    vmLines.length > 0 ? `\nReferência web usada no run (promova apenas o que foi confirmado):\n${vmLines.join('\n')}` : '',
     `\nMemórias existentes (reutilize o id se for o mesmo assunto):\n${existingSummary}`,
     '\nRetorne JSON estrito:',
-    '{"proposals":[{"id":"slug-curto","title":"Título claro","tags":["tag1","tag2"],"apps":["nome"],"bullets":["fato observado 1","fato observado 2"]}]}',
-  ].join('\n');
+    '{"proposals":[{"id":"slug-curto-entidade","title":"Título claro","tags":["tag1","tag2"],"apps":["nome"],"aliases":["apelido pt/en"],"bullets":["regra causal ou armadilha observada 1","fato observado 2"]}]}',
+  ].filter(Boolean).join('\n');
 
   const res = await runTextTurnFn({
     engine,
@@ -202,17 +227,26 @@ export async function extractRunMemories({
     timeoutMs: 15_000,
   });
 
+  const existingIds = new Set(existing.map(m => m.id));
   const rawProposals = Array.isArray(res.data?.proposals) ? res.data.proposals : [];
   const proposals = rawProposals
     .filter(p => p && typeof p.title === 'string' && Array.isArray(p.bullets) && p.bullets.length > 0)
     .slice(0, 4)
-    .map(p => ({
-      id: String(p.id || p.title).trim(),
-      title: String(p.title).trim(),
-      tags: Array.isArray(p.tags) ? p.tags.map(t => String(t).trim()).filter(Boolean) : [],
-      apps: Array.isArray(p.apps) ? p.apps.map(a => String(a).trim()).filter(Boolean) : [],
-      bullets: p.bullets.map(b => String(b).trim()).filter(Boolean).slice(0, 10),
-    }));
+    .map(p => {
+      const sanitized = sanitizeMemoryId(p.id);
+      const id = (sanitized && existingIds.has(sanitized))
+        ? sanitized
+        : (normalizeEntityMemoryId(p.id || p.title) || sanitized || String(p.id || p.title).trim());
+      return {
+        id,
+        title: String(p.title).trim(),
+        tags: Array.isArray(p.tags) ? p.tags.map(t => String(t).trim()).filter(Boolean) : [],
+        apps: Array.isArray(p.apps) ? p.apps.map(a => String(a).trim()).filter(Boolean) : [],
+        aliases: Array.isArray(p.aliases) ? p.aliases.map(a => String(a).trim()).filter(Boolean) : [],
+        bullets: p.bullets.map(b => String(b).trim()).filter(isValidDurableBullet).slice(0, 10),
+      };
+    })
+    .filter(p => p.bullets.length > 0);
 
   const saved = [];
   if (autoSave && memoriesDir) {
@@ -221,6 +255,7 @@ export async function extractRunMemories({
         title: p.title,
         tags: p.tags,
         apps: p.apps,
+        aliases: p.aliases,
         bullets: p.bullets,
         sourceRunId: run.id,
       });

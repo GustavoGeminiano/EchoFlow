@@ -77,10 +77,11 @@ export async function runTextJsonTurn({
   toolsDir,
   acpHost = null,
   timeoutMs = 15_000,
+  maxTokens = 1200,
   fetchImpl = fetch,
 }) {
   if (['local', 'openai', 'anthropic'].includes(engine)) {
-    const motor = createMotor(engine, { env, fetchImpl });
+    const motor = createMotor(engine, { env, fetchImpl, maxTokens });
     const buffer = new ImageHistoryBuffer({ keep: 1, compactAt: 2 });
     buffer.addObservation({ text: prompt });
     const out = await motor.infer(buffer, system, AbortSignal.timeout(timeoutMs));

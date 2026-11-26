@@ -810,7 +810,8 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     profile,
     timeoutMs,
     virtualMemories: Boolean(virtualMemories),
-    stepsPlan: Array.isArray(plan.stepsPlan) ? plan.stepsPlan : [],
+    adaptedPrompt: plan.adaptedPrompt || '',
+    stepsPlan: Array.isArray(plan.stepsPlan) ? [...plan.stepsPlan] : [],
   };
   els.confirmGoalText.textContent = plan.goal;
   const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
@@ -823,16 +824,7 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
       : `Modo heurístico (${formatHarness(harness)} indisponível)`;
   }
   renderConfirmMemories(plan);
-  if (els.confirmStepsList && els.confirmStepsBox) {
-    els.confirmStepsList.textContent = '';
-    const stepsPlan = Array.isArray(plan.stepsPlan) ? plan.stepsPlan : [];
-    for (const step of stepsPlan) {
-      const li = document.createElement('li');
-      li.textContent = step;
-      els.confirmStepsList.appendChild(li);
-    }
-    els.confirmStepsBox.hidden = stepsPlan.length === 0;
-  }
+  renderEditableConfirmSteps();
   if (els.adaptedPromptInput) {
     els.adaptedPromptInput.value = plan.adaptedPrompt || '';
   }
@@ -856,6 +848,60 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     els.confirmVirtualMemoriesCheckbox.checked = Boolean(virtualMemories);
   }
   updateConfirmButtonState();
+}
+
+function renderEditableConfirmSteps() {
+  if (!els.confirmStepsList || !els.confirmStepsBox || !state.pendingTask) return;
+  els.confirmStepsList.textContent = '';
+  const stepsPlan = Array.isArray(state.pendingTask.stepsPlan) ? state.pendingTask.stepsPlan : [];
+  stepsPlan.forEach((step, idx) => {
+    const li = document.createElement('li');
+    li.className = 'confirm-step-row';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'confirm-step-input';
+    input.value = step;
+    input.placeholder = `Etapa ${idx + 1}`;
+    input.addEventListener('input', () => {
+      state.pendingTask.stepsPlan[idx] = input.value;
+    });
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'btn btn-ghost btn-sm';
+    upBtn.textContent = '↑';
+    upBtn.title = 'Mover etapa para cima';
+    upBtn.disabled = idx === 0;
+    upBtn.addEventListener('click', () => {
+      if (idx === 0) return;
+      const arr = state.pendingTask.stepsPlan;
+      [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+      renderEditableConfirmSteps();
+    });
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'btn btn-ghost btn-sm';
+    downBtn.textContent = '↓';
+    downBtn.title = 'Mover etapa para baixo';
+    downBtn.disabled = idx === stepsPlan.length - 1;
+    downBtn.addEventListener('click', () => {
+      const arr = state.pendingTask.stepsPlan;
+      if (idx >= arr.length - 1) return;
+      [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+      renderEditableConfirmSteps();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = '×';
+    delBtn.title = 'Remover etapa';
+    delBtn.addEventListener('click', () => {
+      state.pendingTask.stepsPlan.splice(idx, 1);
+      renderEditableConfirmSteps();
+    });
+    li.append(input, upBtn, downBtn, delBtn);
+    els.confirmStepsList.appendChild(li);
+  });
+  els.confirmStepsBox.hidden = false;
 }
 
 async function handleNewTaskSubmit(event) {
@@ -911,7 +957,10 @@ async function handleRepreparePlan() {
 async function handleConfirmAndStart() {
   if (!state.pendingTask) return;
   const criterion = els.criterionInput.value.trim();
-  const adaptedPrompt = els.adaptedPromptInput?.value.trim() || '';
+  const adaptedPrompt = els.adaptedPromptInput?.value.trim() || state.pendingTask.adaptedPrompt || '';
+  const stepsPlan = (Array.isArray(state.pendingTask.stepsPlan) ? state.pendingTask.stepsPlan : [])
+    .map(s => String(s ?? '').trim())
+    .filter(Boolean);
   if (!criterion || !els.criterionConfirmCheckbox.checked) return;
 
   els.confirmStartBtn.disabled = true;
@@ -920,6 +969,7 @@ async function handleConfirmAndStart() {
       method: 'POST',
       body: {
         ...state.pendingTask,
+        stepsPlan,
         criterion,
         adaptedPrompt,
         selectedMemoryIds: [...state.selectedMemoryIds],
@@ -1782,6 +1832,14 @@ function wireEvents() {
     updateConfirmButtonState();
   });
   els.repreparePlanBtn?.addEventListener('click', handleRepreparePlan);
+  document.getElementById('add-confirm-step-btn')?.addEventListener('click', () => {
+    if (!state.pendingTask) return;
+    if (!Array.isArray(state.pendingTask.stepsPlan)) state.pendingTask.stepsPlan = [];
+    state.pendingTask.stepsPlan.push('');
+    renderEditableConfirmSteps();
+    const inputs = els.confirmStepsList?.querySelectorAll('.confirm-step-input');
+    inputs?.[inputs.length - 1]?.focus();
+  });
   els.criterionInput.addEventListener('input', updateConfirmButtonState);
   els.criterionConfirmCheckbox.addEventListener('change', updateConfirmButtonState);
   els.confirmBackBtn.addEventListener('click', () => setScreen('new', { focusHeading: true }));

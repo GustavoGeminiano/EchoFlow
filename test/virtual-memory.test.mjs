@@ -152,3 +152,40 @@ test('Etapa 2: readable page extraction, prompt-injection sanitization, LLM dist
   assert.match(vm.contextText, /MEMÓRIA VIRTUAL DA INTERNET/);
   assert.match(vm.contextText, /Plataforma desce/);
 });
+
+test('Etapa 2: extrai regras/perigos e descarta menus de portal de jogos (Página Inicial, Top Jogos, Stickman)', async () => {
+  const portalHtml = `
+    <html><body>
+      <main>
+        <ul class="menu">
+          <li>Página Inicial</li>
+          <li>Top Jogos</li>
+          <li>Novos Jogos</li>
+          <li>Categorias</li>
+          <li>2 jogadores</li>
+          <li>Minecraft</li>
+          <li>Multiplayer</li>
+          <li>Stickman</li>
+        </ul>
+        <article>
+          <h2>Regras do Fireboy e Watergirl</h2>
+          <p>Fireboy morre na água azul e no ácido verde; Watergirl morre na lava vermelha.</p>
+          <p>A plataforma azul não desce se houver um personagem embaixo bloqueando o caminho.</p>
+          <ol>
+            <li>Pressione W/A/D para mover Watergirl até a alavanca esquerda.</li>
+            <li>Use as setas para levar Fireboy pela ponte sem encostar na água.</li>
+          </ol>
+        </article>
+      </main>
+    </body></html>
+  `;
+  const extracted = extractReadablePageContent(portalHtml);
+  assert.doesNotMatch(extracted, /Top Jogos/);
+  assert.doesNotMatch(extracted, /Stickman/);
+  assert.match(extracted, /Fireboy morre na água azul/);
+
+  const heuristic = extractHeuristicPlaybook('Fireboy e Watergirl fase 1', [{ url: 'https://example.com/fw', text: extracted }], []);
+  assert.ok(heuristic);
+  assert.equal(heuristic.steps.some(s => /Top Jogos|Stickman|Página Inicial/i.test(s.intent)), false);
+  assert.equal(heuristic.pitfalls.some(p => /água azul|lava vermelha|não desce/i.test(p)), true);
+});

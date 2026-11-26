@@ -131,7 +131,7 @@ function endpoint(base, suffix) {
 }
 
 /** Returns infer(buffer, system, signal) -> { text, usage } for the chosen motor. */
-export function createMotor(motor, { env = process.env, profile, fetchImpl = fetch } = {}) {
+export function createMotor(motor, { env = process.env, profile, fetchImpl = fetch, maxTokens } = {}) {
   const post = async (url, body, signal, headers = {}) => {
     const res = await fetchImpl(url, {
       method: 'POST', headers: { 'content-type': 'application/json', ...headers },
@@ -149,7 +149,7 @@ export function createMotor(motor, { env = process.env, profile, fetchImpl = fet
       async infer(buffer, system, signal) {
         const data = await post(url, {
           model, messages: buffer.toOllama(system), format: 'json', stream: false, think: false,
-          keep_alive: '15m', options: { temperature: 0, num_predict: 160 },
+          keep_alive: '15m', options: { temperature: 0, num_predict: maxTokens ?? 160 },
         }, signal);
         return { text: data.message?.content, usage: { input: data.prompt_eval_count ?? 0, output: data.eval_count ?? 0 } };
       },
@@ -163,7 +163,7 @@ export function createMotor(motor, { env = process.env, profile, fetchImpl = fet
       name: 'openai', model,
       async infer(buffer, system, signal) {
         const data = await post(url, {
-          model, messages: buffer.toOpenAI(system), response_format: { type: 'json_object' }, max_completion_tokens: 220,
+          model, messages: buffer.toOpenAI(system), response_format: { type: 'json_object' }, max_completion_tokens: maxTokens ?? 220,
         }, signal, { authorization: `Bearer ${env.OPENAI_API_KEY}` });
         const u = data.usage ?? {};
         return { text: data.choices?.[0]?.message?.content, usage: { input: u.prompt_tokens ?? 0, output: u.completion_tokens ?? 0, cacheRead: u.prompt_tokens_details?.cached_tokens ?? 0 } };
@@ -177,7 +177,7 @@ export function createMotor(motor, { env = process.env, profile, fetchImpl = fet
     return {
       name: 'anthropic', model,
       async infer(buffer, system, signal) {
-        const data = await post(url, { model, max_tokens: 220, temperature: 0, ...buffer.toAnthropic(system) }, signal, {
+        const data = await post(url, { model, max_tokens: maxTokens ?? 220, temperature: 0, ...buffer.toAnthropic(system) }, signal, {
           'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01',
         });
         const u = data.usage ?? {};
@@ -338,6 +338,11 @@ export async function runFast({
   let noOpCount = 0;
   let freshCaptureSinceLastMutation = false;
   const stagnation = createStagnationGuard();
+  const episodes = [];
+  const pushEpisode = ep => {
+    if (episodes.length < 24) episodes.push(ep);
+  };
+  let wasStalled = false;
   let activePlaybook = null;
   let vmInjected = false;
   try {
@@ -621,6 +626,17 @@ export async function runFast({
         ...(repeats + 1 >= STALL_REPEATS ? [`Same action repeated ${repeats + 1}x; look at the screen before repeating.`] : []),
         ...(stag.stalled && stag.hint ? [stag.hint] : []),
       ];
+      if (!actionSucceeded || stag.stalled || (wasStalled && !stag.stalled && screenDelta?.screenChanged)) {
+        pushEpisode({
+          step: steps,
+          type: !actionSucceeded ? 'action_error' : (stag.stalled ? 'stagnation' : 'recovery'),
+          action: decision.action,
+          ...(stag.reason ? { reason: stag.reason } : {}),
+          note: String(reply.error || stag.hint || decision.reason || decision.target || resultLine(reply)).slice(0, 180),
+          windowTitle: String(reply.windowTitle ?? prevWindowTitle ?? '').slice(0, 80),
+        });
+      }
+      wasStalled = Boolean(stag.stalled);
       const text = [`Result of ${decision.action}: ${resultLine(reply)}${deltaNote}`, ...stallNotes].join('\n');
       if (reply.image) {
         stats.screenshots++;
@@ -698,7 +714,7 @@ export async function runFast({
     judgeCalls,
   };
   return {
-    status, summary, steps, profile: profile.name, motor, model: baseModel.model, usage, stats, metrics,
+    status, summary, steps, profile: profile.name, motor, model: baseModel.model, usage, stats, metrics, episodes,
     imageBuffer: { keep: buffer.keep, compactAt: buffer.compactAt, compactions: buffer.compactions, imagesInWindow: buffer.imageCount },
   };
 }

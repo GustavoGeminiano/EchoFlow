@@ -49,8 +49,10 @@ import {
   defaultMemoriesDir,
   deleteMemory,
   formatMemoriesForPrompt,
+  isValidDurableBullet,
   listMemories,
   mergeMemoryBullets,
+  normalizeEntityMemoryId,
   readMemory,
   saveMemory,
 } from './memory-store.mjs';
@@ -1309,7 +1311,14 @@ export function createAppServer(options = {}) {
         if (binErr) return sendJson(res, 400, { error: binErr });
       }
 
-      const adaptedPrompt = typeof body.adaptedPrompt === 'string' ? body.adaptedPrompt.trim() : '';
+      const stepsPlan = Array.isArray(body.stepsPlan)
+        ? body.stepsPlan.map(s => String(s ?? '').trim()).filter(Boolean).slice(0, 16)
+        : [];
+      const baseAdaptedPrompt = typeof body.adaptedPrompt === 'string' ? body.adaptedPrompt.trim() : '';
+      const stepsBlock = stepsPlan.length > 0
+        ? `Etapas confirmadas pelo usuário:\n${stepsPlan.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+        : '';
+      const adaptedPrompt = [baseAdaptedPrompt, stepsBlock].filter(Boolean).join('\n\n');
       const selectedMemoryIds = Array.isArray(body.selectedMemoryIds)
         ? body.selectedMemoryIds.map(x => String(x).trim()).filter(Boolean).slice(0, 8)
         : [];
@@ -1399,6 +1408,8 @@ export function createAppServer(options = {}) {
             if (reportRaw) {
               try {
                 const rep = JSON.parse(reportRaw);
+                if (Array.isArray(rep?.episodes) && !run.episodes) run.episodes = rep.episodes;
+                if (Array.isArray(rep?.agentNotes) && !run.agentNotes) run.agentNotes = rep.agentNotes;
                 if (rep?.error) run.error = String(rep.error);
                 else if (rep?.timedOut) {
                   run.error = timeoutMs > 0
@@ -1414,6 +1425,37 @@ export function createAppServer(options = {}) {
           run.finishedAt = run.finishedAt ?? new Date().toISOString();
           broadcast(run, 'status', serializeRun(run));
           broadcast(run, 'done', serializeRun(run));
+          if (!run._autoLearnStarted && memoriesDir && (run.steps.length >= 3 || (run.episodes?.length ?? 0) > 0)) {
+            run._autoLearnStarted = true;
+            void (async () => {
+              try {
+                const pf = await getPreflightCached({ refresh: false }).catch(() => ({}));
+                const engine = run.harness === 'orchestrator'
+                  ? (run.team?.planner?.engine || pf.recommendedHarness)
+                  : (['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
+                    ? run.harness
+                    : pf.recommendedHarness);
+                if (!engine) return;
+                const repRaw = await readFile(resolve(outDir, 'report.json'), 'utf8').catch(() => '');
+                const rep = repRaw ? JSON.parse(repRaw) : null;
+                const auditRecords = await readAuditRecords(run.auditDir, run.mode);
+                await extractRunMemories({
+                  run,
+                  auditRecords,
+                  episodes: run.episodes ?? rep?.episodes ?? [],
+                  agentNotes: run.agentNotes ?? rep?.agentNotes ?? [],
+                  virtualPlaybook: run.virtualPlaybook ?? null,
+                  memoriesDir,
+                  engine,
+                  env: effectiveEnv(),
+                  toolsDir,
+                  acpHost: engine === 'agy' ? sharedAcpHost() : null,
+                  autoSave: true,
+                  ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+                });
+              } catch {}
+            })();
+          }
         }
         stopAuditWatcherIfIdle(run);
       };
@@ -1641,9 +1683,17 @@ export function createAppServer(options = {}) {
           return sendJson(res, 400, { error: 'Nenhum motor de IA pronto para extrair memórias desta execução.' });
         }
         const auditRecords = await readAuditRecords(run.auditDir, run.mode);
+        const repRaw = await readFile(resolve(run.outDir ?? dirname(run.auditDir), 'report.json'), 'utf8').catch(() => '');
+        let rep = null;
+        if (repRaw) {
+          try { rep = JSON.parse(repRaw); } catch {}
+        }
         const result = await extractRunMemories({
           run,
           auditRecords,
+          episodes: run.episodes ?? rep?.episodes ?? [],
+          agentNotes: run.agentNotes ?? rep?.agentNotes ?? [],
+          virtualPlaybook: run.virtualPlaybook ?? null,
           memoriesDir,
           engine,
           env: effectiveEnv(),
@@ -1663,6 +1713,12 @@ export function createAppServer(options = {}) {
         const pb = run.virtualPlaybook;
         const bullets = [];
         if (pb.summary) bullets.push(`Resumo: ${String(pb.summary).trim()}`);
+        for (const r of Array.isArray(pb.rules) ? pb.rules : []) {
+          if (r) bullets.push(`Regra: ${String(r).trim()}`);
+        }
+        for (const p of Array.isArray(pb.pitfalls) ? pb.pitfalls : []) {
+          if (p) bullets.push(`Cuidado: ${String(p).trim()}`);
+        }
         for (const s of Array.isArray(pb.steps) ? pb.steps : []) {
           const line = [s.intent, s.ui_hint ? `(UI: ${s.ui_hint})` : '', s.success_signal ? `(Sinal: ${s.success_signal})` : '']
             .filter(Boolean)
@@ -1673,20 +1729,18 @@ export function createAppServer(options = {}) {
         if (Array.isArray(pb.controls) && pb.controls.length > 0) {
           bullets.push(`Controles: ${pb.controls.join(', ')}`);
         }
-        for (const p of Array.isArray(pb.pitfalls) ? pb.pitfalls : []) {
-          if (p) bullets.push(`Cuidado: ${String(p).trim()}`);
-        }
-        if (bullets.length === 0) {
+        const cleanBullets = bullets.filter(isValidDurableBullet);
+        if (cleanBullets.length === 0) {
           return sendJson(res, 400, { error: 'Playbook virtual não possui passos ou fatos úteis para salvar.' });
         }
         const rawId = String(body.id || run.goal || run.id).trim();
-        const memId = slugify(rawId) || 'playbook-virtual';
+        const memId = normalizeEntityMemoryId(rawId) || slugify(rawId) || 'playbook-virtual';
         const title = String(body.title || run.goal || 'Playbook virtual').trim().slice(0, 120);
         const merged = await mergeMemoryBullets(memoriesDir, memId, {
           title,
           tags: ['playbook', 'web'],
           apps: [],
-          bullets: bullets.slice(0, 25),
+          bullets: cleanBullets.slice(0, 25),
           sourceRunId: run.id,
         });
         return sendJson(res, 201, { ok: true, id: merged.memory.id, memory: merged.memory, addedCount: merged.addedCount });

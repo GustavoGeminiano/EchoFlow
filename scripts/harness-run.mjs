@@ -510,10 +510,10 @@ export async function runHarnessGoal(options) {
       goal,
       criterion,
       engine: harness,
-      env,
+      env: { ...process.env, ...env },
       toolsDir,
       acpHost: options.acpHost ?? null,
-      timeoutMs: 9000,
+      timeoutMs: 12_000,
     }).catch(() => null);
     if (vm?.contextText) {
       // Ephemeral: injected ONLY into runtimePrompt in RAM, never written to prompt.txt or report.json.
@@ -750,7 +750,33 @@ export async function runHarnessGoal(options) {
     marks.runEndMs = Date.now();
     const auditFile = mode === 'desktop' ? 'desktop.jsonl' : 'browser.jsonl';
     const auditText = await readFile(resolve(auditDir, auditFile), 'utf8').catch(() => '');
-    report.timing = summarizeHarnessTiming({ records: parseJsonlSafe(auditText), eventsOutput: output, marks });
+    const auditRecords = parseJsonlSafe(auditText);
+    const eventRecords = parseJsonlSafe(output);
+    const agentNotes = [];
+    for (const ev of eventRecords) {
+      let txt = '';
+      if (ev?.type === 'item.completed' && ev?.item?.type === 'agent_message') txt = ev.item.text;
+      else if (ev?.type === 'result' && typeof ev?.result === 'string') txt = ev.result;
+      else if (ev?.type === 'assistant' && Array.isArray(ev?.message?.content)) {
+        txt = ev.message.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ');
+      }
+      if (txt && txt.trim().length >= 12) agentNotes.push(txt.replace(/\s+/g, ' ').trim().slice(0, 320));
+    }
+    const episodes = [];
+    for (let i = 0; i < auditRecords.length && episodes.length < 20; i++) {
+      const r = auditRecords[i];
+      if (r?.ok === false || r?.error) {
+        episodes.push({
+          step: i + 1,
+          type: 'action_error',
+          action: r?.action?.action ?? r?.action ?? 'step',
+          note: String(r?.error ?? 'falha na ação').slice(0, 180),
+        });
+      }
+    }
+    report.agentNotes = agentNotes.slice(-6);
+    report.episodes = episodes;
+    report.timing = summarizeHarnessTiming({ records: auditRecords, eventsOutput: output, marks });
     await writeFile(resolve(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8').catch(() => {});
   }
 

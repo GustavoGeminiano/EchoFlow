@@ -1223,3 +1223,28 @@ textarea:disabled {
     animation: none !important;
   }
 }
+
+.confirm-steps-editable {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+  margin-top: 8px;
+}
+
+.confirm-step-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.confirm-step-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: rgba(7, 14, 30, 0.72);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}

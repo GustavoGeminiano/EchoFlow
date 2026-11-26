@@ -69,11 +69,33 @@ function resolveMemoryPath(dir, id) {
   return { id: cleanId, path: target };
 }
 
+export function isValidDurableBullet(rawBullet) {
+  const clean = scrubSecrets(String(rawBullet ?? '').trim().replace(/^[-*]\s+/, '').replace(/\s+/g, ' '));
+  if (!clean || clean.length < 18) return false;
+  if (/\b(?:x\s*[:=]\s*\d{2,4}\s*[,;\s]+y\s*[:=]\s*\d{2,4})\b/i.test(clean)) return false;
+  const words = clean.split(/\s+/);
+  if (words.length <= 3 && !/[:.!?\->]/.test(clean)) return false;
+  return true;
+}
+
+export function normalizeEntityMemoryId(raw) {
+  const tokens = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(w => w.length >= 2 && !MEMORY_STOPWORDS.has(w) && !['navegador', 'browser', 'google', 'site', 'pagina', 'tela', 'depois', 'feche', 'fechar', 'finalize', 'finalizar'].includes(w));
+  const slug = tokens.slice(0, 5).join('-');
+  return sanitizeMemoryId(slug || raw);
+}
+
 export function parseMemoryMarkdown(rawText, id) {
   const text = String(rawText ?? '').replace(/\r\n/g, '\n');
   let title = id;
   let tags = [];
   let apps = [];
+  let aliases = [];
   let updatedAt = null;
   let sourceRunId = null;
   let body = text;
@@ -90,14 +112,15 @@ export function parseMemoryMarkdown(rawText, id) {
       if (key === 'title' && val) title = val.replace(/^["']|["']$/g, '');
       else if (key === 'updatedAt' && val) updatedAt = val.replace(/^["']|["']$/g, '');
       else if (key === 'sourceRunId' && val) sourceRunId = val.replace(/^["']|["']$/g, '');
-      else if ((key === 'tags' || key === 'apps') && val) {
+      else if ((key === 'tags' || key === 'apps' || key === 'aliases') && val) {
         const inner = val.replace(/^\[|\]$/g, '');
         const list = inner
           .split(',')
           .map(s => s.trim().replace(/^["']|["']$/g, ''))
           .filter(Boolean);
         if (key === 'tags') tags = list;
-        else apps = list;
+        else if (key === 'apps') apps = list;
+        else aliases = list;
       }
     }
   }
@@ -116,6 +139,7 @@ export function parseMemoryMarkdown(rawText, id) {
     title,
     tags,
     apps,
+    aliases,
     updatedAt,
     sourceRunId,
     body: trimmedBody,
@@ -123,10 +147,11 @@ export function parseMemoryMarkdown(rawText, id) {
   };
 }
 
-export function serializeMemoryMarkdown({ title, tags = [], apps = [], updatedAt, sourceRunId, body, bullets }) {
+export function serializeMemoryMarkdown({ title, tags = [], apps = [], aliases = [], updatedAt, sourceRunId, body, bullets }) {
   const cleanTitle = scrubSecrets(String(title ?? '').trim() || 'Memória sem título').replace(/[\r\n]+/g, ' ').slice(0, 140);
   const cleanTags = [...new Set((Array.isArray(tags) ? tags : []).map(t => scrubSecrets(String(t).trim())).filter(Boolean))].slice(0, 16);
   const cleanApps = [...new Set((Array.isArray(apps) ? apps : []).map(a => scrubSecrets(String(a).trim())).filter(Boolean))].slice(0, 12);
+  const cleanAliases = [...new Set((Array.isArray(aliases) ? aliases : []).map(a => scrubSecrets(String(a).trim())).filter(Boolean))].slice(0, 12);
   const ts = updatedAt || new Date().toISOString();
 
   let contentBody = typeof body === 'string' && body.trim()
@@ -149,6 +174,7 @@ export function serializeMemoryMarkdown({ title, tags = [], apps = [], updatedAt
     `title: ${cleanTitle}`,
     `tags: [${cleanTags.join(', ')}]`,
     ...(cleanApps.length > 0 ? [`apps: [${cleanApps.join(', ')}]`] : []),
+    ...(cleanAliases.length > 0 ? [`aliases: [${cleanAliases.join(', ')}]`] : []),
     `updatedAt: ${ts}`,
     ...(sourceRunId ? [`sourceRunId: ${String(sourceRunId).replace(/[\r\n]+/g, '')}`] : []),
     '---',
@@ -210,7 +236,7 @@ export async function saveMemory(dir, rawId, payload) {
   return parseMemoryMarkdown(md, id);
 }
 
-export async function mergeMemoryBullets(dir, rawId, { title, tags = [], apps = [], bullets = [], sourceRunId = null }) {
+export async function mergeMemoryBullets(dir, rawId, { title, tags = [], apps = [], aliases = [], bullets = [], sourceRunId = null }) {
   const cleanId = sanitizeMemoryId(rawId || title || `mem-${Date.now()}`);
   if (!cleanId) throw Object.assign(new Error('ID/título inválido para memória.'), { statusCode: 400 });
   let existing = null;
@@ -227,7 +253,7 @@ export async function mergeMemoryBullets(dir, rawId, { title, tags = [], apps = 
 
   for (const rawBullet of bullets) {
     const clean = scrubSecrets(String(rawBullet ?? '').trim().replace(/^[-*]\s+/, '').replace(/\s+/g, ' '));
-    if (!clean || clean.length < 6) continue;
+    if (!isValidDurableBullet(clean)) continue;
     const norm = clean.toLowerCase();
     if (seen.has(norm)) continue;
     seen.add(norm);
@@ -243,6 +269,7 @@ export async function mergeMemoryBullets(dir, rawId, { title, tags = [], apps = 
     title: existing?.title || title || cleanId,
     tags: [...(existing?.tags ?? []), ...tags],
     apps: [...(existing?.apps ?? []), ...apps],
+    aliases: [...(existing?.aliases ?? []), ...aliases],
     sourceRunId: sourceRunId ?? existing?.sourceRunId ?? null,
     bullets: mergedBullets.slice(-MAX_BULLETS),
   });
@@ -288,6 +315,7 @@ export function selectCandidateMemories(memories, goal, { limit = 20, minScore =
       ...tokenize(mem.title),
       ...tokenize((mem.tags ?? []).join(' ')),
       ...tokenize((mem.apps ?? []).join(' ')),
+      ...tokenize((mem.aliases ?? []).join(' ')),
     ]);
     const bodyTokens = new Set(tokenize(mem.body));
     let hits = 0;

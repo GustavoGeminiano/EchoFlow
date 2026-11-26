@@ -285,12 +285,15 @@
           <div id="confirm-memories-list" class="quick-prompts"></div>
         </div>
 
-        <div id="confirm-steps-box" class="glass-card summary-item" hidden>
-          <span class="summary-label">Etapas previstas do plano</span>
-          <ol id="confirm-steps-list" class="checklist"></ol>
+        <div id="confirm-steps-box" class="glass-card summary-item">
+          <div class="label-row">
+            <span class="summary-label">Etapas previstas do plano (editável)</span>
+            <button type="button" class="btn-link" id="add-confirm-step-btn">+ Adicionar etapa</button>
+          </div>
+          <ol id="confirm-steps-list" class="checklist confirm-steps-editable"></ol>
         </div>
 
-        <div class="field">
+        <div class="field" hidden aria-hidden="true">
           <div class="label-row">
             <label for="adapted-prompt-input">Prompt adaptado pelo assistente (editável)</label>
             <button type="button" class="btn-link" id="reprepare-plan-btn">↻ Reajustar com IA</button>
@@ -304,7 +307,7 @@
           <textarea id="criterion-input" rows="3" placeholder="Descreva o que deve aparecer na tela para o agente encerrar."></textarea>
         </div>
 
-        <details class="logs-drawer">
+        <details class="logs-drawer" hidden aria-hidden="true">
           <summary>Ver verificações sugeridas</summary>
           <ul id="criterion-checklist" class="checklist"></ul>
         </details>
