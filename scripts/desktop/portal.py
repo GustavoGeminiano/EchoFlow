@@ -953,10 +953,15 @@ class Desktop:
             draw_list = self._scaled_elements(self.last_elements, monitor)
         data, out_fmt, out_w, out_h = self.encode(frame, out_w, out_h, fmt, quality, marks=draw_list)
         monitor['coord'] = (out_w, out_h)
-        self.last_thumbs[self.selected] = thumb_of(frame)
+        prev_thumb = self.last_thumbs.get(self.selected)
+        new_thumb = thumb_of(frame)
+        changed_pct = round(diff_pct(prev_thumb, new_thumb), 2) if prev_thumb is not None else None
+        self.last_thumbs[self.selected] = new_thumb
         res = self.info()
         res.update({'image': base64.b64encode(data).decode(), 'format': out_fmt,
                     'mimeType': 'image/jpeg' if out_fmt == 'jpeg' else 'image/png'})
+        if changed_pct is not None:
+            res['changedPct'] = changed_pct
         if want_marks:
             res['marksDrawn'] = bool(draw_list)
         return res

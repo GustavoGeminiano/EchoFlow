@@ -879,6 +879,41 @@ export function createAppServer(options = {}) {
     }
   }
 
+  function triggerAutoLearn(run) {
+    if (run._autoLearnStarted || !memoriesDir) return;
+    if (run.steps.length < 3 && (run.episodes?.length ?? 0) === 0) return;
+    run._autoLearnStarted = true;
+    void (async () => {
+      try {
+        const pf = await getPreflightCached({ refresh: false }).catch(() => ({}));
+        const engine = run.harness === 'orchestrator'
+          ? (run.team?.planner?.engine || pf.recommendedHarness)
+          : (['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
+            ? run.harness
+            : pf.recommendedHarness);
+        if (!engine) return;
+        const outDir = run.outDir ?? dirname(run.auditDir);
+        const repRaw = await readFile(resolve(outDir, 'report.json'), 'utf8').catch(() => '');
+        const rep = repRaw ? JSON.parse(repRaw) : null;
+        const auditRecords = await readAuditRecords(run.auditDir, run.mode);
+        await extractRunMemories({
+          run,
+          auditRecords,
+          episodes: run.episodes ?? rep?.episodes ?? [],
+          agentNotes: run.agentNotes ?? rep?.agentNotes ?? [],
+          virtualPlaybook: run.virtualPlaybook ?? null,
+          memoriesDir,
+          engine,
+          env: effectiveEnv(),
+          toolsDir,
+          acpHost: engine === 'agy' ? sharedAcpHost() : null,
+          autoSave: true,
+          ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
+        });
+      } catch {}
+    })();
+  }
+
   async function stopRun(run, { userSpaceAbort = false } = {}) {
     if (run.stoppingPromise) return run.stoppingPromise;
     run.stoppingPromise = (async () => {
@@ -893,7 +928,15 @@ export function createAppServer(options = {}) {
       }
       let processKilled = false;
       if (run.child?.pid) {
-        killProcessTree(run.child.pid);
+        const childRef = run.child;
+        killProcessTree(childRef.pid, 'SIGTERM');
+        await Promise.race([
+          new Promise(r => childRef.once('close', r)),
+          new Promise(r => setTimeout(r, 1200)),
+        ]);
+        if (childRef.exitCode === null) {
+          killProcessTree(childRef.pid, 'SIGKILL');
+        }
         processKilled = true;
       }
       if (run.abortController) {
@@ -927,6 +970,7 @@ export function createAppServer(options = {}) {
       broadcast(run, 'status', serializeRun(run));
       broadcast(run, 'done', serializeRun(run));
       stopAuditWatcherIfIdle(run);
+      triggerAutoLearn(run);
       return { ok: true, id: run.id, status: run.status, abortedByUser: userSpaceAbort, processKilled, desktopStop };
     })();
     return run.stoppingPromise;
@@ -1425,37 +1469,7 @@ export function createAppServer(options = {}) {
           run.finishedAt = run.finishedAt ?? new Date().toISOString();
           broadcast(run, 'status', serializeRun(run));
           broadcast(run, 'done', serializeRun(run));
-          if (!run._autoLearnStarted && memoriesDir && (run.steps.length >= 3 || (run.episodes?.length ?? 0) > 0)) {
-            run._autoLearnStarted = true;
-            void (async () => {
-              try {
-                const pf = await getPreflightCached({ refresh: false }).catch(() => ({}));
-                const engine = run.harness === 'orchestrator'
-                  ? (run.team?.planner?.engine || pf.recommendedHarness)
-                  : (['claude', 'codex', 'agy', 'local', 'anthropic', 'openai'].includes(run.harness)
-                    ? run.harness
-                    : pf.recommendedHarness);
-                if (!engine) return;
-                const repRaw = await readFile(resolve(outDir, 'report.json'), 'utf8').catch(() => '');
-                const rep = repRaw ? JSON.parse(repRaw) : null;
-                const auditRecords = await readAuditRecords(run.auditDir, run.mode);
-                await extractRunMemories({
-                  run,
-                  auditRecords,
-                  episodes: run.episodes ?? rep?.episodes ?? [],
-                  agentNotes: run.agentNotes ?? rep?.agentNotes ?? [],
-                  virtualPlaybook: run.virtualPlaybook ?? null,
-                  memoriesDir,
-                  engine,
-                  env: effectiveEnv(),
-                  toolsDir,
-                  acpHost: engine === 'agy' ? sharedAcpHost() : null,
-                  autoSave: true,
-                  ...(options.runTextTurn ? { runTextTurnFn: options.runTextTurn } : {}),
-                });
-              } catch {}
-            })();
-          }
+          triggerAutoLearn(run);
         }
         stopAuditWatcherIfIdle(run);
       };

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { runTextJsonTurn } from './ai-helper.mjs';
 import { formatMemoriesForPrompt, isValidDurableBullet, listMemories, mergeMemoryBullets, normalizeEntityMemoryId, sanitizeMemoryId, selectCandidateMemories } from './memory-store.mjs';
 
@@ -191,13 +193,19 @@ export async function extractRunMemories({
         ...(Array.isArray(virtualPlaybook.pitfalls) ? virtualPlaybook.pitfalls : []).slice(0, 4),
       ].map(l => `- ${l}`)
     : [];
+  let workingMemoryText = '';
+  const runDir = run?.outDir ?? (run?.auditDir ? dirname(run.auditDir) : null);
+  if (runDir) {
+    workingMemoryText = await readFile(resolve(runDir, 'working-memory.md'), 'utf8').catch(() => '');
+    workingMemoryText = workingMemoryText.trim().slice(-2400);
+  }
 
   const existingSummary = existing.slice(0, 20).map(m => `- ${m.id}: ${m.title} [${m.tags.join(', ')}]`).join('\n') || '(nenhuma)';
 
   const system = [
     'Você é o extrator de aprendizados duráveis em Markdown para o sistema de memória do EchoFlow.',
     'Extraia REGRAS CAUSAIS, PERIGOS/CONDIÇÕES DE MORTE OU FALHA, BLOQUEIOS FÍSICOS/DE INTERFACE e RECUPERAÇÕES que funcionaram (ex.: "Fireboy morre na água azul; Watergirl morre na lava vermelha", "Plataforma não desce enquanto houver personagem embaixo", "Selecionar a filial Matriz antes de exportar o CSV").',
-    'Quando a execução falhar, estagnar ou recuperar de uma falha, priorize exatamente o que causou o bloqueio e o que destravou.',
+    'Quando a execução falhar, estagnar, for abortada pelo usuário (stopped) ou recuperar de uma falha, trate isso como feedback negativo explícito sobre a tática usada: identifique o que causou o bloqueio/erro (ex.: teclas repetidas sem foco no canvas, acordes simultâneos perigosos) e extraia a regra preventiva.',
     'NUNCA salve itens de menu/navegação, frases genéricas ("abriu o site"), coordenadas absolutas efêmeras (x, y), senhas, tokens ou dados pessoais.',
     'Use um id curto da entidade/sistema (ex.: "fireboy-watergirl", "erp-financeiro"), nunca verbos do objetivo.',
     'Se nada durável foi aprendido, retorne proposals: [].',
@@ -207,6 +215,7 @@ export async function extractRunMemories({
     `Objetivo: ${run.goal}`,
     `Critério: ${run.criterion}`,
     `Status final: ${run.status}${run.error ? ` | Erro: ${run.error}` : ''}${run.summary ? ` | Resumo: ${String(run.summary).slice(0, 260)}` : ''}`,
+    workingMemoryText ? `\nMemória temporária anotada durante a execução (working-memory.md):\n${workingMemoryText}` : '',
     episodeLines.length > 0 ? `\nEpisódios observados (estagnações, erros, recuperações):\n${episodeLines.join('\n')}` : '',
     noteLines.length > 0 ? `\nObservações do agente durante o run:\n${noteLines.join('\n')}` : '',
     anomalyLines.length > 0 ? `\nErros de ação ao longo do run:\n${anomalyLines.join('\n')}` : '',

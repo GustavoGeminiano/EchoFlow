@@ -123,6 +123,7 @@ function validateSingleActionFields(
   if (a.marks !== undefined && a.action !== 'screenshot' && a.action !== 'elements') ctx.addIssue({ code: 'custom', path: ['marks'], message: 'marks is only valid for screenshot and elements' });
   if (a.action === 'type') required.push('text');
   if (a.action === 'key') required.push('keys');
+  if (a.action === 'note') required.push('note');
   if (a.action === 'scroll' && a.dx === undefined && a.dy === undefined) required.push('dy');
   for (const field of required) if (a[field as keyof typeof a] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${a.action} requires ${field}` });
 }
@@ -150,10 +151,11 @@ export const desktopStepSchema = z.object({
   timeoutMs: z.number().int().min(200).max(30000).optional(),
   minChangedPct: z.number().finite().min(0.1).max(100).optional(),
   stableMs: z.number().int().min(100).max(5000).optional(),
+  note: z.string().max(400).optional(),
 }).superRefine((a, ctx) => validateSingleActionFields(a, ctx));
 
 export const desktopSchema = z.object({
-  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','wait_until','close','stop','list_monitors','select_monitor','elements','click_mark','steps']),
+  action: z.enum(['open','screenshot','move','click','double_click','right_click','type','key','scroll','drag','wait','wait_until','close','stop','list_monitors','select_monitor','elements','click_mark','steps','note']),
   monitor: z.number().int().nonnegative().optional(),
   toMonitor: z.number().int().nonnegative().optional(),
   x: z.number().finite().nonnegative().optional(), y: z.number().finite().nonnegative().optional(),
@@ -183,6 +185,7 @@ export const desktopSchema = z.object({
   timeoutMs: z.number().int().min(200).max(30000).optional(),
   minChangedPct: z.number().finite().min(0.1).max(100).optional(),
   stableMs: z.number().int().min(100).max(5000).optional(),
+  note: z.string().max(400).optional(),
   steps: z.array(desktopStepSchema).min(1).max(5).optional(),
 }).superRefine((a, ctx) => {
   if (a.crop !== undefined) {
@@ -306,6 +309,11 @@ export class DesktopSession {
   private auditDirReady = false;
   private lastScreenshot: string | null = null;
   private abortedByUser = false;
+  private noOpStreak = 0;
+  private lastWindowTitle = '';
+  private lastImageSample: string | null = null;
+  private workingMemoryNotes: string[] = [];
+  private workingMemoryReady = false;
   constructor(
     private command = defaultDesktopWorker().command,
     private args = defaultDesktopWorker().args,
@@ -465,6 +473,72 @@ export class DesktopSession {
     };
   }
 
+  private getWorkingMemoryPath(): string | null {
+    if (process.env.ECHOFLOW_WORKING_MEMORY_PATH?.trim()) {
+      return resolve(process.env.ECHOFLOW_WORKING_MEMORY_PATH.trim());
+    }
+    if (this.auditDir) {
+      return resolve(this.auditDir, '..', 'working-memory.md');
+    }
+    return null;
+  }
+
+  private async appendWorkingMemory(entry: string) {
+    const clean = String(entry ?? '').replace(/\s+/g, ' ').trim().slice(0, 360);
+    if (!clean) return;
+    this.workingMemoryNotes.push(`- ${clean}`);
+    if (this.workingMemoryNotes.length > 60) this.workingMemoryNotes.shift();
+    const path = this.getWorkingMemoryPath();
+    if (!path) return;
+    try {
+      if (!this.workingMemoryReady) {
+        await mkdir(resolve(path, '..'), { recursive: true });
+        if (!existsSync(path)) {
+          await writeFile(path, '# Memória Temporária da Execução (Working Memory)\n\n', 'utf8');
+        }
+        this.workingMemoryReady = true;
+      }
+      await appendFile(path, `- ${clean}\n`, 'utf8');
+    } catch {
+      // Best-effort working memory log; never fail desktop action on scratchpad I/O.
+    }
+  }
+
+  private computePerception(actionName: string, rawReply: Reply) {
+    const nextWin = String(rawReply.windowTitle ?? '').trim();
+    const windowChanged = Boolean(this.lastWindowTitle && nextWin && this.lastWindowTitle !== nextWin);
+    if (nextWin) this.lastWindowTitle = nextWin;
+
+    let changedPct: number | null = typeof rawReply.changedPct === 'number' && Number.isFinite(rawReply.changedPct)
+      ? Number(rawReply.changedPct.toFixed(2))
+      : null;
+
+    if (changedPct === null && typeof rawReply.image === 'string' && rawReply.image.length > 0) {
+      const sample = `${rawReply.image.length}:${rawReply.image.slice(0, 128)}:${rawReply.image.slice(Math.floor(rawReply.image.length / 2), Math.floor(rawReply.image.length / 2) + 128)}:${rawReply.image.slice(-128)}`;
+      if (this.lastImageSample !== null) {
+        changedPct = sample === this.lastImageSample ? 0 : (Math.abs(rawReply.image.length - Number(this.lastImageSample.split(':')[0])) / Math.max(1, rawReply.image.length) * 100);
+        changedPct = Number(Math.min(100, changedPct).toFixed(2));
+      }
+      this.lastImageSample = sample;
+    }
+
+    const nonMutating = actionName === 'screenshot' || actionName === 'elements' || actionName === 'open' || actionName === 'list_monitors' || actionName === 'select_monitor' || actionName === 'wait' || actionName === 'wait_until' || actionName === 'note';
+    if (!nonMutating) {
+      if (windowChanged || (changedPct !== null && changedPct >= 0.8)) {
+        this.noOpStreak = 0;
+      } else if (changedPct !== null && changedPct < 0.8) {
+        this.noOpStreak++;
+      }
+    }
+    const stalled = this.noOpStreak >= 2;
+    return {
+      ...(changedPct !== null ? { changedPct } : {}),
+      noOpStreak: this.noOpStreak,
+      windowChanged,
+      stalled,
+    };
+  }
+
   async execute(input: unknown): Promise<Reply> {
     const action = desktopSchema.parse(input);
     // Accessibility-first profiles (eco) only return pixels when asked: screenshot, marks or includeImage:true.
@@ -505,6 +579,9 @@ export class DesktopSession {
         this.stopped = false;
         this.steps = 0;
         this.lastScreenshot = null;
+        this.noOpStreak = 0;
+        this.lastWindowTitle = '';
+        this.lastImageSample = null;
         this.stopReason = '';
         const child = spawn(this.command, this.args, {
           stdio: ['pipe', 'pipe', 'pipe'],
@@ -567,6 +644,17 @@ export class DesktopSession {
           ? `${this.stopReason} · `
           : '';
         throw new Error(`${prefix}Desktop is stopped; call open first`);
+      }
+
+      if (action.action === 'note') {
+        const text = String(action.note ?? '').trim();
+        await this.appendWorkingMemory(`[step ${this.steps} | nota] ${text}`);
+        return {
+          ok: true,
+          action: 'note',
+          noted: true,
+          workingMemoryEntries: this.workingMemoryNotes.slice(-6),
+        };
       }
 
       if (action.action === 'steps') {
@@ -683,11 +771,30 @@ export class DesktopSession {
         after = saved.after;
         imageBytes = saved.imageBytes;
       }
+      const perception = this.computePerception(action.action, rawReply);
+      if (action.note) {
+        await this.appendWorkingMemory(`[step ${this.steps} | nota] ${action.note}`);
+      }
+      if (action.action === 'key' && perception.changedPct !== undefined) {
+        const dur = action.until ? `until=${action.until.condition}` : `holdMs=${action.holdMs ?? 0}`;
+        const winLabel = rawReply.windowTitle ? ` janela="${String(rawReply.windowTitle).slice(0, 50)}"` : '';
+        await this.appendWorkingMemory(`[step ${this.steps} | calibração] key ${JSON.stringify(action.keys)} (${dur}) -> changedPct=${perception.changedPct}%${winLabel}`);
+      }
+      if (perception.stalled) {
+        await this.appendWorkingMemory(`[step ${this.steps} | estagnação] ${perception.noOpStreak} ações seguidas sem mudança visual após ${action.action}`);
+      }
       const reply: Reply = {
         ...rawReply,
         step: this.steps,
         durationMs,
         captured: Boolean(typeof rawReply.image === 'string'),
+        perception,
+        ...(perception.stalled
+          ? {
+              warning: `ATENÇÃO: ${perception.noOpStreak} ações seguidas sem mudança visual relevante (changedPct=${perception.changedPct ?? 0}%). Verifique foco da janela/canvas, obstáculo físico ou mude de tática em vez de repetir a mesma ação.`,
+              ...(this.workingMemoryNotes.length > 0 ? { workingMemory: this.workingMemoryNotes.slice(-5) } : {}),
+            }
+          : {}),
         ...(after ? { screenshot: after } : {}),
         ...(imageBytes !== undefined ? { imageBytes } : {}),
       };
@@ -725,7 +832,11 @@ export function registerDesktop(server: McpServer) {
   const session = new DesktopSession();
   const callDesktop = async (input: unknown): Promise<{ isError?: boolean; content: ToolContent[] }> => {
     try {
-      const { image, ...report } = await session.execute(input);
+      const { image, workerTiming: _wt, ...report } = await session.execute(input);
+      const act = (input as { action?: string } | null)?.action;
+      if (act && !['open', 'list_monitors', 'select_monitor'].includes(act)) {
+        delete report.monitors;
+      }
       const mimeType = report.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
       return { content: [{ type: 'text' as const, text: JSON.stringify(report) },
         ...(image ? [{ type: 'image' as const, mimeType, data: image }] : [])] };

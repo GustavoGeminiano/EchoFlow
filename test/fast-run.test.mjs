@@ -139,7 +139,7 @@ test('runFast balanced over Anthropic: cache_control on system + compaction boun
   const { fetchImpl, bodies } = scriptedFetch('anthropic', [...clicks(8), { action: 'done', summary: 'ok' }]);
   const res = await runFast({ goal: 'x', profile: 'balanced', motor: 'anthropic', desktop, fetchImpl, env: { ANTHROPIC_API_KEY: 'k' } });
   assert.equal(res.status, 'completed');
-  assert.equal(res.model, 'claude-haiku-5-5');
+  assert.equal(res.model, 'claude-sonnet-5-5');
   assert.deepEqual(res.usage, { input: 900, output: 90, cacheRead: 720, cacheWrite: 0, modelCalls: 9 });
   for (const { body } of bodies) {
     const images = body.messages.flatMap(m => m.content).filter(b => b.type === 'image').length;
