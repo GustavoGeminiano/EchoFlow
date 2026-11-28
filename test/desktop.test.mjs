@@ -627,3 +627,62 @@ test('desktop perception detects bounce-back oscillation via netChangedPct', asy
     await s.stop();
   }
 });
+
+test('desktop forwards human-like mouse glideMs by profile/env/override and portal plan_glide_points produces smooth bounded curve', async () => {
+  const seen = [];
+  const captureWorker = `
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', chunk => {
+      for (const line of chunk.split('\\n').filter(Boolean)) {
+        const req = JSON.parse(line);
+        process.stdout.write(JSON.stringify({ ok: true, req }) + '\\n');
+      }
+    });
+  `;
+  const s = new DesktopSession(
+    process.execPath,
+    ['-e', captureWorker],
+    { steps: 10, sessionMs: 5000, requestMs: 1000 },
+    undefined,
+    'test',
+    async () => {},
+    { ECHOFLOW_PROFILE: 'balanced' },
+  );
+  try {
+    await s.execute({ action: 'open' });
+    const r1 = await s.execute({ action: 'move', x: 100, y: 120 });
+    seen.push(r1.req);
+    assert.equal(r1.req.glideMs, 320);
+
+    const r2 = await s.execute({ action: 'drag', x: 100, y: 120, toX: 400, toY: 300, smooth: false });
+    assert.equal(r2.req.glideMs, 0);
+
+    const r3 = await s.execute({ action: 'click', x: 50, y: 60, glideMs: 500 });
+    assert.equal(r3.req.glideMs, 500);
+
+    const r4 = await s.execute({ action: 'key', keys: ['a'] });
+    assert.equal(r4.req.glideMs, undefined);
+  } finally {
+    await s.stop();
+  }
+
+  const { execFileSync } = await import('node:child_process');
+  const pyOut = execFileSync('python3', [
+    '-c',
+    `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location('portal', 'scripts/desktop/portal.py')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+pts, dur = mod.plan_glide_points(10, 20, 810, 620, 360, 0.0, 0.0, 1279.0, 719.0)
+assert len(pts) >= 5 and dur > 0
+assert pts[-1] == (810.0, 620.0)
+assert all(0.0 <= x <= 1279.0 and 0.0 <= y <= 719.0 for x, y in pts)
+pts_zero, dur_zero = mod.plan_glide_points(10, 20, 810, 620, 0)
+assert pts_zero == [(810.0, 620.0)] and dur_zero == 0
+print(json.dumps({"count": len(pts), "dur": dur}))
+`,
+  ], { encoding: 'utf8' });
+  const parsed = JSON.parse(pyOut.trim());
+  assert.ok(parsed.count >= 5 && parsed.dur > 0);
+});

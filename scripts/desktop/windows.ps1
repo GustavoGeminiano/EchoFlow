@@ -108,10 +108,17 @@ namespace EchoFlowWin {
     public ushort wParamH;
   }
 
+  [StructLayout(LayoutKind.Sequential)]
+  public struct POINT {
+    public int X;
+    public int Y;
+  }
+
   public static class Native {
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int X, int Y);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     // Built in C#: PowerShell assigns nested struct fields on a copy, which silently sends empty INPUTs.
     public static INPUT Mouse(uint flags, int data) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
@@ -146,6 +153,12 @@ function Invoke-SendInput([uint32]$count, [EchoFlowWin.INPUT[]]$inputs, [int]$si
 
 function Invoke-SetCursorPos([int]$x, [int]$y) {
   return [EchoFlowWin.Native]::SetCursorPos($x, $y)
+}
+
+function Get-CursorPoint {
+  $pt = New-Object EchoFlowWin.POINT
+  if ([EchoFlowWin.Native]::GetCursorPos([ref]$pt)) { return $pt }
+  return $null
 }
 
 function Invoke-Sleep([int]$ms) {
@@ -911,8 +924,35 @@ function Get-ScaledElements($elements, $m) {
   return ,$list
 }
 
+function Get-GlidePoints([double]$x0, [double]$y0, [double]$x1, [double]$y1, [int]$maxGlideMs, [int]$stepMs = 12) {
+  $dx = $x1 - $x0
+  $dy = $y1 - $y0
+  $dist = [Math]::Sqrt($dx * $dx + $dy * $dy)
+  if ($maxGlideMs -le 0 -or $dist -lt 2.0) {
+    return ,@([int][Math]::Round($x1), [int][Math]::Round($y1))
+  }
+  $fittsMs = 110.0 + 85.0 * ([Math]::Log(1.0 + $dist / 32.0) / [Math]::Log(2.0))
+  $durMs = [Math]::Max(90, [Math]::Min($maxGlideMs, [int][Math]::Round($fittsMs)))
+  $steps = [Math]::Max(2, [Math]::Min(48, [int][Math]::Round($durMs / [Math]::Max(8, $stepMs))))
+  $nx = -$dy / $dist
+  $ny = $dx / $dist
+  $sign = if (([int][Math]::Round($x0 + $y0 + $x1 + $y1) -band 1) -eq 0) { 1.0 } else { -1.0 }
+  $arc = [Math]::Min(22.0, $dist * 0.045) * $sign
+  $pts = New-Object System.Collections.Generic.List[object]
+  for ($i = 1; $i -lt $steps; $i++) {
+    $t = $i / [double]$steps
+    $e = if ($t -lt 0.5) { 4.0 * $t * $t * $t } else { 1.0 - [Math]::Pow(-2.0 * $t + 2.0, 3.0) / 2.0 }
+    $offset = 4.0 * $t * (1.0 - $t) * $arc
+    $px = [int][Math]::Round($x0 + $dx * $e + $nx * $offset)
+    $py = [int][Math]::Round($y0 + $dy * $e + $ny * $offset)
+    $pts.Add(@($px, $py))
+  }
+  $pts.Add(@([int][Math]::Round($x1), [int][Math]::Round($y1)))
+  return ,$pts
+}
+
 # $native: x/y are already native monitor pixels (click_mark centers); otherwise screenshot pixels.
-function Move-Pointer([double]$x, [double]$y, $index = $null, [bool]$native = $false) {
+function Move-Pointer([double]$x, [double]$y, $index = $null, [bool]$native = $false, [int]$glideMs = 0) {
   $targetIndex = if ($null -eq $index) { $script:selected } else { $index }
   if ($native) {
     $m = Select-Monitor $targetIndex
@@ -928,6 +968,23 @@ function Move-Pointer([double]$x, [double]$y, $index = $null, [bool]$native = $f
   $py = [Math]::Min($m.height - 1, [Math]::Max(0, [int][Math]::Round($ny)))
   $absX = $m.left + $px
   $absY = $m.top + $py
+  if ($glideMs -gt 0 -and -not (Test-AbortRequested)) {
+    $cur = Get-CursorPoint
+    if ($null -ne $cur) {
+      $pts = Get-GlidePoints $cur.X $cur.Y $absX $absY $glideMs
+      if ($pts.Count -gt 1) {
+        $dist = [Math]::Sqrt([Math]::Pow($absX - $cur.X, 2) + [Math]::Pow($absY - $cur.Y, 2))
+        $fittsMs = 110.0 + 85.0 * ([Math]::Log(1.0 + $dist / 32.0) / [Math]::Log(2.0))
+        $durMs = [Math]::Max(90, [Math]::Min($glideMs, [int][Math]::Round($fittsMs)))
+        $stepSleep = [Math]::Max(8, [int][Math]::Round($durMs / $pts.Count))
+        for ($i = 0; $i -lt ($pts.Count - 1); $i++) {
+          if (Test-AbortRequested) { break }
+          [void](Invoke-SetCursorPos $pts[$i][0] $pts[$i][1])
+          if (Sleep-Abortable $stepSleep) { break }
+        }
+      }
+    }
+  }
   if (-not (Invoke-SetCursorPos $absX $absY)) {
     $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
     throw "SetCursorPos($absX, $absY) failed (Win32 error $err)"
@@ -1296,7 +1353,8 @@ function Invoke-Action($a) {
     }
     [void](Select-Monitor $script:lastElementsMonitor)
     $targetEl = $script:lastElements[$markNum - 1]
-    Move-Pointer ([double]$targetEl.center.x) ([double]$targetEl.center.y) $null $true
+    $glideMs = if ($null -ne $a.glideMs) { [int]$a.glideMs } else { 0 }
+    Move-Pointer ([double]$targetEl.center.x) ([double]$targetEl.center.y) $null $true $glideMs
     Send-Inputs @((New-MouseInput 0x0002))
     try {
       Start-Sleep -Milliseconds 20
@@ -1351,8 +1409,9 @@ function Invoke-Action($a) {
     [void](Validate-Point $dest ([double]$a.toX) ([double]$a.toY))
     [void](Select-Monitor $origin)
   }
+  $glideMs = if ($null -ne $a.glideMs) { [int]$a.glideMs } else { 0 }
   if ($act -in @('click', 'double_click', 'right_click', 'move', 'drag') -or ($act -eq 'scroll' -and $null -ne $a.x -and $null -ne $a.y)) {
-    Move-Pointer ([double]$a.x) ([double]$a.y)
+    Move-Pointer ([double]$a.x) ([double]$a.y) $null $false $glideMs
   }
   $extraReply = $null
   $holdMs = 0
@@ -1364,15 +1423,16 @@ function Invoke-Action($a) {
       Send-Inputs @((New-MouseInput $downFlag))
       try {
         if ($act -eq 'drag') {
-          Start-Sleep -Milliseconds 30
+          if (Sleep-Abortable 30) { break }
           $cs = Get-CoordSpace $script:monitors[$origin]
           $nudge = if (([double]$a.x + 8) -lt $cs.width) { 8 } else { -[Math]::Min(8, [double]$a.x) }
-          Move-Pointer ([double]$a.x + $nudge) ([double]$a.y) $origin
-          Start-Sleep -Milliseconds 50
-          Move-Pointer ([double]$a.toX) ([double]$a.toY) $dest
-          Start-Sleep -Milliseconds 50
+          $nudgeGlide = if ($glideMs -gt 0) { [Math]::Min($glideMs, 80) } else { 0 }
+          Move-Pointer ([double]$a.x + $nudge) ([double]$a.y) $origin $false $nudgeGlide
+          if (Sleep-Abortable 40) { break }
+          Move-Pointer ([double]$a.toX) ([double]$a.toY) $dest $false $glideMs
+          if (Sleep-Abortable 40) { break }
         } else {
-          Start-Sleep -Milliseconds 20
+          [void](Sleep-Abortable 20)
         }
       } finally {
         Send-Inputs @((New-MouseInput $upFlag))

@@ -224,7 +224,7 @@ impl Worker {
     }
 
     /// `native`: x/y are already native monitor pixels (click_mark centers); otherwise screenshot pixels.
-    fn move_pointer(&mut self, x: f64, y: f64, index: Option<usize>, native: bool) -> Result<(), String> {
+    fn move_pointer(&mut self, x: f64, y: f64, index: Option<usize>, native: bool, glide_ms: u64) -> Result<(), String> {
         let idx = index.unwrap_or(self.selected);
         let (m, (px, py)) = if native {
             let m = self.select_index(idx)?;
@@ -235,7 +235,26 @@ impl Worker {
             let p = geom::to_native(&m, &self.coord_space(idx), x, y);
             (m, p)
         };
-        input::set_cursor(m.left + px, m.top + py)
+        let abs_x = m.left + px;
+        let abs_y = m.top + py;
+        if glide_ms > 0 && !self.abort_file_exists() {
+            if let Some((cx, cy)) = input::get_cursor() {
+                let (pts, dur_ms) = geom::plan_glide_points(cx as f64, cy as f64, abs_x as f64, abs_y as f64, glide_ms, 12);
+                if pts.len() > 1 && dur_ms > 0 {
+                    let step_ms = (dur_ms / pts.len() as u64).max(8) as i64;
+                    for &(gx, gy) in &pts[..pts.len() - 1] {
+                        if self.abort_file_exists() {
+                            break;
+                        }
+                        let _ = input::set_cursor(gx, gy);
+                        if self.sleep_abortable(step_ms) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        input::set_cursor(abs_x, abs_y)
     }
 
     fn abort_file_exists(&self) -> bool {
@@ -580,7 +599,8 @@ impl Worker {
         }
         let m = self.select_index(lem)?;
         let el = self.last_elements[mark as usize - 1].clone();
-        self.move_pointer(el.cx as f64, el.cy as f64, None, true)?;
+        let glide_ms = int(a, "glideMs").unwrap_or(0).max(0) as u64;
+        self.move_pointer(el.cx as f64, el.cy as f64, None, true, glide_ms)?;
         click(input::LEFTDOWN, input::LEFTUP, || sleep_ms(20))?;
         let settle = int(a, "settleMs").unwrap_or(if do_capture { 150 } else { 0 });
         self.settle(settle);
@@ -695,8 +715,9 @@ impl Worker {
             self.validate_point(dest, num(a, "toX").ok_or("drag requires toX")?, num(a, "toY").ok_or("drag requires toY")?)?;
             self.select_index(origin)?;
         }
+        let glide_ms = int(a, "glideMs").unwrap_or(0).max(0) as u64;
         if matches!(act, "click" | "double_click" | "right_click" | "move" | "drag") || (act == "scroll" && x.is_some() && y.is_some()) {
-            self.move_pointer(x.ok_or(format!("{act} requires x"))?, y.ok_or(format!("{act} requires y"))?, None, false)?;
+            self.move_pointer(x.ok_or(format!("{act} requires x"))?, y.ok_or(format!("{act} requires y"))?, None, false, glide_ms)?;
         }
         let mut extra: Option<Obj> = None;
         match act {
@@ -710,18 +731,16 @@ impl Worker {
                 let (x, y) = (x.unwrap(), y.unwrap());
                 let (tx, ty) = (num(a, "toX").unwrap(), num(a, "toY").unwrap());
                 let nudge = drag_nudge(&self.coord_space(origin), x);
-                let mut inner = Ok(());
-                input::send(&[input::mouse(input::LEFTDOWN, 0)], false)?;
-                sleep_ms(30);
-                inner = inner.and_then(|_| self.move_pointer(x + nudge, y, Some(origin), false));
-                if inner.is_ok() {
-                    sleep_ms(50);
-                    inner = self.move_pointer(tx, ty, Some(dest), false);
-                    sleep_ms(50);
+                let held = input::HeldMouseButton::press(input::LEFTDOWN, input::LEFTUP)?;
+                if !self.sleep_abortable(30) {
+                    let nudge_glide = if glide_ms > 0 { glide_ms.min(80) } else { 0 };
+                    self.move_pointer(x + nudge, y, Some(origin), false, nudge_glide)?;
+                    if !self.sleep_abortable(40) {
+                        self.move_pointer(tx, ty, Some(dest), false, glide_ms)?;
+                        let _ = self.sleep_abortable(40);
+                    }
                 }
-                let up = input::send(&[input::mouse(input::LEFTUP, 0)], false);
-                inner?;
-                up?;
+                held.release()?;
             }
             "type" => {
                 if flag(a, "clearFirst").unwrap_or(false) {

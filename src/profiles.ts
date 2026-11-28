@@ -18,6 +18,8 @@ export interface ExecutionProfile {
   agyEffort: 'low' | 'medium' | 'high';
   localVlm: string;
   imageBuffer: { keep: number; compactAt: number };
+  /** Max human-like mouse glide duration in ms (0 = instant). */
+  mouseGlideMs: number;
 }
 
 export const PROFILES: Readonly<Record<ProfileName, Readonly<ExecutionProfile>>> = Object.freeze({
@@ -27,6 +29,7 @@ export const PROFILES: Readonly<Record<ProfileName, Readonly<ExecutionProfile>>>
     maxWidth: 1024, format: 'jpeg', quality: 68,
     claudeModel: 'haiku', agyEffort: 'low', localVlm: 'lfm3-vl',
     imageBuffer: Object.freeze({ keep: 2, compactAt: 4 }),
+    mouseGlideMs: 0,
   }),
   // 1280 px: 90.0% hard accuracy (native 86.7%) with 32% fewer vision tokens.
   balanced: Object.freeze({
@@ -34,6 +37,7 @@ export const PROFILES: Readonly<Record<ProfileName, Readonly<ExecutionProfile>>>
     maxWidth: 1280, format: 'jpeg', quality: 75,
     claudeModel: 'sonnet', agyEffort: 'medium', localVlm: 'lfm3-vl',
     imageBuffer: Object.freeze({ keep: 4, compactAt: 6 }),
+    mouseGlideMs: 320,
   }),
   // Native PNG for dense visual apps (icon galleries); pair with screenshot crop for tiny targets.
   max: Object.freeze({
@@ -41,6 +45,7 @@ export const PROFILES: Readonly<Record<ProfileName, Readonly<ExecutionProfile>>>
     maxWidth: undefined, format: 'png', quality: 90,
     claudeModel: 'sonnet', agyEffort: 'medium', localVlm: 'lfm3-vl',
     imageBuffer: Object.freeze({ keep: 4, compactAt: 6 }),
+    mouseGlideMs: 420,
   }),
 });
 

@@ -76,6 +76,33 @@ pub fn drag_nudge(cs: &CoordSpace, x: f64) -> f64 {
     if x + 8.0 < cs.width as f64 { 8.0 } else { -(8f64.min(x)) }
 }
 
+/// Pure human-like pointer trajectory using Fitts duration, ease-in-out cubic, and subtle quadratic arc.
+pub fn plan_glide_points(x0: f64, y0: f64, x1: f64, y1: f64, max_glide_ms: u64, step_ms: u64) -> (Vec<(i32, i32)>, u64) {
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let dist = dx.hypot(dy);
+    if max_glide_ms == 0 || dist < 2.0 {
+        return (vec![(rte(x1) as i32, rte(y1) as i32)], 0);
+    }
+    let fitts_ms = 110.0 + 85.0 * (1.0 + dist / 32.0).log2();
+    let dur_ms = (fitts_ms.round() as u64).clamp(90, max_glide_ms);
+    let steps = (dur_ms / step_ms.max(8)).clamp(2, 48) as usize;
+    let (nx, ny) = (-dy / dist, dx / dist);
+    let sign = if ((rte(x0 + y0 + x1 + y1) & 1) == 0) { 1.0 } else { -1.0 };
+    let arc = (dist * 0.045).min(22.0) * sign;
+    let mut pts = Vec::with_capacity(steps);
+    for i in 1..steps {
+        let t = (i as f64) / (steps as f64);
+        let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+        let offset = 4.0 * t * (1.0 - t) * arc;
+        let px = rte(x0 + dx * e + nx * offset) as i32;
+        let py = rte(y0 + dy * e + ny * offset) as i32;
+        pts.push((px, py));
+    }
+    pts.push((rte(x1) as i32, rte(y1) as i32));
+    (pts, dur_ms)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: i32,

@@ -167,6 +167,36 @@ def diff_pct(a, b):
     return 100.0 * sum(1 for x, y in zip(a, b) if abs(x - y) > 24) / len(a)
 
 
+def plan_glide_points(x0, y0, x1, y1, max_glide_ms, min_x=0.0, min_y=0.0, max_x=None, max_y=None, step_ms=12):
+    """Pure human-like pointer trajectory using Fitts duration, ease-in-out cubic, and subtle quadratic arc."""
+    dx = float(x1) - float(x0)
+    dy = float(y1) - float(y0)
+    dist = math.hypot(dx, dy)
+    cap = int(max_glide_ms or 0)
+    if cap <= 0 or dist < 2.0:
+        return [(float(x1), float(y1))], 0
+    fitts_ms = 110.0 + 85.0 * math.log2(1.0 + dist / 32.0)
+    duration_ms = max(90, min(cap, int(round(fitts_ms))))
+    steps = max(2, min(48, int(round(duration_ms / max(8, step_ms)))))
+    nx, ny = -dy / dist, dx / dist
+    sign = 1.0 if ((int(round(x0 + y0 + x1 + y1)) & 1) == 0) else -1.0
+    arc = min(22.0, dist * 0.045) * sign
+    points = []
+    for i in range(1, steps):
+        t = i / steps
+        e = (4.0 * t * t * t) if t < 0.5 else (1.0 - ((-2.0 * t + 2.0) ** 3) / 2.0)
+        offset = 4.0 * t * (1.0 - t) * arc
+        px = float(x0) + dx * e + nx * offset
+        py = float(y0) + dy * e + ny * offset
+        if max_x is not None:
+            px = max(min_x, min(max_x, px))
+        if max_y is not None:
+            py = max(min_y, min(max_y, py))
+        points.append((px, py))
+    points.append((float(x1), float(y1)))
+    return points, duration_ms
+
+
 def _get_atspi():
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) and os.environ.get('ECHOFLOW_FORCE_ATSPI') != '1':
         return None
@@ -233,6 +263,8 @@ class Desktop:
         self._aborted_by_user = False
         self._ignore_space_until = 0.0
         self._held_keys = []
+        self._held_buttons = set()
+        self._last_pointer = None
         self._stdout_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self.last_thumbs = {}
@@ -1071,13 +1103,76 @@ class Desktop:
             raise ValueError('Coordinates outside the selected monitor screenshot')
         return monitor
 
-    def move(self, x, y, index=None):
+    def _monitor_for_global_point(self, gx, gy, fallback_idx):
+        for idx, m in enumerate(self.monitors):
+            pos = m.get('position')
+            if not pos:
+                continue
+            mx, my = pos
+            mw, mh = m['size']
+            if mx <= gx < mx + mw and my <= gy < my + mh:
+                return idx, gx - mx, gy - my
+        m = self.monitors[fallback_idx]
+        pos = m.get('position') or (0, 0)
+        mw, mh = m['size']
+        lx = max(0.0, min(float(mw - 1), gx - pos[0]))
+        ly = max(0.0, min(float(mh - 1), gy - pos[1]))
+        return fallback_idx, lx, ly
+
+    def move(self, x, y, index=None, glide_ms=0, native=False):
         if index is None:
             index = self.selected
-        monitor = self.validate_point(index, x, y)
-        w, h = self.coord(monitor)
-        self.notify('NotifyPointerMotionAbsolute', 'udd',
-                    [monitor['node'], x*monitor['size'][0]/w, y*monitor['size'][1]/h])
+        if native:
+            monitor = self.select(index)
+            nw, nh = monitor['pixels']
+            px = max(0.0, min(float(nw - 1), float(x)))
+            py = max(0.0, min(float(nh - 1), float(y)))
+            lx = px * monitor['size'][0] / nw
+            ly = py * monitor['size'][1] / nh
+        else:
+            monitor = self.validate_point(index, x, y)
+            w, h = self.coord(monitor)
+            lx = float(x) * monitor['size'][0] / w
+            ly = float(y) * monitor['size'][1] / h
+
+        lx = max(0.0, min(float(monitor['size'][0] - 1), lx))
+        ly = max(0.0, min(float(monitor['size'][1] - 1), ly))
+        cap_ms = int(glide_ms or 0)
+        prev = self._last_pointer
+        if cap_ms > 0 and prev is not None and not self._aborted_by_user and not self._abort_file_exists():
+            prev_idx, prev_lx, prev_ly = prev
+            if prev_idx == index:
+                mw, mh = monitor['size']
+                pts, dur_ms = plan_glide_points(prev_lx, prev_ly, lx, ly, cap_ms, 0.0, 0.0, float(mw - 1), float(mh - 1))
+                if len(pts) > 1 and dur_ms > 0:
+                    step_s = (dur_ms / 1000.0) / len(pts)
+                    for gx, gy in pts[:-1]:
+                        if self._aborted_by_user or self._abort_file_exists():
+                            break
+                        self.notify('NotifyPointerMotionAbsolute', 'udd', [monitor['node'], gx, gy])
+                        if self._sleep_abortable(step_s):
+                            break
+            elif 0 <= prev_idx < len(self.monitors):
+                pm = self.monitors[prev_idx]
+                ppos = pm.get('position')
+                dpos = monitor.get('position')
+                if ppos and dpos:
+                    gx0, gy0 = ppos[0] + prev_lx, ppos[1] + prev_ly
+                    gx1, gy1 = dpos[0] + lx, dpos[1] + ly
+                    pts, dur_ms = plan_glide_points(gx0, gy0, gx1, gy1, cap_ms)
+                    if len(pts) > 1 and dur_ms > 0:
+                        step_s = (dur_ms / 1000.0) / len(pts)
+                        for gx, gy in pts[:-1]:
+                            if self._aborted_by_user or self._abort_file_exists():
+                                break
+                            midx, mlx, mly = self._monitor_for_global_point(gx, gy, index)
+                            self.notify('NotifyPointerMotionAbsolute', 'udd', [self.monitors[midx]['node'], mlx, mly])
+                            if self._sleep_abortable(step_s):
+                                break
+
+        if not self._aborted_by_user and not self._abort_file_exists():
+            self.notify('NotifyPointerMotionAbsolute', 'udd', [monitor['node'], lx, ly])
+            self._last_pointer = (index, lx, ly)
 
     def _renew_ignore_space(self, duration=0.45):
         self._ignore_space_until = max(self._ignore_space_until, time.monotonic() + duration)
@@ -1098,6 +1193,14 @@ class Desktop:
                 self._held_keys.append(sym)
         elif sym in self._held_keys:
             self._held_keys.remove(sym)
+
+    def release_all_buttons(self):
+        for btn in list(self._held_buttons):
+            try:
+                self.notify('NotifyPointerButton', 'iu', [btn, 0])
+            except Exception:
+                pass
+        self._held_buttons.clear()
 
     def release_all_keys(self):
         for sym in list(reversed(self._held_keys)):
@@ -1293,6 +1396,7 @@ class Desktop:
                     'elementsCount': len(extracted['elements']), 'windowTitle': extracted['windowTitle']}
         if action == 'screenshot' and a.get('marks') and (not self.has_last_elements or self.last_elements_monitor != self.selected):
             self.extract_elements(None)
+        glide_ms = int(a.get('glideMs') or 0)
         if action == 'click_mark':
             mark = a.get('mark')
             if mark is None:
@@ -1306,15 +1410,16 @@ class Desktop:
                 raise ValueError(f'Mark {mark_num} out of range (1..{len(self.last_elements)})')
             self.select(self.last_elements_monitor)
             target_el = self.last_elements[mark_num - 1]
-            mon = self.monitors[self.last_elements_monitor]
-            nw, nh = mon['pixels']
             cx, cy = target_el['center']['x'], target_el['center']['y']
-            self.notify('NotifyPointerMotionAbsolute', 'udd', [mon['node'], cx * mon['size'][0] / nw, cy * mon['size'][1] / nh])
+            self.move(cx, cy, self.last_elements_monitor, glide_ms=glide_ms, native=True)
+            self._held_buttons.add(272)
             self.notify('NotifyPointerButton', 'iu', [272, 1])
             try:
-                time.sleep(.02)
+                self._sleep_abortable(.02)
             finally:
-                self.notify('NotifyPointerButton', 'iu', [272, 0])
+                self._held_buttons.discard(272)
+                if self.session is not None:
+                    self.notify('NotifyPointerButton', 'iu', [272, 0])
             extra = {'target': {'name': target_el['name'], 'controlType': target_el['controlType'],
                                 'automationId': target_el['automationId'], 'windowTitle': self.last_elements_window_title}}
         if action == 'drag':
@@ -1322,26 +1427,32 @@ class Desktop:
             self.validate_point(a.get('toMonitor', origin), a['toX'], a['toY'])
             self.select(origin)
         if action in ('click', 'double_click', 'right_click', 'move', 'drag') or (action == 'scroll' and 'x' in a and 'y' in a):
-            self.move(a['x'], a['y'])
+            self.move(a['x'], a['y'], glide_ms=glide_ms)
         hold_ms = 0
         if action in ('click', 'double_click', 'right_click', 'drag'):
             button = 273 if action == 'right_click' else 272
             for _ in range(2 if action == 'double_click' else 1):
+                self._held_buttons.add(button)
                 self.notify('NotifyPointerButton', 'iu', [button, 1])
                 try:
                     if action == 'drag':
                         # Activate the client's/compositor's drag threshold before crossing streams.
-                        time.sleep(.03)
+                        if self._sleep_abortable(.03):
+                            break
                         w, _ = self.coord(self.monitors[self.selected])
                         nudge = 8 if a['x'] + 8 < w else -min(8, a['x'])
-                        self.move(a['x'] + nudge, a['y'])
-                        time.sleep(.05)
-                        self.move(a['toX'], a['toY'], a.get('toMonitor', self.selected))
-                        time.sleep(.05)
+                        self.move(a['x'] + nudge, a['y'], glide_ms=min(glide_ms, 80) if glide_ms > 0 else 0)
+                        if self._sleep_abortable(.04):
+                            break
+                        self.move(a['toX'], a['toY'], a.get('toMonitor', self.selected), glide_ms=glide_ms)
+                        if self._sleep_abortable(.04):
+                            break
                     else:
-                        time.sleep(.02)
+                        self._sleep_abortable(.02)
                 finally:
-                    self.notify('NotifyPointerButton', 'iu', [button, 0])
+                    self._held_buttons.discard(button)
+                    if self.session is not None:
+                        self.notify('NotifyPointerButton', 'iu', [button, 0])
         elif action == 'type':
             if a.get('clearFirst'):
                 self.chord([0xffe3, 0x61])
@@ -1445,7 +1556,9 @@ class Desktop:
         with self._close_lock:
             should_notify = self._notify_on_close
             self._notify_on_close = False
+            self.release_all_buttons()
             self.release_all_keys()
+            self._last_pointer = None
             self._stop_overlay()
             for monitor in self.monitors:
                 if monitor.get('pipeline'):

@@ -1,8 +1,8 @@
-use windows::Win32::Foundation::GetLastError;
+use windows::Win32::Foundation::{GetLastError, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
 
 pub const LEFTDOWN: u32 = 0x0002;
 pub const LEFTUP: u32 = 0x0004;
@@ -59,6 +59,37 @@ pub fn release_held_inputs() {
 
 pub fn set_cursor(x: i32, y: i32) -> Result<(), String> {
     unsafe { SetCursorPos(x, y) }.map_err(|_| format!("SetCursorPos({x}, {y}) failed (Win32 error {})", unsafe { GetLastError() }.0))
+}
+
+pub fn get_cursor() -> Option<(i32, i32)> {
+    let mut pt = POINT::default();
+    if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+        Some((pt.x, pt.y))
+    } else {
+        None
+    }
+}
+
+/// RAII guard that guarantees mouse button up on drop/early-return.
+pub struct HeldMouseButton(u32);
+
+impl HeldMouseButton {
+    pub fn press(down_flag: u32, up_flag: u32) -> Result<Self, String> {
+        send(&[mouse(down_flag, 0)], false)?;
+        Ok(Self(up_flag))
+    }
+
+    pub fn release(self) -> Result<(), String> {
+        let up = self.0;
+        std::mem::forget(self);
+        send(&[mouse(up, 0)], false)
+    }
+}
+
+impl Drop for HeldMouseButton {
+    fn drop(&mut self) {
+        let _ = send(&[mouse(self.0, 0)], true);
+    }
 }
 
 /// One down/up pair per UTF-16 unit (KEYEVENTF_UNICODE); newline becomes VK_RETURN. 128 events per SendInput.

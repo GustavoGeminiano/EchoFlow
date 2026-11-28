@@ -91,6 +91,8 @@ function validateSingleActionFields(
     timeoutMs?: number;
     minChangedPct?: number;
     stableMs?: number;
+    smooth?: boolean;
+    glideMs?: number;
   },
   ctx: z.RefinementCtx,
 ) {
@@ -121,6 +123,9 @@ function validateSingleActionFields(
     if (a.stableMs !== undefined && a.condition !== 'screen_stable' && a.condition !== 'region_stable') ctx.addIssue({ code: 'custom', path: ['stableMs'], message: 'stableMs is only valid for screen_stable and region_stable' });
   }
   if (a.marks !== undefined && a.action !== 'screenshot' && a.action !== 'elements') ctx.addIssue({ code: 'custom', path: ['marks'], message: 'marks is only valid for screenshot and elements' });
+  const isPointerAction = ['move', 'click', 'double_click', 'right_click', 'click_mark', 'drag', 'scroll'].includes(a.action);
+  if (a.smooth !== undefined && !isPointerAction) ctx.addIssue({ code: 'custom', path: ['smooth'], message: 'smooth is only valid for pointer actions' });
+  if (a.glideMs !== undefined && !isPointerAction) ctx.addIssue({ code: 'custom', path: ['glideMs'], message: 'glideMs is only valid for pointer actions' });
   if (a.action === 'type') required.push('text');
   if (a.action === 'key') required.push('keys');
   if (a.action === 'note') required.push('note');
@@ -151,6 +156,8 @@ export const desktopStepSchema = z.object({
   timeoutMs: z.number().int().min(200).max(30000).optional(),
   minChangedPct: z.number().finite().min(0.1).max(100).optional(),
   stableMs: z.number().int().min(100).max(5000).optional(),
+  smooth: z.boolean().optional(),
+  glideMs: z.number().int().min(0).max(1500).optional(),
   note: z.string().max(400).optional(),
 }).superRefine((a, ctx) => validateSingleActionFields(a, ctx));
 
@@ -185,6 +192,8 @@ export const desktopSchema = z.object({
   timeoutMs: z.number().int().min(200).max(30000).optional(),
   minChangedPct: z.number().finite().min(0.1).max(100).optional(),
   stableMs: z.number().int().min(100).max(5000).optional(),
+  smooth: z.boolean().optional(),
+  glideMs: z.number().int().min(0).max(1500).optional(),
   note: z.string().max(400).optional(),
   steps: z.array(desktopStepSchema).min(1).max(5).optional(),
 }).superRefine((a, ctx) => {
@@ -476,6 +485,20 @@ export class DesktopSession {
     };
   }
 
+  private mouseDefaults(action: { action: string; x?: number; y?: number; smooth?: boolean; glideMs?: number }) {
+    const isPointer = ['move', 'click', 'double_click', 'right_click', 'click_mark', 'drag'].includes(action.action)
+      || (action.action === 'scroll' && action.x !== undefined && action.y !== undefined);
+    if (!isPointer) return {};
+    if (action.smooth === false) return { glideMs: 0 };
+    if (action.glideMs !== undefined) return { glideMs: action.glideMs };
+    const envFlag = (this.workerEnv?.ECHOFLOW_MOUSE_GLIDE ?? process.env.ECHOFLOW_MOUSE_GLIDE ?? '').trim().toLowerCase();
+    if (envFlag === '0' || envFlag === 'false' || envFlag === 'off') return { glideMs: 0 };
+    const envMs = Number.parseInt(this.workerEnv?.ECHOFLOW_MOUSE_GLIDE_MS ?? process.env.ECHOFLOW_MOUSE_GLIDE_MS ?? '', 10);
+    if (Number.isInteger(envMs) && envMs >= 0 && envMs <= 1500) return { glideMs: envMs };
+    const profileGlide = resolveProfile(this.workerEnv ?? process.env)?.mouseGlideMs;
+    return { glideMs: profileGlide ?? 360 };
+  }
+
   private getWorkingMemoryPath(): string | null {
     if (process.env.ECHOFLOW_WORKING_MEMORY_PATH?.trim()) {
       return resolve(process.env.ECHOFLOW_WORKING_MEMORY_PATH.trim());
@@ -717,6 +740,11 @@ export class DesktopSession {
             ...sub,
             ...(sub.monitor === undefined && action.monitor !== undefined ? { monitor: action.monitor } : {}),
             ...capOpts,
+            ...this.mouseDefaults({
+              ...sub,
+              smooth: sub.smooth ?? action.smooth,
+              glideMs: sub.glideMs ?? action.glideMs,
+            }),
             capture: shouldCapture,
             settleMs: sub.pauseMs ?? ((sub.action === 'wait_until' || (sub.action === 'key' && Boolean(sub.until))) ? 0 : shouldCapture ? 60 : 20),
           };
@@ -811,6 +839,7 @@ export class DesktopSession {
       const rawReply = await this.sendWorkerCommand({
         ...action,
         ...this.captureDefaults(action),
+        ...this.mouseDefaults(action),
         ...(action.includeImage === false ? { capture: false } : {}),
       });
       ensureActive();
