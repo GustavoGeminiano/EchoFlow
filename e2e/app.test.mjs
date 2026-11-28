@@ -59,7 +59,7 @@ function makeTinyPng() {
   ]);
 }
 
-test('EchoFlow app UI smoke test (headless Chromium): loads, liquid glass theme, all 5 screens render', { timeout: 60000 }, async () => {
+test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark theme, DeskLens, all 5 screens render', { timeout: 60000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'echoflow-e2e-app-'));
   const tasksDir = join(dir, 'tasks');
   const auditDir = join(dir, 'live-audit');
@@ -135,28 +135,31 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, liquid glass theme,
 
     await page.goto(app.url, { waitUntil: 'networkidle' });
 
-    // Theme checks: liquid glass (backdrop-filter blur), dark backdrop, ASCII texture
+    // Theme checks: dark ink ground (#0b0d11), hairline panels (#11141a), DeskLens active without overlapping nav
     const theme = await page.evaluate(() => {
-      const panel = document.querySelector('.glass-panel');
-      const orb = document.querySelector('.backdrop-orb');
-      const ascii = document.querySelector('#backdrop-ascii');
-      const ps = getComputedStyle(panel);
-      const os = getComputedStyle(orb);
+      const bodyStyle = getComputedStyle(document.body);
+      const barStyle = getComputedStyle(document.querySelector('.top-bar'));
+      const lens = document.querySelector('#desklens');
+      const lensTag = document.querySelector('#desklens-tag').getBoundingClientRect();
+      const navRect = document.querySelector('.screen-nav').getBoundingClientRect();
       return {
-        backdropFilter: ps.backdropFilter || ps.webkitBackdropFilter || '',
-        bodyBg: getComputedStyle(document.body).backgroundImage,
-        orbAnimation: os.animationName,
-        asciiLength: ascii?.textContent?.length ?? 0,
+        bodyBg: bodyStyle.backgroundColor,
+        barBorder: barStyle.borderBottomWidth,
+        lensOpacity: getComputedStyle(lens).opacity,
+        lensOverlapsNav: lensTag.bottom > navRect.top + 1,
+        fontFamily: bodyStyle.fontFamily,
       };
     });
-    assert.match(theme.backdropFilter, /blur\(/i);
-    assert.match(theme.bodyBg, /radial-gradient/i);
-    assert.ok(theme.asciiLength > 100);
+    assert.equal(theme.bodyBg, 'rgb(11, 13, 17)');
+    assert.equal(theme.barBorder, '1px');
+    assert.equal(theme.lensOpacity, '1');
+    assert.equal(theme.lensOverlapsNav, false);
+    assert.match(theme.fontFamily, /Archivo/i);
 
-    // prefers-reduced-motion disables orb animation
+    // prefers-reduced-motion collapses transitions
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const reducedAnim = await page.evaluate(() => getComputedStyle(document.querySelector('.backdrop-orb')).animationName);
-    assert.equal(reducedAnim, 'none');
+    const reducedDur = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector('.desklens')).transitionDuration));
+    assert.ok(Number.isFinite(reducedDur) && reducedDur <= 0.001);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // SCREEN 1: Nova tarefa
