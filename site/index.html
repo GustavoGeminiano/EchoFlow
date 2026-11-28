@@ -11,6 +11,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./motion.css">
+  <script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -21,7 +23,10 @@
     <div class="orb orb-2"></div>
     <div class="orb orb-3"></div>
     <pre class="ascii" id="ascii"></pre>
+    <pre class="ascii ascii-lit" id="ascii-lit"></pre>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- DeskLens: a borda que acende quando o agente controla a tela -->
   <div class="desklens" id="desklens" aria-hidden="true">
@@ -34,13 +39,18 @@
         <img class="brand-mark" src="./assets/logo-128.png" alt="" width="30" height="30">
         <span>EchoFlow</span>
       </a>
-      <ul class="nav-links">
+      <ul class="nav-links" id="nav-links">
         <li><a href="#motor">Como decide</a></li>
         <li><a href="#provas">Provas</a></li>
         <li><a href="#controle">Controle</a></li>
         <li><a href="#instalar">Instalar</a></li>
+        <li class="nav-pill" aria-hidden="true"></li>
       </ul>
-      <a class="btn btn-ghost btn-sm" href="https://github.com/giuliagranado/EchoFlow" rel="noopener">GitHub</a>
+      <a class="btn btn-ghost btn-sm nav-gh" href="https://github.com/giuliagranado/EchoFlow" rel="noopener">GitHub</a>
+      <button class="nav-menu" type="button" id="nav-menu" aria-expanded="false" aria-controls="nav-links" aria-label="Abrir menu">
+        <span></span><span></span>
+      </button>
+      <span class="nav-progress" id="nav-progress" aria-hidden="true"></span>
     </nav>
   </header>
 
@@ -126,7 +136,7 @@
         <div class="monitor-foot">
           <div class="controls">
             <button class="btn btn-primary btn-sm" type="button" id="run" data-run>Executar cenário</button>
-            <button class="btn btn-stop btn-sm" type="button" id="stop" disabled>Parar agora</button>
+            <button class="btn btn-stop btn-sm" type="button" id="stop" disabled aria-keyshortcuts="Escape">Parar agora <kbd>Esc</kbd></button>
           </div>
           <dl class="limits">
             <div><dt>Chamadas</dt><dd class="mono"><span id="l-calls">0</span>/100</dd></div>
@@ -212,7 +222,7 @@
     <!-- PROVAS ---------------------------------------------------------- -->
     <section class="section proof" id="provas" aria-labelledby="provas-title">
       <div class="section-head">
-        <h2 id="provas-title" class="section-title">65 de 69 execuções reais deram certo. As 4 falhas também estão no repositório.</h2>
+        <h2 id="provas-title" class="section-title"><span class="count" data-to="65">65</span> de <span class="count" data-to="69">69</span> execuções reais deram certo. As 4 falhas também estão no repositório.</h2>
         <p class="lead">Cada ponto abaixo é uma execução versionada em <code>docs/evidence/</code>, com <code>desktop.jsonl</code> e <code>report.json</code>. O resultado é conferido fora do modelo, por exemplo pelo hash SHA-256 do arquivo baixado. Passe o mouse ou o foco num ponto.</p>
       </div>
 
@@ -254,7 +264,7 @@
         <h2 id="controle-title" class="section-title">Uma sessão, do pedido de permissão até a auditoria.</h2>
         <p class="lead">O controle físico vem desligado. Cada etapa abaixo acontece em toda sessão, nessa ordem.</p>
       </div>
-      <ol class="timeline">
+      <ol class="timeline" id="timeline">
         <li class="glass">
           <h3>Você liga</h3>
           <p>Sem <code>ECHOFLOW_DESKTOP=1</code>, só a ferramenta de diagnóstico, somente leitura, existe.</p>
@@ -294,6 +304,7 @@
           <div class="tabs" role="tablist" aria-label="Sistema operacional">
             <button role="tab" id="tab-win" aria-controls="panel-win" aria-selected="true">Windows 10 e 11</button>
             <button role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" tabindex="-1">Ubuntu Wayland</button>
+            <span class="tabs-ind" aria-hidden="true"></span>
           </div>
 
           <div role="tabpanel" id="panel-win" aria-labelledby="tab-win">
