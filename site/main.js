@@ -321,6 +321,7 @@
   function setLens(mode) {
     lens.classList.remove("on", "halt");
     monitor.classList.toggle("live", mode === "on");
+    document.documentElement.classList.toggle("agent-live", mode === "on");
     if (mode === "on") { lens.classList.add("on"); lensTag.textContent = "Agente no controle, monitor 0"; }
     if (mode === "halt") { lens.classList.add("halt"); lensTag.textContent = "Parado pelo usuário"; }
   }
@@ -613,7 +614,7 @@
     ];
     const el = $("#bench");
     const w = (v) => `${Math.max(2, (Math.log10(v) + 0.3) / 3.1 * 100)}%`;
-    el.innerHTML = `<div class="bench-legend"><span><i style="background:linear-gradient(90deg,#14e2ee,#38bdf8)"></i>Rust</span><span><i style="background:rgba(255,255,255,.22)"></i>PowerShell</span></div>` +
+    el.innerHTML = `<div class="bench-legend"><span><i style="background:linear-gradient(90deg,#3df5e8,#7aa7ff)"></i>Rust</span><span><i style="background:rgba(255,255,255,.22)"></i>PowerShell</span></div>` +
       rows.map(([op, rs, ps], i) => `
         <div class="bench-row">
           <span class="op">${op}</span>

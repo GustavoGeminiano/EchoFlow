@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EchoFlow</title>
   <meta name="description" content="Servidor MCP local que deixa Antigravity, Claude Code e Codex operarem o desktop Windows e Ubuntu Wayland com consentimento, limites, parada imediata e auditoria.">
-  <meta name="theme-color" content="#060914">
-  <link rel="icon" type="image/png" href="./assets/logo-128.png">
+  <meta name="theme-color" content="#08071a">
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="apple-touch-icon" href="./assets/logo-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -36,7 +37,19 @@
   <header class="nav-wrap">
     <nav class="nav glass" aria-label="Principal">
       <a class="brand" href="#topo" aria-label="EchoFlow, início">
-        <img class="brand-mark" src="./assets/logo-128.png" alt="" width="30" height="30">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="nav-lens" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3df5e8"/><stop offset=".5" stop-color="#8c97ff"/><stop offset="1" stop-color="#f472d0"/></linearGradient>
+            <radialGradient id="nav-glow" cx="30" cy="26" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2a2366"/><stop offset="1" stop-color="#0d0c26"/></radialGradient>
+            <path id="nav-cur" d="M0 0 V21 L5.4 15.7 L9.2 23.8 L13 22 L9.2 14.1 L16.5 13.7 Z"/>
+          </defs>
+          <rect x="3.5" y="3.5" width="57" height="57" rx="16" fill="url(#nav-glow)" stroke="url(#nav-lens)" stroke-width="3"/>
+          <g stroke="#0d0c26" stroke-width="2.2" stroke-linejoin="round">
+            <g class="bm-echo e2"><use href="#nav-cur" transform="translate(12 16)" fill="#3df5e8"/></g>
+            <g class="bm-echo e1"><use href="#nav-cur" transform="translate(23 20)" fill="#8c97ff"/></g>
+            <g class="bm-cursor"><use href="#nav-cur" transform="translate(34 24)" fill="#f5f3ff"/></g>
+          </g>
+        </svg>
         <span>EchoFlow</span>
       </a>
       <ul class="nav-links" id="nav-links">
@@ -401,7 +414,7 @@ npm run diagnose</code></pre><button class="copy" type="button">Copiar</button><
   <footer class="footer">
     <div class="footer-inner">
       <div class="brand">
-        <img class="brand-mark" src="./assets/logo-128.png" alt="" width="30" height="30">
+        <img class="brand-mark" src="./assets/logo.svg" alt="" width="30" height="30">
         <span>EchoFlow v0.2.0</span>
       </div>
       <p class="dim">Grupo 6, Agentes Inteligentes e Sistemas Especialistas. Feito por Adriane da Costa, Arthur Galvão, Giulia Granado e Gustavo Geminiano. Licença MIT.</p>
