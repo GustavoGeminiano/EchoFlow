@@ -4,7 +4,7 @@
 
 - **Página pública (HTTPS, com simulação interativa):** https://giuliagranado.github.io/EchoFlow/
 - **Repositório:** https://github.com/giuliagranado/EchoFlow
-- **Release Windows nativa (worker Rust `v0.2.0`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.2.0
+- **Release Windows nativa (worker Rust `v0.3.0`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0
 
 ---
 
@@ -61,14 +61,14 @@ Pré-requisitos: **Node.js 20+** e **Git**. Na raiz do projeto:
 git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
-npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.2.0
+npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.0
 npm test                   # valida 130 testes unitários e de protocolo MCP
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 12 testes E2E em navegador isolado
 ```
 
-> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.2.0](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.2.0) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.0](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -95,6 +95,13 @@ Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), 
 ```
 
 No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
+
+## Novidades da v0.3.0
+
+- **Site público novo** ([`site/`](site/), publicado no GitHub Pages): estático e sem build, com demonstração interativa do cenário de aceitação (roteador `code`/`uia`/`vision`, trilha `desktop.jsonl`, limites e `stop`), simulador dos limiares do roteador (0,70 / 0,12), matriz das 69 execuções versionadas gerada de [docs/metricas.md](docs/metricas.md) e comparação Rust × PowerShell.
+- **Nova identidade visual** compartilhada por site, app e apresentação: paleta "eco iridescente" (ciano → pervinca → magenta sobre violeta-tinta) e logo SVG novo ([`site/assets/logo.svg`](site/assets/logo.svg)): o cursor do agente com dois ecos dentro de uma moldura DeskLens.
+- **App local (`npm run app`)**: mesma paleta, fonte e logo; a borda DeskLens acende na janela do app enquanto uma execução no desktop está ativa e pisca em vermelho no `stop`; indicador deslizante entre as telas e correção da imagem quebrada na captura ao vivo antes da primeira captura.
+- O worker Rust não mudou; a release apenas o republica com a nova versão.
 
 ## Novidades da v0.2.0
 
