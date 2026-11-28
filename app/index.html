@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
   <title>EchoFlow — Controle Observável do Computador</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='l' x1='4' y1='4' x2='60' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%233df5e8'/%3E%3Cstop offset='.5' stop-color='%238c97ff'/%3E%3Cstop offset='1' stop-color='%23f472d0'/%3E%3C/linearGradient%3E%3Cpath id='c' d='M0 0V21L5.4 15.7L9.2 23.8L13 22L9.2 14.1L16.5 13.7Z'/%3E%3C/defs%3E%3Crect x='3.5' y='3.5' width='57' height='57' rx='16' fill='%230d0c26' stroke='url(%23l)' stroke-width='3'/%3E%3Cg stroke='%230d0c26' stroke-width='2.2' stroke-linejoin='round'%3E%3Cuse href='%23c' transform='translate(12 16)' fill='%233df5e8' opacity='.45'/%3E%3Cuse href='%23c' transform='translate(23 20)' fill='%238c97ff' opacity='.8'/%3E%3Cuse href='%23c' transform='translate(34 24)' fill='%23f5f3ff'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -21,7 +25,19 @@
   <div class="app-shell">
     <header class="top-bar glass-panel">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">EF</div>
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="app-lens" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3df5e8"/><stop offset=".5" stop-color="#8c97ff"/><stop offset="1" stop-color="#f472d0"/></linearGradient>
+            <radialGradient id="app-glow" cx="30" cy="26" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2a2366"/><stop offset="1" stop-color="#0d0c26"/></radialGradient>
+            <path id="app-cur" d="M0 0 V21 L5.4 15.7 L9.2 23.8 L13 22 L9.2 14.1 L16.5 13.7 Z"/>
+          </defs>
+          <rect x="3.5" y="3.5" width="57" height="57" rx="16" fill="url(#app-glow)" stroke="url(#app-lens)" stroke-width="3"/>
+          <g stroke="#0d0c26" stroke-width="2.2" stroke-linejoin="round">
+            <g class="bm-echo e2"><use href="#app-cur" transform="translate(12 16)" fill="#3df5e8"/></g>
+            <g class="bm-echo e1"><use href="#app-cur" transform="translate(23 20)" fill="#8c97ff"/></g>
+            <use href="#app-cur" transform="translate(34 24)" fill="#f5f3ff"/>
+          </g>
+        </svg>
         <div>
           <h1 class="brand-title">EchoFlow</h1>
           <p class="brand-subtitle">Controle local observável · 127.0.0.1</p>
