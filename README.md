@@ -1,8 +1,51 @@
 # EchoFlow
 
-Servidor MCP local para o projeto EchoFlow (`TypeScript`, transporte `stdio`, ferramenta `diagnostics` e backends experimentais `browser` e `desktop` sob opt-in explícito).
+**Automação de desktop híbrida, local e auditável sob controle humano** para **Windows** e **Ubuntu Wayland**, conectando agentes de IA (**Antigravity**, **Claude Code** e **Codex**) a qualquer software via **MCP (Model Context Protocol)**.
 
-Repositório: https://github.com/giuliagranado/EchoFlow
+- **Página pública (HTTPS, com simulação interativa):** https://giuliagranado.github.io/EchoFlow/
+- **Repositório:** https://github.com/giuliagranado/EchoFlow
+- **Release Windows nativa (worker Rust `v0.3.0`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0
+
+---
+
+## O problema
+
+Equipes de operações, logística, financeiro e análise de dados ainda dependem diariamente de softwares desktop legados, planilhas (LibreOffice Calc / Excel) e relatórios (como Power BI) que **não possuem API aberta**. Hoje existem dois extremos problemáticos para automatizar essas rotinas:
+
+1. **Macros tradicionais por coordenadas fixas (`x, y`):** quebram assim que uma janela muda de posição, monitor ou escala de tela.
+2. **Agentes visuais puros sem governança:** enviam capturas inteiras a cada clique (alto custo e latência) e operam o mouse/teclado sem limites claros, sem aviso visual e sem auditoria verificável do resultado.
+
+## A solução (e para quem é)
+
+O **EchoFlow** resolve esse gargalo fornecendo um **servidor MCP local** (`TypeScript`, transporte `stdio`) aliado a um **motor híbrido (reativo + deliberativo)** e backends nativos para **Windows** (worker nativo em Rust DXGI/UIA3 com fallback PowerShell) e **Ubuntu Wayland** (`xdg-desktop-portal` + PipeWire):
+
+- **Rápido quando o alvo é conhecido (camada reativa):** executa operações diretas de arquivo/HTTP (`code`), clica por árvore de acessibilidade no Windows (`elements` / `click_mark` / `target_act`, sem gastar tokens de visão) e repete tarefas gravadas validando pré-condição visual de `128×128 px`.
+- **Inteligente quando há dúvida ou mudança de tela (camada deliberativa):** se o roteador (`scripts/executor/route.mjs`) detecta ambiguidade (`< 0.12`) ou baixa confiança (`< 0.70`), escala automaticamente para grounding visual local (ex.: Ollama `LFM3-VL-2B`) ou para o agente conectado via MCP.
+- **Controle humano e auditoria por padrão:** controle físico desligado por padrão (exige opt-in `ECHOFLOW_DESKTOP=1`), consentimento do sistema no Wayland, aviso visual nas bordas do monitor (DeskLens), limites rígidos (`5 min` / `100` chamadas / `55 s` por ação), parada imediata (`stop`) e trilha completa em `desktop.jsonl` + `report.json`.
+
+**Para quem serve:** equipes de logística, operações e dados que precisam integrar sistemas sem API, além de desenvolvedores e pesquisadores que querem dar controle de desktop seguro e auditável a agentes MCP.
+
+---
+
+## Exemplos reais de uso
+
+Todos os cenários abaixo foram executados e auditados no repositório ([docs/metricas.md](docs/metricas.md) — **69 execuções versionadas**, **65 sucessos** e **4 falhas preservadas**):
+
+1. **Fluxo completo em desktop (formulário + download CSV validado por SHA-256):**
+   - Abre sessão com consentimento, digita `EchoFlow OK`, confirma, baixa `echoflow-sample.csv`, confere o hash SHA-256 fora do modelo e reinicia a tela (`10/10` no Ubuntu com Codex, `10/10` no Windows 11 com Claude Code, `9/10` em 2 telas no Ubuntu e `9/10` no Ubuntu com Antigravity).
+   ```sh
+   # Ubuntu Wayland (1 tela):
+   ECHOFLOW_DESKTOP=1 npm run acceptance:desktop:autonomous
+
+   # Windows 11 (Claude Code):
+   npm.cmd run acceptance:claude:desktop
+   ```
+2. **Automação multi-aplicativo (CSV → LibreOffice Calc):** 48 ações integrando captura de dados e preenchimento de planilha com `5/5` totais validados automaticamente ([docs/multiapp.md](docs/multiapp.md)).
+3. **Construção e verificação de Power BI (níveis L1–L6):** `6/6` cumulativo com `13/13` verificações estruturais PBIR ([docs/powerbi-benchmark.md](docs/powerbi-benchmark.md)).
+4. **Replay resiliente de tarefas gravadas (`npm run task:replay`):** repete fluxos salvos validando recorte visual `128×128 px` e âncoras UIA com autocorreção de 1 passo (`10/10`, zero cliques na tela errada — [docs/tarefa-formato.md](docs/tarefa-formato.md)).
+5. **Execução rápida com VLM local ou API (`npm run fast:run`):** loop direto em processo com janela deslizante de imagens (`ImageHistoryBuffer`) e suporte a modelos locais como Ollama `LFM3-VL-2B` (`50/50` em `0,73 s/item` — [docs/grounding.md](docs/grounding.md)).
+
+---
 
 ## Guias principais
 
@@ -10,17 +53,22 @@ Repositório: https://github.com/giuliagranado/EchoFlow
 - **Roteiro de demonstração e entrega:** [docs/roteiro-demonstracao.md](docs/roteiro-demonstracao.md)
 - **Memória do projeto no GitHub:** [AGENTS.md](AGENTS.md) e [docs/projeto/README.md](docs/projeto/README.md) (Issues `#10`–`#27`, Milestones 1–4 e [GitHub Project](https://github.com/users/GustavoGeminiano/projects/1))
 
-## Instalar e testar (Ubuntu e Windows)
+## Como instalar e executar (Ubuntu e Windows)
 
-Instale Node.js 20 ou superior e npm. Na raiz do projeto:
+Pré-requisitos: **Node.js 20+** e **Git**. Na raiz do projeto:
 
 ```sh
-npm ci
-npm run build:win-worker   # opcional, só Windows (requer Rust); sem ele o worker PowerShell é usado
-npm test
+git clone https://github.com/giuliagranado/EchoFlow.git
+cd EchoFlow
+npm ci                     # no PowerShell Windows, use npm.cmd ci
+npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.0
+npm test                   # valida 130 testes unitários e de protocolo MCP
+npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
-npm run test:browser
+npm run test:browser       # valida 12 testes E2E em navegador isolado
 ```
+
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.0](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -28,16 +76,32 @@ Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`)
 npm start
 ```
 
-Para integrar a um cliente MCP (Codex, Antigravity ou Claude Code), aponte para `node` e para o caminho absoluto de `dist/index.js` gerado por `npm run harness:config` após `npm run build`:
+Para abrir a fixture de teste local (`http://127.0.0.1:4317`):
+
+```sh
+npm run fixture
+```
+
+Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), gere os caminhos locais com `npm run build && npm run harness:config` e configure:
 
 ```json
 {
   "command": "node",
-  "args": ["/caminho/absoluto/EchoFlow/dist/index.js"]
+  "args": ["/caminho/absoluto/EchoFlow/dist/index.js"],
+  "env": {
+    "ECHOFLOW_DESKTOP": "1"
+  }
 }
 ```
 
-No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável.
+No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
+
+## Novidades da v0.3.0
+
+- **Site público novo** ([`site/`](site/), publicado no GitHub Pages): estático e sem build, com demonstração interativa do cenário de aceitação (roteador `code`/`uia`/`vision`, trilha `desktop.jsonl`, limites e `stop`), simulador dos limiares do roteador (0,70 / 0,12), matriz das 69 execuções versionadas gerada de [docs/metricas.md](docs/metricas.md) e comparação Rust × PowerShell.
+- **Nova identidade visual** compartilhada por site, app e apresentação: paleta "eco iridescente" (ciano → pervinca → magenta sobre violeta-tinta) e logo SVG novo ([`site/assets/logo.svg`](site/assets/logo.svg)): o cursor do agente com dois ecos dentro de uma moldura DeskLens.
+- **App local (`npm run app`)**: mesma paleta, fonte e logo; a borda DeskLens acende na janela do app enquanto uma execução no desktop está ativa e pisca em vermelho no `stop`; indicador deslizante entre as telas e correção da imagem quebrada na captura ao vivo antes da primeira captura.
+- O worker Rust não mudou; a release apenas o republica com a nova versão.
 
 ## Novidades da v0.2.0
 
@@ -53,6 +117,9 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 
 - `src/server.ts`: construção do servidor e registro das ferramentas (`diagnostics`, opt-in `desktop` e `browser`).
 - `src/desktop.ts`: gerenciamento de sessão, limites (5 min / 100 chamadas / 55 s por ação), parada (`stop`) e auditoria `desktop.jsonl`.
+- `src/profiles.ts`: perfis de execução `eco`, `balanced` e `max`.
+- `scripts/executor/route.mjs` e `scripts/executor/act.mjs`: motor de decisão híbrido (`code` / `uia` / `vision`) com pontuação e detecção de ambiguidade.
+- `scripts/task.mjs`: gravação de tarefas, pré-condições visuais (`128×128 px`), replay e autocorreção.
 - `scripts/desktop/portal.py`: worker Ubuntu Wayland (`xdg-desktop-portal` `RemoteDesktop` + `ScreenCast` + PipeWire, 1 e 2 monitores).
 - `native/win-worker/`: worker Windows nativo em Rust (`echoflow-win-worker.exe`, mesmo protocolo do `windows.ps1`).
 - `scripts/desktop/windows.ps1`: worker Windows PowerShell (`win32-user32`), fallback quando o binário Rust não existe.
