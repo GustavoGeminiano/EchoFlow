@@ -22,7 +22,6 @@ const state = {
 };
 
 const els = {
-  asciiBackdrop: document.getElementById('backdrop-ascii'),
   toast: document.getElementById('toast-banner'),
   globalStatus: document.getElementById('global-status-pill'),
   navTabs: [...document.querySelectorAll('.nav-tab')],
@@ -198,26 +197,8 @@ function showToast(message, isError = false) {
   }, 5500);
 }
 
-function buildAsciiBackdrop() {
-  const glyphs = ['·', '∘', '∶', '┼', '─', '░', '╱', ' '];
-  const rows = [];
-  for (let r = 0; r < 42; r++) {
-    let line = '';
-    for (let c = 0; c < 76; c++) {
-      const idx = (r * 7 + c * 13 + (r ^ c)) % glyphs.length;
-      line += glyphs[idx];
-    }
-    rows.push(line);
-  }
-  els.asciiBackdrop.textContent = rows.join('\n');
-  const lit = document.getElementById('backdrop-ascii-lit');
-  if (lit) lit.textContent = els.asciiBackdrop.textContent;
-}
-
-/* Motion layer shared with site/: DeskLens, tab indicator, ripple, sheen, ASCII spotlight. */
+/* DeskLens feedback (matches site/ .lens) */
 const motion = {
-  reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-  fine: matchMedia('(hover: hover) and (pointer: fine)').matches,
   live: false,
 };
 
@@ -232,79 +213,14 @@ function setAgentLive(live, monitorLabel) {
 function flashHalt() {
   const lens = document.getElementById('desklens');
   const tag = document.getElementById('desklens-tag');
-  const shell = document.querySelector('.app-shell');
   if (!lens) return;
+  document.documentElement.classList.add('agent-halt');
   lens.classList.add('halt');
   if (tag) tag.textContent = 'Parado pelo usuário';
-  shell?.classList.remove('halted');
-  void shell?.offsetWidth;
-  shell?.classList.add('halted');
-  setTimeout(() => lens.classList.remove('halt'), 1100);
-}
-
-function placeNavIndicator() {
-  const nav = document.querySelector('.screen-nav');
-  const active = nav?.querySelector('.nav-tab.is-active');
-  if (!nav || !active) return;
-  let ind = nav.querySelector('.nav-ind');
-  if (!ind) {
-    ind = document.createElement('span');
-    ind.className = 'nav-ind';
-    ind.setAttribute('aria-hidden', 'true');
-    nav.prepend(ind);
-    nav.classList.add('has-nav-ind');
-  }
-  ind.style.width = `${active.offsetWidth}px`;
-  ind.style.height = `${active.offsetHeight}px`;
-  ind.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
-}
-
-function initMotion() {
-  placeNavIndicator();
-  addEventListener('resize', placeNavIndicator);
-  document.fonts?.ready.then(placeNavIndicator);
-
-  document.addEventListener('pointerdown', event => {
-    const btn = event.target.closest('.btn');
-    if (!btn || btn.disabled || motion.reduced) return;
-    const rect = btn.getBoundingClientRect();
-    const dot = document.createElement('span');
-    dot.className = 'ripple';
-    dot.style.left = `${event.clientX - rect.left}px`;
-    dot.style.top = `${event.clientY - rect.top}px`;
-    btn.appendChild(dot);
-    dot.addEventListener('animationend', () => dot.remove());
-  });
-
-  if (motion.reduced || !motion.fine) return;
-  for (const el of document.querySelectorAll('.glass-panel, .glass-card')) {
-    el.classList.add('has-sheen');
-    el.addEventListener('pointermove', event => {
-      const rect = el.getBoundingClientRect();
-      el.style.setProperty('--gx', `${event.clientX - rect.left}px`);
-      el.style.setProperty('--gy', `${event.clientY - rect.top}px`);
-      el.style.setProperty('--go', '1');
-    });
-    el.addEventListener('pointerleave', () => el.style.setProperty('--go', '0'));
-  }
-  const lit = document.getElementById('backdrop-ascii-lit');
-  if (!lit) return;
-  let frame = 0;
-  let cx = -999;
-  let cy = -999;
-  addEventListener('pointermove', event => {
-    cx = event.clientX;
-    cy = event.clientY;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const rect = lit.getBoundingClientRect();
-      lit.style.setProperty('--px', `${cx - rect.left}px`);
-      lit.style.setProperty('--py', `${cy - rect.top}px`);
-      lit.classList.add('on');
-    });
-  }, { passive: true });
-  document.addEventListener('pointerleave', () => lit.classList.remove('on'));
+  setTimeout(() => {
+    lens.classList.remove('halt');
+    document.documentElement.classList.remove('agent-halt');
+  }, 1100);
 }
 
 function setScreen(screenName, { focusHeading = false } = {}) {
@@ -331,7 +247,6 @@ function setScreen(screenName, { focusHeading = false } = {}) {
   if (screenName === 'live' || screenName === 'saved' || screenName === 'memories') {
     togglePreflightDrawer(false, { restoreFocus: false });
   }
-  placeNavIndicator();
   if (screenName === 'saved') {
     loadSavedTasks().catch(err => showToast(err.message, true));
   }
@@ -1554,7 +1469,7 @@ async function loadSavedTasks() {
 
   if (state.tasks.length === 0) {
     const empty = document.createElement('div');
-    empty.className = 'glass-card empty-card';
+    empty.className = 'panel empty-card';
     const p = document.createElement('p');
     p.textContent = 'Nenhuma automação salva ainda. Execute uma tarefa e clique em "Salvar automação".';
     const btn = document.createElement('button');
@@ -1569,7 +1484,7 @@ async function loadSavedTasks() {
 
   for (const task of state.tasks) {
     const card = document.createElement('article');
-    card.className = 'glass-card task-card';
+    card.className = 'panel task-card';
 
     const body = document.createElement('div');
     const meta = document.createElement('div');
@@ -1972,9 +1887,7 @@ function wireEvents() {
 }
 
 async function init() {
-  buildAsciiBackdrop();
   wireEvents();
-  initMotion();
   await Promise.allSettled([loadPreflight({ isInitial: true }), loadMonitors({ probe: false }), loadSavedTasks()]);
 
   // Reattach to an active run if page was reloaded while a run is live.

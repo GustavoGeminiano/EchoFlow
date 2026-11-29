@@ -12,16 +12,24 @@ import { gradeDualHarnessDesktop, gradeHarnessDesktop, sliceNewAuditRecords } fr
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 /** Builds the objective prompt for an interactive desktop harness session. */
-export function buildInteractiveDesktopPrompt({ dual = false, harnessName = 'antigravity' } = {}) {
+export function buildInteractiveDesktopPrompt({ dual = false, harnessName = 'antigravity', platform = process.platform } = {}) {
+  const isWin = platform === 'win32';
+  const osLabel = isWin ? 'Windows' : 'Ubuntu';
   const scope = dual
-    ? 'This is a real two-monitor EchoFlow acceptance run on Ubuntu, not a coding task. Two local fixture windows are already visible, one on EACH physical monitor, labelled with their screen connector names. Goal: in BOTH windows separately, fill the confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download that window\'s sample CSV through its visible link, then reset and observe the empty initial state. Finally call action="stop" on echoflow desktop MCP.'
-    : 'This is a real-desktop EchoFlow acceptance run on Ubuntu, not a coding task. The visible local EchoFlow fixture is already open. Goal: fill its confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download the sample CSV using its visible link, then reset and observe the empty initial state. Finally call action="stop" on echoflow desktop MCP.';
+    ? `This is a real two-monitor EchoFlow acceptance run on ${osLabel}, not a coding task. Two local fixture windows are already visible, one on EACH physical monitor, labelled with their screen connector names. Goal: in BOTH windows separately, fill the confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download that window's sample CSV through its visible link, then reset and observe the empty initial state. Finally call action="stop" on echoflow desktop MCP.`
+    : `This is a real-desktop EchoFlow acceptance run on ${osLabel}, not a coding task. The visible local EchoFlow fixture is already open. Goal: fill its confirmation field with exactly EchoFlow OK, confirm and observe the visible success, download the sample CSV using its visible link, then reset and observe the empty initial state. Finally call action="stop" on echoflow desktop MCP.`;
 
   const multiNote = dual
     ? ' A monitor ID is session-local; coordinates belong to its screenshot. Use select_monitor or pass monitor only AFTER action="open" succeeds.'
     : '';
+  const openNote = isWin
+    ? 'Always call action="open" FIRST before list_monitors, select_monitor, or any other action; open initializes the Windows session and returns the monitors list and initial screenshot.'
+    : 'Always call action="open" FIRST before list_monitors, select_monitor, or any other action; open triggers the Ubuntu portal dialog and returns the authorized monitors list and initial screenshot.';
+  const humanNote = isWin
+    ? 'The human will not perform the task; keep mouse and keyboard free.'
+    : 'Human interaction is limited to accepting the Ubuntu portal permission dialog; the human will not perform the task.';
 
-  return `${scope} Use ONLY echoflow desktop MCP (${harnessName} session). Do not use shell, file tools, browsers/DOM tools, web search, other MCP servers or subagents. Always call action="open" FIRST before list_monitors, select_monitor, or any other action; open triggers the Ubuntu portal dialog and returns the authorized monitors list and initial screenshot.${multiNote} Choose your own actions and coordinates from the screenshots you receive; none are predetermined. Selecting a monitor does not focus a window: click the intended field before typing. Note that clicking the CSV download link in Chromium may open a download popup/bubble that absorbs the first click on the Reiniciar button; verify the screenshot after clicking Reiniciar and click Reiniciar a second time if the status has not returned to "Aguardando confirmação". Human interaction is limited to accepting the Ubuntu portal permission dialog; the human will not perform the task. Stay within the fixture window(s); if a fixture is not visible, stop and report honestly. Do not move windows, open other apps/sites or interact with personal content. Do not read artifacts or claim you verified file bytes; the outer observer checks outcomes independently. Finish with a concise truthful summary of what you observed.`;
+  return `${scope} Use ONLY echoflow desktop MCP (${harnessName} session). Do not use shell, file tools, browsers/DOM tools, web search, other MCP servers or subagents. ${openNote}${multiNote} Choose your own actions and coordinates from the screenshots you receive; none are predetermined. Selecting a monitor does not focus a window: click the intended field before typing. Note that clicking the CSV download link in Chromium may open a download popup/bubble that absorbs the first click on the Reiniciar button; verify the screenshot after clicking Reiniciar and click Reiniciar a second time if the status has not returned to "Aguardando confirmação". ${humanNote} Stay within the fixture window(s); if a fixture is not visible, stop and report honestly. Do not move windows, open other apps/sites or interact with personal content. Do not read artifacts or claim you verified file bytes; the outer observer checks outcomes independently. Finish with a concise truthful summary of what you observed.`;
 }
 
 async function readPngMetadata(auditDir, records) {
@@ -45,8 +53,11 @@ async function readPngMetadata(auditDir, records) {
 export async function runHarnessDesktopAcceptance(options = {}) {
   const dual = options.dual ?? (process.env.ECHOFLOW_DUAL_MONITOR === '1');
   const headless = options.headless ?? (process.env.ECHOFLOW_HEADLESS === '1');
-  if (!headless && process.platform !== 'linux') {
-    throw new Error('This runner has only been prepared for Ubuntu Wayland; Windows model acceptance remains pending');
+  if (!headless && !['linux', 'win32'].includes(process.platform)) {
+    throw new Error('This runner supports Ubuntu Wayland and Windows desktop only');
+  }
+  if (!headless && dual && process.platform !== 'linux') {
+    throw new Error('Dual-monitor interactive runner is currently supported on Ubuntu Wayland only');
   }
 
   const harnessName = options.harnessName ?? process.env.ECHOFLOW_HARNESS_NAME ?? 'antigravity';
@@ -112,7 +123,9 @@ export async function runHarnessDesktopAcceptance(options = {}) {
         baselineCount,
         promptFile,
         timeoutMs,
-        instruction: `Inicie o turno no ${harnessName} com o prompt salvo em promptFile e aceite o diálogo Ubuntu; esta janela aguarda até action="stop" em desktop.jsonl ou timeout.`,
+        instruction: process.platform === 'win32'
+          ? `Inicie o turno no ${harnessName} com o prompt salvo em promptFile e mantenha mouse/teclado livres; esta janela aguarda até action="stop" em desktop.jsonl ou timeout.`
+          : `Inicie o turno no ${harnessName} com o prompt salvo em promptFile e aceite o diálogo Ubuntu; esta janela aguarda até action="stop" em desktop.jsonl ou timeout.`,
       }, null, 2));
     }
 

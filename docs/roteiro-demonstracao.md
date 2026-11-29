@@ -1,97 +1,104 @@
 # Roteiro de Demonstração e Entrega (MVP-17)
 
-Documento de referência (`MVP-17`) para a apresentação técnica do **EchoFlow**, incluindo roteiro ao vivo (5–7 minutos), checklist de gravação do vídeo de reserva, resumo das métricas reais auditadas e transparência de limitações conhecidas.
+Documento de referência (`MVP-17`) atualizado para a release **`v0.3.1` (`230788d`)**, contendo o **roteiro falado cronometrado de até 3 minutos** para o vídeo oficial do **Hack Brasil 2026** (Trilha 07 — **Logística & Automação**), o roteiro estendido ao vivo (5–7 min), o resumo de métricas auditadas, limitações transparentes e o checklist oficial de submissão.
+
+- **Página pública HTTPS (sem instalação):** https://giuliagranado.github.io/EchoFlow/
+- **Repositório (Licença MIT):** https://github.com/giuliagranado/EchoFlow
+- **Release Windows nativa (`v0.3.1`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1
 
 ---
 
-## 1. Escolha de cenário e ambiente principal para demonstração
+## 1. Roteiro falado cronometrado — Vídeo oficial Hack Brasil (≤ 3 minutos)
 
-- **Ambiente principal (Ubuntu Wayland):** **Ubuntu 26.04 LTS (GNOME 50.1 / Wayland)** com `xdg-desktop-portal` + PipeWire, Node.js `v20.18.0`, usando **Codex CLI (`codex exec`)** e a fixture local `EchoFlow` (`http://127.0.0.1:<porta>/desktop`).
-- **Ambiente alternativo validado (Windows 11):** **Windows 11 (`win32-user32` + UI Automation `elements`/`marks`/`click_mark`)** com **Claude Code** (10/10 desktop e benchmark 20/20) ou **Antigravity CLI** (9/10 navegador; desktop real pendente). Veja [windows-desktop.md](windows-desktop.md) e [windows-uia.md](windows-uia.md).
-- **Cenário ao vivo:** Execução autônoma em **2 monitores físicos** (`HDMI-1` `1440×900` e `DP-1` `1360×768`) ou **1 monitor** (alternativa rápida caso o tempo de apresentação seja curto), na qual o modelo controla o desktop real exclusivamente via ferramenta MCP `desktop` (sem acesso a shell, arquivos ou DOM):
-  1. Solicita consentimento explícito ao usuário (`action="open"`) — demonstrando **segurança e controle humano**.
-  2. Em cada tela separadamente: foca o campo, digita `EchoFlow OK`, confirma, baixa `echoflow-sample.csv` (ou `sample-0.csv` / `sample-1.csv`) e reseta o formulário.
-  3. Encerra a sessão (`action="stop"`), liberando imediatamente o controle e gravando auditoria completa (`desktop.jsonl`, capturas numeradas e `report.json`).
+> **Regra do regulamento (Item 7.2):** máximo **3 minutos**, acessível **sem login** (YouTube não listado / Vimeo / Loom público, testar em aba anônima).
 
----
+### `0:00 – 0:25` | Abertura e Problema
+- **Tela:** abrir `https://giuliagranado.github.io/EchoFlow/` (mostrando o título, identidade visual e o problema).
+- **Fala sugerida:**
+  > *"Equipes de logística, operações e dados perdem horas todos os dias copiando informações entre planilhas, ERPs antigos e relatórios como o Power BI — sistemas que não têm API. Macros comuns quebram se uma janela muda de lugar, e agentes de IA sem freio são lentos, caros e perigosos. Nós criamos o **EchoFlow**."*
 
-## 2. Roteiro da demonstração ao vivo (5–7 minutos)
+### `0:25 – 1:05` | A Solução Híbrida e Segurança (DeskLens + MCP)
+- **Tela:** alternar para o app local (`npm run app` na `v0.3.1`) e destacar a arquitetura híbrida e a borda azul DeskLens.
+- **Fala sugerida:**
+  > *"O EchoFlow é um servidor MCP open-source que conecta agentes como Antigravity, Claude Code e Codex ao desktop real no Windows e no Ubuntu Wayland. Ele é híbrido: quando o alvo é claro, age em milissegundos via código direto ou botões do sistema no nosso worker nativo em Rust — sem gastar tokens de visão. Só chama IA visual quando há dúvida ou mudança de tela. E você nunca perde o controle: o modo desktop exige permissão explícita, acende uma borda azul ao redor do monitor e para na hora com o botão STOP."*
 
-### Minuto 0:00 – 1:00 | Problema e Arquitetura MCP
-- Apresentar a divisão **Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`) ↔ Backends nativos (`portal.py` / `windows.ps1`)**.
-- Destacar o princípio de segurança:
-  - Opt-in explícito (`ECHOFLOW_DESKTOP=1`); sem ele apenas `diagnostics` fica disponível.
-  - No Wayland, consentimento obrigatório via portal do sistema (`RemoteDesktop` + `ScreenCast`), limites de sessão (5 min / 100 chamadas / 55 s por ação) e botão/comando imediato `stop`.
+### `1:05 – 2:10` | Demonstração Real em Ação
+- **Tela:** executar uma demonstração real (no app local `v0.3.1`, na fixture `npm run acceptance:claude:desktop` / `acceptance:desktop:autonomous`, ou no simulador ao vivo da página HTTPS + corte rápido para um replay/evidência real no desktop com borda DeskLens).
+- **Fala sugerida:**
+  > *"Aqui vemos o EchoFlow operando na prática: ele pede consentimento, ativa a borda visual, preenche os campos, confirma a operação, baixa o arquivo e confere o resultado fora da IA via hash SHA-256. Tudo fica auditado linha a linha no `desktop.jsonl` e validado em um `report.json` independente."*
 
-### Minuto 1:00 – 2:00 | Verificação rápida e métricas
-- Mostrar no terminal que os testes automatizados passam e as métricas vêm de logs auditados:
-  ```sh
-  npm test
-  npm run metrics
-  ```
-- Mostrar rapidamente [docs/metricas.md](metricas.md): **59 execuções versionadas** (**56 sucessos** e **3 falhas preservadas**) em `docs/evidence/`, incluindo **10/10** (1 tela) e **9/10** (2 telas) no Ubuntu com Codex, e no Windows 11 **10/10** (desktop) e **10/10** (navegador) com Claude Code além de **9/10** (navegador) com Antigravity CLI.
+### `2:10 – 2:45` | Provas Auditadas e Impacto em Logística & Automação
+- **Tela:** mostrar brevemente `docs/metricas.md` e os números no site HTTPS.
+- **Fala sugerida:**
+  > *"Não é protótipo de tela: temos **69 execuções reais versionadas** — **65 sucessos** e **4 falhas preservadas** com total transparência. Alcançamos **10/10** no Ubuntu e no Windows, **20/20** no benchmark desktop, automação multi-app de CSV para LibreOffice Calc, Power BI níveis L1 a L6 verificados via PBIR, grounding visual local em `0,73 s` por item e um worker nativo em Rust até **25 vezes mais rápido** que PowerShell."*
 
-### Minuto 2:00 – 5:00 | Execução autônoma ao vivo no desktop
-- Disparar o runner autônomo (escolher **1 tela** se precisar concluir em <90 s, ou **2 telas** se houver folga de tempo):
-  ```sh
-  # Opção A — 1 tela (~60–90 s com consentimento):
-  npm run acceptance:desktop:autonomous
-
-  # Opção B — 2 telas (~90–140 s com consentimento):
-  ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:autonomous
-  ```
-- Quando surgir o diálogo do Ubuntu: selecionar a(s) tela(s), marcar **Permitir interação remota**, clicar em **Compartilhar** e **soltar mouse e teclado**.
-- Comentar ao vivo os eventos exibidos no terminal (`open`, `click`, `type`, `select_monitor`, `stop`) enquanto a fixture muda na tela.
-
-### Minuto 5:00 – 6:30 | Prova independente e auditoria (`report.json` + `desktop.jsonl`)
-- Mostrar a saída final do avaliador externo (`scripts/grade-desktop-autonomous.mjs` / `scripts/grade-dual-desktop-autonomous.mjs`):
-  - `success: true`, `onlyDesktopTools: true` (nenhum shell/DOM),
-  - confirmação `SUCESSO: EchoFlow OK`, download com hash SHA-256 exato (`id,name\n1,EchoFlow\n`), reset observado e janelas mantidas em seus monitores.
-
-### Plano B em caso de falha ou lentidão ao vivo
-- Se o diálogo expirar (45 s) ou a rede/API do modelo oscilar, **não improvisar cliques manuais na fixture**: acionar o vídeo de reserva pré-gravado e exibir o `report.json` e `desktop.jsonl` versionados em [evidências de 2 telas](evidence/codex-dual-monitor-repeatability-ubuntu/README.md).
+### `2:45 – 3:00` | Encerramento e Chamada
+- **Tela:** voltar para `https://giuliagranado.github.io/EchoFlow/` + URL `github.com/giuliagranado/EchoFlow`.
+- **Fala sugerida:**
+  > *"O EchoFlow é 100% gratuito sob licença MIT, instala em menos de 3 minutos e já está pronto para testar agora mesmo no nosso link público. Obrigado!"*
 
 ---
 
-## 3. Checklist do vídeo de reserva (pré-gravado)
+## 2. Roteiro da demonstração ao vivo estendida (5–7 minutos — Final presencial)
 
-Antes do evento, gravar um vídeo de backup sem cortes enganosos seguindo todos os itens abaixo:
-- [ ] **Privacidade limpa:** fechar abas pessoais, mensageiros e notificações (`Não perturbe` ativado no GNOME); mostrar apenas terminal + janelas da fixture EchoFlow.
-- [ ] **Resolução legível:** gravar em `1440×900` (ou `1920×1080` / `1080p`), fonte do terminal ≥ 14 pt para leitura dos logs MCP.
-- [ ] **Sequência completa sem edição de resultado:**
-  1. Mostrar `git status` limpo e `npm test` passando.
-  2. Iniciar `ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:autonomous` (ou monitor único).
-  3. Capturar o diálogo de consentimento do Ubuntu sendo aceito pelo operador e as mãos fora do mouse/teclado.
-  4. Mostrar a execução completa nas duas janelas (`EchoFlow OK`, download CSV, `Reiniciar`) até `stop`.
-  5. Abrir o `report.json` final exibindo `success: true` e todos os critérios `true`.
-- [ ] **Reprodução offline testada:** conferir áudio/vídeo em reprodutor local sem depender de internet no momento da apresentação.
+1. **0:00 – 1:00 | Problema e Arquitetura MCP (`v0.3.1`):** divisão Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`, `src/profiles.ts`) ↔ Backends nativos (`native/win-worker/` Rust DXGI/UIA3 + `windows.ps1` fallback; `scripts/desktop/portal.py` Ubuntu Wayland).
+2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`12/12`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
+3. **2:00 – 5:00 | Execução autônoma ao vivo:**
+   ```sh
+   # Ubuntu — 1 tela ou 2 telas:
+   ECHOFLOW_DESKTOP=1 npm run acceptance:desktop:autonomous
+   ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:autonomous
+
+   # Windows 11 — Claude Code ou App local v0.3.1:
+   npm.cmd run acceptance:claude:desktop
+   npm.cmd run app
+   ```
+4. **5:00 – 6:30 | Auditoria independente (`report.json` + `desktop.jsonl`):** exibir `success: true`, `onlyDesktopTools: true` e SHA-256 exato.
+5. **Plano B:** em caso de oscilação de rede/API ao vivo, abrir o vídeo de reserva offline e as evidências versionadas em [evidências de 2 telas](evidence/codex-dual-monitor-repeatability-ubuntu/README.md).
 
 ---
 
-## 4. Métricas esperadas e evidências auditadas
+## 3. Métricas auditadas (`v0.3.1`)
 
 Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md)):
 
-| Bateria / Evidência | Plataforma / Harness | Resultado | Latência média MCP pós-`open` | Observações registradas |
+| Bateria / Evidência | Plataforma / Harness | Resultado | Latência média MCP pós-`open` | Observações |
 | --- | --- | --- | ---: | --- |
-| Suíte guiada `1x` e `1.25x` (`desktop-acceptance`) | Ubuntu Wayland (`HDMI-1`) | **20/20 alvos** em ambas | `253 ms` (`1x`) / `261 ms` (`1.25x`) | 40/40 ações pós-`open` < 1 s; escala `1.25` restaurada ao fim |
-| Suíte guiada multi-monitor (`desktop-multimonitor-acceptance`) | Ubuntu Wayland (`HDMI-1` + `DP-1`) | **20/20 alvos por tela** + arraste entre telas | `~250 ms` | Bloqueio pós-`stop` validado ([evidências](evidence/ubuntu-multimonitor/README.md)) |
-| Repetibilidade autônoma — 1 tela | Ubuntu Wayland + Codex CLI | **10/10 sucessos** | `234–266 ms` | Meta ≥ 9/10 atingida ([detalhes](evidence/codex-desktop-repeatability-ubuntu/README.md)) |
-| Repetibilidade autônoma — 2 telas | Ubuntu Wayland + Codex CLI | **9/10 sucessos** | `207–352 ms` | Tentativa 10 falhou por `HDMI-1` encoberta (preservada); 158 MCP OK / 11 erros ([detalhes](evidence/codex-dual-monitor-repeatability-ubuntu/README.md)) |
-| Fluxo navegador (`playwright-browser`) | Ubuntu + Codex (`app-server` e `exec`) | Aprovado | `137–253 ms` | Bloqueio pré-`auth` preservado separado ([evidência](codex-autonomous.md)) |
-| Suíte guiada Windows 11 (`100%` e `150%`, 2 telas) | Windows 11 (`win32-user32`) | **20/20 alvos por tela** | `299–300 ms` | Captura física `per-monitor-v2` em monitor 0 (1x) e monitor 1 (1,5x) |
-| Repetibilidade autônoma desktop Windows 11 | Windows 11 + Claude Code (`claude-sonnet-5-5`) | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 (10 rodadas independentes via `win32-user32`) |
-| Repetibilidade navegador isolado Windows 11 | Windows 11 + Claude Code (`claude-sonnet-5-5`) | **10/10 sucessos** | `107–123 ms` | Custo total US$ 0,66 (`playwright-browser`) |
-| Repetibilidade navegador isolado Windows 11 | Windows 11 + Antigravity CLI (`gemini-3.8-flash-low`) | **9/10 sucessos** | `90–112 ms` | Tentativa 8 falha preservada; meta ≥ 9/10 atingida |
+| Suíte guiada `1x` e `1.25x` | Ubuntu Wayland (`HDMI-1`) | **20/20 alvos** em ambas | `253–261 ms` | 40/40 ações < 1 s |
+| Multi-monitor (`HDMI-1` + `DP-1`) | Ubuntu Wayland | **20/20 alvos/tela** + arraste | `~250 ms` | Bloqueio pós-`stop` validado ([evidências](evidence/ubuntu-multimonitor/README.md)) |
+| Repetibilidade autônoma — 1 tela | Ubuntu Wayland + Codex CLI | **10/10 sucessos** | `234–266 ms` | [detalhes](evidence/codex-desktop-repeatability-ubuntu/README.md) |
+| Repetibilidade autônoma — 2 telas | Ubuntu Wayland + Codex CLI | **9/10 sucessos** | `207–352 ms` | Tentativa 10 falha preservada ([detalhes](evidence/codex-dual-monitor-repeatability-ubuntu/README.md)) |
+| Repetibilidade autônoma — 1 tela | Ubuntu Wayland + Antigravity CLI | **9/10 sucessos** | `247–269 ms` | Tentativa 5 falha preservada |
+| Repetibilidade autônoma desktop | Windows 11 + Claude Code | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 |
+| Navegador isolado | Windows 11 + Claude / Antigravity | **10/10** / **9/10** | `90–123 ms` | `playwright-browser` |
 
-Provas complementares integradas no Windows 11 ([PR #31](https://github.com/giuliagranado/EchoFlow/pull/31)/[#32](https://github.com/giuliagranado/EchoFlow/pull/32) e [PR #34](https://github.com/giuliagranado/EchoFlow/pull/34)): benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc com 48 ações e 5 totais conferidos ([multiapp.md](multiapp.md)), Power BI **L1–L6** com verificador PBIR (**6/6** cumulativo, 13/13 checks PBIR, [powerbi-benchmark.md](powerbi-benchmark.md)), replay v3 com precondição de crop 128 px (**10/10**, zero cliques na tela errada, [evidência](evidence/task-replay-desktop-windows)) e grounding local via Ollama `LFM3-VL-2B` **50/50** em `0,73 s/item` + conjunto `grounding-hard` de 60 itens e avaliação ao vivo **25/25** ([grounding.md](grounding.md)).
+**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), Power BI **L1–L6** PBIR (**6/6**, `13/13` checks, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.1` validado com `SHA-256` (`2,6–25×` mais rápido que PowerShell).
 
 ---
 
-## 5. Limitações conhecidas e transparência técnica
+## 4. Limitações conhecidas e transparência técnica
 
-1. **Matriz de aceitação em andamento (`MVP-15`):** duas combinações desktop atingiram ≥ 9/10 (**Codex + Ubuntu** 10/10 em 1 tela e 9/10 em 2 telas; **Claude Code + Windows 11** 10/10) e **Antigravity + Windows** atingiu 9/10 no navegador; seguem pendentes Antigravity desktop (Windows e Ubuntu), Claude Code desktop (Ubuntu) e execução física do Codex no Windows (Codex mantido ativo no escopo do MVP, não legado).
-2. **Validação física no Windows em duas máquinas:** além das baterias no Windows 11 (Arthur Galvão), a máquina Windows de Giulia Granado (`win32 x64`, Node `v24.18.0`) validou `npm test` (`86/86`), `npm run test:browser` (`9/9`) e captura/UIA ao vivo (`test/windows-worker.test.mjs`, `2/2` em PowerShell interativo); GDI `CopyFromScreen` exige sessão de usuário interativa (falha em sandboxes isolados) e UAC elevado segue fora de escopo.
-3. **Pendências técnicas preservadas:** escala mista física em 2 telas no Ubuntu e AT-SPI no Ubuntu (UIA `elements`/`marks`/`click_mark` é exclusivo do Windows). Power BI L4–L6 foi posteriormente concluído e validado no Windows 11 ([PR #34](https://github.com/giuliagranado/EchoFlow/pull/34)).
-4. **Escopo controlado pela fixture:** janelas encobertas no Ubuntu não são trazidas à frente automaticamente; no Windows há suporte auxiliar via `scripts/desktop/win-raise.ps1 -Once`.
-5. **Governança e revisão:** revisão independente do PR #31/#32 registrada por Giulia Granado (Issues `#10`, `#11`, `#14`, `#15`, `#17`–`#20` em `status:revisao`); faltam aprovação formal da equipe em [decisoes.md](decisoes.md) (`MVP-04`/`MVP-05`), gravação do vídeo de reserva e fechamento formal das sprints.
+1. **Escopo MVP formalizado ([docs/decisoes.md](decisoes.md)):** todos os 3 harnesses (**Codex**, **Claude Code** e **Antigravity**) estão validados em execução real; as 3 combinações cruzadas restantes da matriz 6×10 (**Codex + Windows**, **Claude Code + Ubuntu** e bateria 10× **Antigravity desktop + Windows**) foram formalmente movidas para backlog pós-Hack Brasil.
+2. **Acessibilidade no Linux:** UI Automation (`elements`/`marks`/`click_mark`) está disponível no Windows (Rust UIA3 / PowerShell); no Ubuntu Wayland o controle usa visão computacional (evolução futura: AT-SPI).
+3. **Limites de ambiente:** GDI `CopyFromScreen` / `BitBlt` exige sessão interativa de usuário no Windows; janelas elevadas (UAC) ficam fora de escopo por segurança; escala mista física entre 2 telas no Ubuntu segue registrada como limitação conhecida.
+
+---
+
+## 5. Checklist oficial de entrega — Hack Brasil 2026
+
+Baseado no **[Regulamento · Hack Brasil 2026](https://hackbrasil.com/regulamento)** (horários em Brasília UTC-3):
+
+### Cronograma e regra crítica de congelamento
+- **Prazo de submissão online:** **30/11/2026 às 23h59** em `hackbrasil.com`.
+- **⚠️ CONGELAMENTO DO REPOSITÓRIO (Item 8.4):** entre **30/11 às 23h59** e a **final presencial (12/12 em São Paulo)**, **NÃO fazer nenhum commit** no repositório `giuliagranado/EchoFlow` (risco de desclassificação). Manter o repositório público até pelo menos `15/12/2026`.
+- **Pós-submissão:** finalistas em **02/12** → confirmação até **04/12 às 23h59** → final presencial em **12/12 (São Paulo)**.
+
+### Status dos itens obrigatórios (Item 7.2)
+- [x] **Time elegível (Item 4.1):** 4 integrantes (Adriane da Costa, Arthur Galvão, Giulia Granado e Gustavo Geminiano).
+- [x] **Repositório público + licença MIT + README completo:** `https://github.com/giuliagranado/EchoFlow` (`v0.3.1`).
+- [x] **Dados sintéticos nas demos (Item 6.9):** `artifacts/` ignorado no Git, sem dados pessoais reais.
+- [x] **Trilha definida (Item 5):** **Trilha 07 — Logística & Automação**.
+- [x] **Link público da demo em HTTPS funcionando sem instalação (Itens 7.2 e 7.4):** `https://giuliagranado.github.io/EchoFlow/` (`HTTP 200`, `https_enforced: true`).
+- [x] **Roteiro falado de ≤ 3 minutos pronto:** Seção 1 acima.
+- [ ] **Vídeo de até 3 minutos sem login (Item 7.2):** gravar seguindo a Seção 1 e testar o link em aba anônima.
+- [ ] **Submissão final + aceite do regulamento** no painel `hackbrasil.com` até **30/11 às 23h59**.

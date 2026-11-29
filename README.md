@@ -4,7 +4,7 @@
 
 - **Página pública (HTTPS, com simulação interativa):** https://giuliagranado.github.io/EchoFlow/
 - **Repositório:** https://github.com/giuliagranado/EchoFlow
-- **Release Windows nativa (worker Rust `v0.3.0`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0
+- **Release Windows nativa (worker Rust `v0.3.1`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1
 
 ---
 
@@ -61,14 +61,14 @@ Pré-requisitos: **Node.js 20+** e **Git**. Na raiz do projeto:
 git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
-npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.0
+npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.1
 npm test                   # valida 130 testes unitários e de protocolo MCP
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 12 testes E2E em navegador isolado
 ```
 
-> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.0](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.0) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.1](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -95,6 +95,12 @@ Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), 
 ```
 
 No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
+
+## Novidades da v0.3.1
+
+- **Design system unificado (`site/` e `app/`, ver [`DESIGN.md`](DESIGN.md)):** paleta dark ink (`#0b0d11` / `#11141a`), hairline rules de 1 px, tipografia **Archivo** + **JetBrains Mono**, acento único azul (`#3d7bff`) e vermelho semântico para parada/falha.
+- **App local (`npm run app`) redesenhado:** mesmo sistema visual e logo monocromático do site; DeskLens de 2 px sem sobrepor navegação ou marca; trilho vertical nos passos SSE ao vivo; atalho `Esc` para parada imediata; layout responsivo corrigido em mobile (`390 px`) e correção de `[hidden]` sobrescrito na barra de salvar tarefa.
+- **Site público (`site/`):** atualizado para a versão `v0.3.1` e publicado na raiz do GitHub Pages.
 
 ## Novidades da v0.3.0
 
