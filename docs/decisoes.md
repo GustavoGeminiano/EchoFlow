@@ -35,3 +35,20 @@ Aprovado por: Equipe EchoFlow (Gustavo Nascimento Geminiano, Giulia Granado, Art
 É igual em Ubuntu e Windows, sem conta externa, e é verificada por um observador externo. O teste original "Edge baixa o Chrome" fica para a [comparação com concorrentes](pesquisa-concorrentes.md), porque depende de rede e de site de terceiros.
 
 Aprovado por: Equipe EchoFlow (Gustavo Nascimento Geminiano, Giulia Granado, Arthur Galvão e Adriane Costa) — 2026-11-21
+
+---
+
+## Fechamento do escopo MVP — Pré-congelamento Hack Brasil 2026 (2026-11-28)
+
+Com o produto funcional na release **`v0.3.1` (`230788d`)**, página pública em HTTPS no ar (`https://giuliagranado.github.io/EchoFlow/`), app local alinhado ao novo design system, worker nativo Rust `v0.3.1` publicado e **69 execuções versionadas** em [docs/metricas.md](metricas.md), fica formalizado o fechamento do escopo MVP antes do congelamento do repositório (`30/11 às 23h59 BRT`):
+
+- **Entregue e validado no MVP (`v0.3.1`):**
+  - Os **3 harnesses ativos** validados em execução real: **Codex** no Ubuntu Wayland (`10/10` em 1 tela; `9/10` em 2 telas), **Claude Code** no Windows 11 (`10/10` desktop, `10/10` navegador, `20/20` benchmark, multi-app CSV → LibreOffice Calc e Power BI L1–L6 PBIR) e **Antigravity** (`9/10` desktop Ubuntu, `9/10` navegador Windows e validação ao vivo no Antigravity IDE Windows).
+  - Instalação limpa cronometrada `< 15 min` validada no Windows (`156,9 s` / `2m37s`), `README.md` completo com problema/solução/exemplos/execução, `12/12` testes E2E em Chromium e `131+` testes unitários/protocolo.
+- **Movido de forma transparente para backlog pós-Hack Brasil (não testado no MVP):**
+  - Combinações cruzadas restantes da matriz 6×10: **Codex no Windows**, **Claude Code no Ubuntu** e bateria de 10 rodadas de **Antigravity desktop no Windows** (mantidas documentadas como pendências abertas nas limitações técnicas, sem generalizar resultados entre SOs).
+  - Cronometragem isolada `< 15 min` em máquina limpa Ubuntu e suporte estrutural AT-SPI no Linux.
+
+Com esse re-escopo transparente, as issues `#12` (`MVP-03`), `#21` (`MVP-11`), `#23` (`MVP-13`), `#25` (`MVP-15`) e `#26` (`MVP-16`) podem ser encerradas no escopo MVP, concentrando o foco final na **`#27` (`MVP-17`)** (gravação do vídeo ≤ 3 min sem login e submissão em `hackbrasil.com`).
+
+Registrado por: Giulia Granado (com Antigravity) — 2026-11-28
