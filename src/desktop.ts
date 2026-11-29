@@ -222,6 +222,7 @@ function defaultLimits() {
 
 export class DesktopSession {
   private child?: ChildProcessWithoutNullStreams;
+  private overlay?: ChildProcessWithoutNullStreams;
   private pending?: { resolve: (r: Reply) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
   private deadline?: NodeJS.Timeout;
   private operation?: symbol;
@@ -240,11 +241,66 @@ export class DesktopSession {
     private writeScreenshot: typeof writeFile = writeFile,
   ) {}
 
+  private isDefaultWindowsWorker(): boolean {
+    if (process.platform !== 'win32') return false;
+    let winWorker: { command: string; args: string[] } | undefined;
+    try { winWorker = defaultDesktopWorker(); } catch { return false; }
+    return Boolean(
+      winWorker
+      && this.command === winWorker.command
+      && this.args.length === winWorker.args.length
+      && this.args.every((arg, i) => arg === winWorker.args[i]),
+    );
+  }
+
+  private startWinOverlay(): void {
+    this.stopWinOverlay();
+    if (!this.isDefaultWindowsWorker()) return;
+    if (process.env.ECHOFLOW_OVERLAY === '0' || process.env.ECHOFLOW_HEADLESS === '1' || process.env.ECHOFLOW_WIN32_LIB_ONLY === '1') {
+      return;
+    }
+    const overlayScript = fileURLToPath(new URL('../scripts/desktop/overlay.ps1', import.meta.url));
+    if (!existsSync(overlayScript)) return;
+    try {
+      const ps = process.env.ECHOFLOW_POWERSHELL ?? 'powershell.exe';
+      const proc = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', overlayScript], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+      proc.on('error', () => { if (this.overlay === proc) this.overlay = undefined; });
+      proc.stdin.on('error', () => {});
+      proc.stdout.resume();
+      proc.stderr.resume();
+      proc.on('exit', () => { if (this.overlay === proc) this.overlay = undefined; });
+      this.overlay = proc;
+    } catch {
+      this.overlay = undefined;
+    }
+  }
+
+  private stopWinOverlay(): void {
+    const proc = this.overlay;
+    this.overlay = undefined;
+    if (!proc) return;
+    try {
+      if (proc.stdin?.writable) {
+        proc.stdin.write('stop\n');
+        proc.stdin.end();
+      }
+    } catch {}
+    const killTimer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+    }, 500);
+    killTimer.unref?.();
+    proc.once?.('exit', () => clearTimeout(killTimer));
+  }
+
   stop(reason = 'Stopped by caller'): Promise<void> {
     this.generation++;
     this.stopped = true;
     this.stopReason = reason;
     clearTimeout(this.deadline);
+    this.stopWinOverlay();
     const pending = this.pending;
     this.pending = undefined;
     if (pending) { clearTimeout(pending.timer); pending.reject(new Error(reason)); }
@@ -542,6 +598,7 @@ export class DesktopSession {
         ...(action.includeImage === false ? { capture: false } : {}),
       });
       ensureActive();
+      if (action.action === 'open') this.startWinOverlay();
       const durationMs = Date.now() - started;
       let after = this.lastScreenshot;
       let imageBytes: number | undefined;
