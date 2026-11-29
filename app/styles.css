@@ -189,6 +189,10 @@ kbd {
   scrollbar-width: none;
 }
 .screen-nav::-webkit-scrollbar { display: none; }
+.screen-nav.fade-end { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.screen-nav.fade-start { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
+.screen-nav.fade-start.fade-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.tab-short { display: none; }
 
 .nav-tab {
   position: relative;
@@ -449,6 +453,14 @@ textarea:disabled {
 .confirm-check {
   display: flex;
   padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.confirm-check:has(input:checked) {
+  border-color: var(--blue);
+  background: var(--blue-wash);
 }
 
 .inline-toggle {
@@ -583,7 +595,7 @@ textarea:disabled {
   gap: 6px;
   padding: 4px 9px;
   border-radius: 4px;
-  font: 500 12px/1.2 var(--mono);
+  font: 500 12px/1.2 var(--font);
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--line-2);
   white-space: nowrap;
@@ -618,23 +630,39 @@ textarea:disabled {
 }
 
 .pill-warning {
-  background: var(--red-wash);
-  border-color: var(--red);
-  color: var(--red);
+  background: var(--warn-wash);
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 /* Screen 2: Confirm criterion ------------------------------------------ */
-.summary-grid {
+.summary-list { margin: -12px 0 0; }
+
+.summary-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 160px minmax(0, 1fr);
   gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.summary-item { padding: 14px 16px; }
+.summary-row dt {
+  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.summary-row dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 
 .summary-label {
   display: block;
-  font: 500 12px/1.2 var(--mono);
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-3);
   margin-bottom: 6px;
 }
@@ -644,7 +672,7 @@ textarea:disabled {
   font-weight: 500;
 }
 
-.checklist-box { padding: 16px 18px; }
+.checklist-box { padding: 0; }
 .checklist-box h3 { margin-bottom: 10px; }
 
 .checklist {
@@ -729,7 +757,6 @@ textarea:disabled {
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--bg);
-  border: 1px solid var(--line);
   display: grid;
   place-items: center;
 }
@@ -790,7 +817,7 @@ textarea:disabled {
   top: 25px;
   bottom: -16px;
   width: 2px;
-  background: var(--line-2);
+  background: var(--blue);
 }
 
 .steps-list > li:last-child::after { display: none; }
@@ -801,9 +828,119 @@ textarea:disabled {
 }
 
 .steps-list > li.is-selected::before {
-  background: var(--bg-2);
-  border: 2.5px solid var(--blue);
+  box-shadow: 0 0 0 3px var(--bg-2), 0 0 0 4.5px var(--blue-ink);
 }
+
+.step-lane {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  font: 500 11px/1.3 var(--mono);
+  color: var(--text-3);
+  vertical-align: 1px;
+}
+
+.step-duration {
+  font: 400 12px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.step-lane.lane-vision { color: var(--blue-ink); border-color: rgba(61, 123, 255, 0.45); }
+
+/* Route map ------------------------------------------------------------- */
+.route-card {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.route-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px 24px;
+}
+
+.route-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0;
+}
+
+.route-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.route-stats dt { font-size: 12px; color: var(--text-3); }
+.route-stats dd {
+  margin: 0;
+  font: 500 15px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.route-stats .has-errors dd { color: var(--red); }
+
+.route-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.route-lanes {
+  position: relative;
+  width: 52px;
+  height: 92px;
+  border-right: 1px solid var(--line);
+}
+
+.route-lanes span {
+  position: absolute;
+  right: 10px;
+  transform: translateY(-50%);
+  font: 500 11px/1 var(--mono);
+  color: var(--text-3);
+}
+
+.route-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.route-svg { display: block; }
+
+.route-track { stroke: var(--line-2); stroke-width: 2; }
+.route-path {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.route-station { cursor: pointer; outline: none; }
+.route-hit { fill: transparent; }
+.route-node { fill: var(--blue); stroke: var(--bg-2); stroke-width: 2; transition: r 160ms var(--ease-out); }
+.route-ring { fill: none; stroke: var(--blue-ink); stroke-width: 1.5; opacity: 0; transition: opacity 160ms ease; }
+.route-station.is-error .route-node { fill: var(--bg-2); stroke: var(--red); stroke-width: 2.5; }
+.route-station.is-selected .route-ring { opacity: 1; }
+.route-station:focus-visible .route-ring { opacity: 1; stroke: var(--blue-ink); stroke-dasharray: 3 2; }
+
+@media (hover: hover) and (pointer: fine) {
+  .route-station:hover .route-node { r: 7; }
+}
+
+.route-legend {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.route-legend b { font: 500 12px var(--mono); color: var(--text-2); }
 
 .step-row {
   width: 100%;
@@ -1038,7 +1175,6 @@ textarea:disabled {
 /* Responsive ----------------------------------------------------------- */
 @media (max-width: 900px) {
   .form-grid,
-  .summary-grid,
   .live-grid {
     grid-template-columns: 1fr;
   }
@@ -1067,6 +1203,10 @@ textarea:disabled {
     gap: 14px;
   }
   .nav-tab { padding: 11px 2px; font-size: 13px; }
+  .nav-tab .tab-index,
+  .nav-tab .tab-full { display: none; }
+  .nav-tab .tab-short { display: inline; }
+  .summary-row { grid-template-columns: 1fr; gap: 4px; }
   .app-shell { padding-top: 20px; }
 }
 

@@ -196,6 +196,10 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
 
     await page.waitForSelector('#live-steps-list .step-row');
     await page.waitForSelector('#live-screenshot-img:not([hidden])');
+    // Route map: the `open` step is a station on the code line.
+    assert.equal(await page.locator('#route-svg .route-station').count(), 1);
+    assert.equal(await page.textContent('#stat-code'), '1');
+    assert.equal(await page.textContent('#stat-vision'), '0');
     assert.equal(await page.isVisible('#stop-run-btn'), true);
     await page.click('#stop-run-btn');
     await page.waitForFunction(() => document.querySelector('#live-status-badge')?.textContent?.includes('Parada'));

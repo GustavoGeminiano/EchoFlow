@@ -79,20 +79,28 @@ O visual adota tema escuro **liquid glass** (painéis translúcidos com `backdro
 
 ```text
 +-------------------------------------------------------------------------+
-| TELA 3 · EXECUÇÃO AO VIVO                       [ ■ PARAR AGORA (STOP) ]|
-| (Em execução) (Claude Code · Desktop · Monitor 0) (4 passos) (SSE ativo)|
+| TELA 3 · EXECUÇÃO AO VIVO                       [ ■ PARAR AGORA (Esc) ] |
+| (Em execução) (Claude Code · Desktop · Monitor 0) (Conectado)           |
 |                                                                         |
+| +---------------------------------------------------------------------+ |
+| | Rota          Passos 4 · Tempo 0:12 · code 1 · uia 1 · vision 2 · 0 | |
+| |   code  ●──╮                                                        | |
+| |   uia      │     ●                                                  | |
+| |   vision   ╰──●─╯ ╲─●     (estação clicável = seleciona o passo)    | |
+| +---------------------------------------------------------------------+ |
 | +------------------------------------+ +------------------------------+ |
-| | Captura ao vivo  [x] Seguir último | | Passos recebidos (SSE)       | |
-| |                                    | | #1 open            620 ms ok | |
-| |        [ PNG da auditoria ]        | | #2 click (420,310) 310 ms ok | |
-| |                                    | | #3 type "Echo..."  280 ms ok | |
-| | Passo 3: type · 280 ms             | | #4 click (510,410) 295 ms ok | |
+| | Captura ao vivo  [x] Seguir último | | Passos                       | |
+| |                                    | | #1 open [code]        620 ms | |
+| |        [ PNG da auditoria ]        | | #2 click [vision]     310 ms | |
+| |                                    | | #3 type [uia]         280 ms | |
+| | Passo 3: type · 280 ms             | | #4 click [vision]     295 ms | |
 | +------------------------------------+ | > Saída do harness (logs)    | |
 |                                        +------------------------------+ |
 | [ Salvar trajetória como task.json ]  [ Nome (opcional) ] [Salvar tarefa]|
 +-------------------------------------------------------------------------+
 ```
+
+A linha de cada passo na **Rota** é inferida pela ação auditada (`laneOf` em `app/app.js`), já que a auditoria não registra a decisão do roteador: `code` = não toca a tela (`open`, `wait`, `stop`, `download`…); `uia` = teclado, seletor, `mark` ou elemento de acessibilidade (`type`, `key`, `click_mark`, `fill`…); `vision` = depende de pixels (`screenshot`, cliques por coordenada `x,y`, `wait_until` com `screen_*`). O contador de `vision` é o sinal de custo: são os passos que gastam captura/tokens de imagem.
 
 ### Tela 4 — Tarefas salvas (PDF-41)
 

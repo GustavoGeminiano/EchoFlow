@@ -12,6 +12,7 @@ const state = {
   eventSource: null,
   tasks: [],
   previewTask: null,
+  elapsedTimer: null,
 };
 
 const els = {
@@ -49,6 +50,15 @@ const els = {
   liveModeBadge: document.getElementById('live-mode-badge'),
   liveStepsBadge: document.getElementById('live-steps-badge'),
   liveSseBadge: document.getElementById('live-sse-badge'),
+  statTime: document.getElementById('stat-time'),
+  statLanes: {
+    code: document.getElementById('stat-code'),
+    uia: document.getElementById('stat-uia'),
+    vision: document.getElementById('stat-vision'),
+  },
+  statErrors: document.getElementById('stat-errors'),
+  routeScroll: document.getElementById('route-scroll'),
+  routeSvg: document.getElementById('route-svg'),
   liveRunIdLabel: document.getElementById('live-run-id-label'),
   followLiveCheckbox: document.getElementById('follow-live-checkbox'),
   liveScreenshotImg: document.getElementById('live-screenshot-img'),
@@ -158,6 +168,10 @@ function setScreen(screenName, { focusHeading = false } = {}) {
       }
     }
   }
+  const activeTab = els.navTabs.find(tab => tab.dataset.screen === screenName);
+  activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // The map measures its container, which is only laid out once the screen is visible.
+  if (screenName === 'live') renderRouteMap();
   if (screenName === 'saved') {
     loadSavedTasks().catch(err => showToast(err.message, true));
   }
@@ -325,8 +339,9 @@ function renderRunHeader(run) {
   applyStatusPill(els.globalStatus, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
   els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}`;
-  els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
+  els.liveStepsBadge.textContent = String(state.steps.length);
   els.liveRunIdLabel.textContent = run.id;
+  syncElapsedTimer();
   els.stopRunBtn.disabled = run.status !== 'running';
   setAgentLive(run.status === 'running' && run.mode === 'desktop', run.mode === 'desktop' ? `monitor ${run.monitor}` : '');
 
@@ -343,6 +358,152 @@ function showScreenshotForStep(step) {
   els.screenshotCaption.textContent = `Passo ${step.step}: ${step.action}${dur} (${step.screenshot})`;
 }
 
+/* Route map: each step is a station on the line its action implies.
+ * code   = never touches the screen (session, waits, files, stop)
+ * uia    = keyboard, DOM selector, mark or accessibility element
+ * vision = needs screen pixels (coordinates or a capture) */
+const LANES = ['code', 'uia', 'vision'];
+const CODE_ACTIONS = new Set([
+  'open', 'close', 'stop', 'wait', 'wait_until', 'download', 'verified_steps',
+  'steps', 'select_monitor', 'list_monitors', 'diagnostics',
+]);
+const VISION_ACTIONS = new Set(['screenshot', 'observe', 'crop']);
+
+function laneOf(step) {
+  const p = step?.params && typeof step.params === 'object' ? step.params : {};
+  if (p.selector !== undefined || p.mark !== undefined || p.element !== undefined) return 'uia';
+  if (p.x !== undefined && p.y !== undefined) return 'vision';
+  if (VISION_ACTIONS.has(step.action)) return 'vision';
+  // screen_changed / screen_stable compare pixels; the other wait conditions do not.
+  if (step.action === 'wait_until' && String(p.condition ?? '').startsWith('screen_')) return 'vision';
+  if (CODE_ACTIONS.has(step.action)) return 'code';
+  return 'uia';
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ROUTE = { left: 0, gap: 48, right: 28, laneY: { code: 22, uia: 46, vision: 70 }, height: 92 };
+
+function svgEl(tag, attrs, parent) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+function formatElapsed(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '0:00';
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+function updateElapsed() {
+  const run = state.currentRun;
+  const start = run?.startedAt ? Date.parse(run.startedAt) : NaN;
+  if (!Number.isFinite(start)) {
+    els.statTime.textContent = '0:00';
+    return;
+  }
+  const end = run.finishedAt ? Date.parse(run.finishedAt) : Date.now();
+  els.statTime.textContent = formatElapsed(end - start);
+}
+
+function syncElapsedTimer() {
+  const running = state.currentRun?.status === 'running';
+  if (running && !state.elapsedTimer) {
+    state.elapsedTimer = setInterval(updateElapsed, 1000);
+  } else if (!running && state.elapsedTimer) {
+    clearInterval(state.elapsedTimer);
+    state.elapsedTimer = null;
+  }
+  updateElapsed();
+}
+
+function selectStep(i) {
+  const step = state.steps[i];
+  if (!step) return;
+  state.selectedStepIndex = i;
+  els.followLiveCheckbox.checked = false;
+  renderLiveSteps();
+  if (step.screenshotUrl) showScreenshotForStep(step);
+}
+
+function renderRouteMap() {
+  const svg = els.routeSvg;
+  const focusedIndex = svg.contains(document.activeElement)
+    ? Number(document.activeElement.closest('.route-station')?.dataset.index ?? -1)
+    : -1;
+  svg.textContent = '';
+  const steps = state.steps;
+  const lanes = steps.map(laneOf);
+  const counts = { code: 0, uia: 0, vision: 0 };
+  for (const lane of lanes) counts[lane]++;
+  for (const lane of LANES) els.statLanes[lane].textContent = String(counts[lane]);
+  const errors = steps.filter(s => !s.ok).length;
+  els.statErrors.textContent = String(errors);
+  els.statErrors.parentElement.classList.toggle('has-errors', errors > 0);
+
+  const xOf = i => ROUTE.left + 14 + i * ROUTE.gap;
+  const width = Math.max(xOf(Math.max(steps.length - 1, 0)) + ROUTE.right, els.routeScroll.clientWidth || 0, 320);
+  svg.setAttribute('viewBox', `0 0 ${width} ${ROUTE.height}`);
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(ROUTE.height));
+
+  // Idle tracks (labels live in .route-lanes so they stay put while the map scrolls).
+  const tracks = svgEl('g', { class: 'route-tracks' }, svg);
+  for (const lane of LANES) {
+    const y = ROUTE.laneY[lane];
+    svgEl('line', { class: 'route-track', x1: ROUTE.left, y1: y, x2: width - 8, y2: y }, tracks);
+  }
+  if (steps.length === 0) return;
+
+  // Travelled route: along a line, then a 45-degree diagonal into the next station's line.
+  let d = `M ${ROUTE.left} ${ROUTE.laneY[lanes[0]]} L ${xOf(0)} ${ROUTE.laneY[lanes[0]]}`;
+  for (let i = 1; i < steps.length; i++) {
+    const y0 = ROUTE.laneY[lanes[i - 1]];
+    const y1 = ROUTE.laneY[lanes[i]];
+    const x1 = xOf(i);
+    const dy = Math.abs(y1 - y0);
+    if (dy > 0) d += ` L ${x1 - dy} ${y0}`;
+    d += ` L ${x1} ${y1}`;
+  }
+  svgEl('path', { class: 'route-path', d }, svg);
+
+  const stations = svgEl('g', { class: 'route-stations' }, svg);
+  steps.forEach((step, i) => {
+    const x = xOf(i);
+    const y = ROUTE.laneY[lanes[i]];
+    const g = svgEl('g', {
+      class: `route-station${step.ok ? '' : ' is-error'}${i === state.selectedStepIndex ? ' is-selected' : ''}`,
+      role: 'button',
+      tabindex: '0',
+      'data-index': i,
+      'aria-label': `Passo ${step.step}: ${step.action}, linha ${lanes[i]}${step.ok ? '' : ', com erro'}`,
+    }, stations);
+    svgEl('circle', { class: 'route-hit', cx: x, cy: y, r: 14 }, g);
+    svgEl('circle', { class: 'route-ring', cx: x, cy: y, r: 9.5 }, g);
+    svgEl('circle', { class: 'route-node', cx: x, cy: y, r: 5.5 }, g);
+    const title = svgEl('title', {}, g);
+    title.textContent = `#${step.step} ${step.action} · ${lanes[i]}`;
+    g.addEventListener('click', () => selectStep(i));
+    g.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        selectStep(i);
+      }
+    });
+  });
+
+  if (focusedIndex >= 0) {
+    stations.querySelector(`[data-index="${focusedIndex}"]`)?.focus({ preventScroll: true });
+  }
+  if (els.followLiveCheckbox.checked) {
+    els.routeScroll.scrollLeft = els.routeScroll.scrollWidth;
+  }
+}
+
 function formatStepParams(paramsObj) {
   if (!paramsObj || typeof paramsObj !== 'object') return '';
   const entries = Object.entries(paramsObj).filter(([k]) => k !== 'action');
@@ -352,7 +513,8 @@ function formatStepParams(paramsObj) {
 
 function renderLiveSteps() {
   els.liveStepsList.textContent = '';
-  els.liveStepsBadge.textContent = `${state.steps.length} passo(s)`;
+  els.liveStepsBadge.textContent = String(state.steps.length);
+  renderRouteMap();
   if (state.steps.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty-item';
@@ -377,8 +539,14 @@ function renderLiveSteps() {
     actionSpan.className = 'step-action';
     actionSpan.textContent = `#${step.step} ${step.action}`;
 
+    const lane = laneOf(step);
+    const laneTag = document.createElement('span');
+    laneTag.className = `step-lane lane-${lane}`;
+    laneTag.textContent = lane;
+    actionSpan.append(' ', laneTag);
+
     const badge = document.createElement('span');
-    badge.className = `pill ${step.ok ? 'pill-success' : 'pill-danger'}`;
+    badge.className = step.ok ? 'step-duration' : 'pill pill-danger';
     badge.textContent = step.ok
       ? (typeof step.durationMs === 'number' ? `${step.durationMs} ms` : 'ok')
       : 'erro';
@@ -390,12 +558,7 @@ function renderLiveSteps() {
     detail.textContent = step.error ? `Erro: ${step.error}` : formatStepParams(step.params);
 
     btn.append(top, detail);
-    btn.addEventListener('click', () => {
-      state.selectedStepIndex = i;
-      els.followLiveCheckbox.checked = false;
-      renderLiveSteps();
-      if (step.screenshotUrl) showScreenshotForStep(step);
-    });
+    btn.addEventListener('click', () => selectStep(i));
     li.appendChild(btn);
     els.liveStepsList.appendChild(li);
   }
@@ -417,7 +580,7 @@ function attachToRun(run) {
 
   const es = new EventSource(withToken(`/api/runs/${encodeURIComponent(run.id)}/events`));
   state.eventSource = es;
-  els.liveSseBadge.textContent = 'SSE conectado';
+  els.liveSseBadge.textContent = 'Conectado';
 
   es.addEventListener('status', evt => {
     const updated = JSON.parse(evt.data);
@@ -448,7 +611,7 @@ function attachToRun(run) {
     const finalRun = JSON.parse(evt.data);
     state.currentRun = finalRun;
     renderRunHeader(finalRun);
-    els.liveSseBadge.textContent = 'SSE encerrado';
+    els.liveSseBadge.textContent = 'Conexão encerrada';
     closeEventSource();
     if (finalRun.error) {
       showToast(finalRun.error, true);
@@ -457,10 +620,10 @@ function attachToRun(run) {
 
   es.onerror = () => {
     if (state.currentRun?.status !== 'running') {
-      els.liveSseBadge.textContent = 'SSE encerrado';
+      els.liveSseBadge.textContent = 'Conexão encerrada';
       closeEventSource();
     } else {
-      els.liveSseBadge.textContent = 'SSE reconectando…';
+      els.liveSseBadge.textContent = 'Reconectando…';
     }
   };
 }
@@ -757,8 +920,34 @@ function wireEvents() {
   els.previewReplayBtn.addEventListener('click', handleConfirmedReplay);
 }
 
+function syncNavOverflow() {
+  const nav = els.navTabs[0]?.parentElement;
+  if (!nav) return;
+  const overflow = nav.scrollWidth > nav.clientWidth + 1;
+  const atEnd = nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1;
+  const atStart = nav.scrollLeft <= 1;
+  nav.classList.toggle('fade-end', overflow && !atEnd);
+  nav.classList.toggle('fade-start', overflow && !atStart);
+}
+
 async function init() {
   wireEvents();
+  const nav = els.navTabs[0]?.parentElement;
+  nav?.addEventListener('scroll', syncNavOverflow, { passive: true });
+  let resizeTimer = null;
+  let lastRouteWidth = els.routeScroll.clientWidth;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      syncNavOverflow();
+      if (els.routeScroll.clientWidth !== lastRouteWidth) {
+        lastRouteWidth = els.routeScroll.clientWidth;
+        renderRouteMap();
+      }
+    }, 150);
+  });
+  syncNavOverflow();
+  renderRouteMap();
   await Promise.allSettled([loadMonitors({ probe: false }), loadSavedTasks()]);
 
   // Reattach to an active run if page was reloaded while a run is live.
