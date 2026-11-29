@@ -1,27 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">EchoFlow</title>
   <defs>
-    <linearGradient id="ef-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#040a16"/>
-      <stop offset="100%" stop-color="#02040a"/>
-    </linearGradient>
-    <linearGradient id="ef-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#22f0ff"/>
-      <stop offset="55%" stop-color="#14d8e6"/>
-      <stop offset="100%" stop-color="#0ea5e9"/>
-    </linearGradient>
+    <path id="ef-cur" d="M0 0 V21 L5.4 15.7 L9.2 23.8 L13 22 L9.2 14.1 L16.5 13.7 Z"/>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ef-bg)" stroke="#14d8e6" stroke-opacity="0.38" stroke-width="1.5"/>
-  <g fill="none" stroke="url(#ef-cyan)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-    <!-- Mouse outer shell -->
-    <rect x="17" y="10" width="30" height="44" rx="15"/>
-    <!-- Top center split & scroll wheel -->
-    <line x1="32" y1="10" x2="32" y2="15.5"/>
-    <rect x="29.4" y="15.5" width="5.2" height="8.5" rx="2.6" fill="url(#ef-cyan)" stroke="none"/>
-    <line x1="32" y1="24" x2="32" y2="30"/>
-    <!-- Echo waves across lower body -->
-    <path d="M17.5 29.5 Q32 34.5 46.5 29.5"/>
-    <path d="M17.2 34.5 Q32 39.5 46.8 34.5"/>
-    <path d="M17.5 39.5 Q32 44.5 46.5 39.5"/>
-    <path d="M19.5 44.5 Q32 49.2 44.5 44.5"/>
+  <!-- Screen frame: the DeskLens edge -->
+  <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="#0b0d11" stroke="#3d7bff" stroke-width="3"/>
+  <!-- The cursor and its echoes: the same action, repeated -->
+  <g stroke="#0b0d11" stroke-width="2.2" stroke-linejoin="round">
+    <use href="#ef-cur" transform="translate(12 16)" fill="#3d7bff" opacity=".38"/>
+    <use href="#ef-cur" transform="translate(23 20)" fill="#3d7bff" opacity=".72"/>
+    <use href="#ef-cur" transform="translate(34 24)" fill="#e9ebef"/>
   </g>
 </svg>
