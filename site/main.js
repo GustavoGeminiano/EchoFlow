@@ -73,7 +73,7 @@
       const li = document.createElement("li");
       if (m.slip) li.classList.add("is-slip");
       li.innerHTML = `<button type="button"><span>${esc(m.title)}${m.note ? `<small>${esc(m.note)}</small>` : ""}</span>${m.report ? "" : `<time>${clock(m.t)}</time>`}</button>`;
-      $("button", li).addEventListener("click", () => { auto = false; pause(); show(i); });
+      $("button", li).addEventListener("click", () => { auto = fresh = false; pause(i === MOMENTS.length - 1); show(i); });
       list.appendChild(li);
       return li;
     });
@@ -81,7 +81,7 @@
     ticks.innerHTML = data.actions.map((a) =>
       `<i${a[1] === 33 ? ' class="is-slip"' : ""} style="--at:${((a[0] / total) * 100).toFixed(2)}%"></i>`).join("");
 
-    let now = -1, timer = 0, auto = !reduced;
+    let now = -1, timer = 0, auto = !reduced, fresh = true;
     function show(i) {
       const m = MOMENTS[i];
       now = i;
@@ -121,7 +121,8 @@
       clearTimeout(timer);
       root.classList.add("is-playing");
       playLabel.textContent = "Pausar";
-      if (now >= MOMENTS.length - 1) now = -1;
+      if (fresh || now >= MOMENTS.length - 1) now = -1;
+      fresh = false;
       next();
     }
     playBtn.addEventListener("click", () => {
@@ -530,22 +531,25 @@
   /* Rust vs PowerShell                                                 */
   /* ------------------------------------------------------------------ */
   (function bench() {
+    // Medians and gains from docs/windows-desktop.md; its gains use unrounded medians.
     const rows = [
-      ["Parar e soltar entradas", 14.5, 364.5],
-      ["Recorte 64×48", 1.4, 32.6],
-      ["Abrir sessão e 1º frame", 107.3, 583.9],
-      ["Screenshot PNG 1920×1080", 15.6, 83.3],
-      ["Screenshot JPEG 1280", 17.7, 65.6],
-      ["Elementos UIA, sem imagem", 66.3, 174.6],
+      ["Parar e soltar entradas", 14.5, 364.5, 25.2],
+      ["Recorte 64×48", 1.4, 32.6, 22.8],
+      ["Abrir sessão e 1º frame", 107.3, 583.9, 5.4],
+      ["Screenshot PNG 1920×1080", 15.6, 83.3, 5.3],
+      ["Screenshot JPEG 1280", 17.7, 65.6, 3.7],
+      ["Elementos UIA, sem imagem", 66.3, 174.6, 2.6],
+      ["Elementos UIA, com JPEG 1280", 66.6, 113.9, 1.7],
+      ["Esperar a tela estabilizar (400 ms)", 405.6, 496.6, 1.2],
     ];
     const w = (v) => `${Math.max(3, ((Math.log10(v) + 0.3) / 3.1) * 100).toFixed(1)}%`;
-    $("#bench-table tbody").innerHTML = rows.map(([op, rs, ps]) => `
+    $("#bench-table tbody").innerHTML = rows.map(([op, rs, ps, gain]) => `
       <tr>
         <th scope="row">${op}</th>
         <td><span class="bars" aria-hidden="true"><i class="rs" style="--w:${w(rs)}"></i><i class="ps" style="--w:${w(ps)}"></i></span></td>
         <td class="num">${fmt(rs, 1)}</td>
         <td class="num">${fmt(ps, 1)}</td>
-        <td class="num gain">${fmt(ps / rs, 1)}×</td>
+        <td class="num gain">${fmt(gain, 1)}×</td>
       </tr>`).join("");
   })();
 

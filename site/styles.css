@@ -123,7 +123,7 @@ main { display: block; }
 .stage-cursor { position: absolute; left: var(--x, 50%); top: var(--y, 50%); margin: -3px 0 0 -3px; opacity: 0; transition: left 620ms var(--ease-in-out), top 620ms var(--ease-in-out), opacity 160ms ease; }
 .stage-cursor path { fill: var(--blue); stroke: #fff; stroke-width: 5; stroke-linejoin: round; }
 .stage-cursor.is-on { opacity: 1; }
-.stage-report { position: absolute; inset: 0; background: var(--bg); padding: clamp(16px, 3.4vw, 40px); display: grid; align-content: center; gap: 14px; overflow: auto; }
+.stage-report { position: absolute; inset: 0; background: var(--bg); padding: clamp(16px, 3.4vw, 40px); display: grid; align-content: safe center; gap: 14px; overflow: auto; }
 .stage-report h3 { font-size: clamp(18px, 2vw, 24px); letter-spacing: -0.02em; }
 .stage-report table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .stage-report th, .stage-report td { padding: clamp(5px, 0.7vw, 9px) 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; }

@@ -41,7 +41,7 @@ Todos os cenários abaixo foram executados e auditados no repositório ([docs/me
    npm.cmd run acceptance:claude:desktop
    ```
 2. **Automação multi-aplicativo (CSV → LibreOffice Calc):** o agente baixou um CSV, importou 200 linhas, errou ao preencher a tabela, corrigiu e salvou a planilha. Foram 48 ações em 114,5 s, em uma única execução. Um verificador independente confirmou `5/5` totais ([passo a passo](docs/evidence/multiapp-claude-windows/README.md)).
-3. **Construção e verificação de Power BI (níveis L1–L6):** `6/6` cumulativo com `13/13` verificações **estruturais** PBIR ([docs/powerbi-benchmark.md](docs/powerbi-benchmark.md)). Os valores não são conferidos e, nesta execução, saíram 100 vezes maiores por causa do separador decimal ([limites](docs/evidence/powerbi-claude-windows/README.md#limites)).
+3. **Construção e verificação de Power BI (níveis L1–L6):** `6/6` níveis na verificação cumulativa da **estrutura** PBIR ([docs/powerbi-benchmark.md](docs/powerbi-benchmark.md)). Os valores não são conferidos e, nesta execução, saíram 100 vezes maiores por causa do separador decimal ([limites](docs/evidence/powerbi-claude-windows/README.md#limites)).
 4. **Replay resiliente de tarefas gravadas (`npm run task:replay`):** repete fluxos salvos validando recorte visual `128×128 px` e âncoras UIA com autocorreção de 1 passo (`10/10`, zero cliques na tela errada — [docs/tarefa-formato.md](docs/tarefa-formato.md)).
 5. **Execução rápida com VLM local ou API (`npm run fast:run`):** loop direto em processo com janela deslizante de imagens (`ImageHistoryBuffer`) e suporte a modelos locais como Ollama `LFM3-VL-2B` (`50/50` em `0,73 s/item` — [docs/grounding.md](docs/grounding.md)).
 
@@ -68,7 +68,7 @@ npx playwright install chromium
 npm run test:browser       # valida 12 testes E2E em navegador isolado
 ```
 
-> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.1](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 2,6–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.1](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -126,7 +126,7 @@ Só mudam o site, o app e a documentação. O servidor MCP e os workers continua
 - **`target_act`** (`ECHOFLOW_EXECUTOR=1`): executor híbrido que acha o alvo por UI Automation (`elements` + `click_mark`, sem tokens de visão) e só recorre ao grounding visual quando falha.
 - **Host ACP quente do Antigravity:** um único processo `agy` ACP por bateria em `benchmark`, `harness:run` e no app (`--acp`), sem editar `mcp_config.json` global.
 - **Replay resiliente** (`npm run task:replay`): pré-condições de tela, âncoras UIA gravadas pelo `click_mark` e autocorreção de um passo (UIA, depois grounding local) antes do fallback completo.
-- **Worker Windows nativo em Rust** ([docs/windows-desktop.md](docs/windows-desktop.md#worker-nativo-em-rust-v020)): `npm run build:win-worker` gera `dist/echoflow-win-worker.exe` (DXGI + UIA3), 2,6–25× mais rápido que o PowerShell e usado automaticamente quando presente (`ECHOFLOW_WINDOWS_WORKER=auto|rust|ps1`), com fallback para `windows.ps1`.
+- **Worker Windows nativo em Rust** ([docs/windows-desktop.md](docs/windows-desktop.md#worker-nativo-em-rust-v020)): `npm run build:win-worker` gera `dist/echoflow-win-worker.exe` (DXGI + UIA3), 1,2–25× mais rápido que o PowerShell e usado automaticamente quando presente (`ECHOFLOW_WINDOWS_WORKER=auto|rust|ps1`), com fallback para `windows.ps1`.
 
 ## Estrutura
 

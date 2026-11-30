@@ -20,7 +20,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.1` (`23078
 ### `0:25 – 1:05` | A Solução Híbrida e Segurança (DeskLens + MCP)
 - **Tela:** alternar para o app local (`npm run app` na `v0.3.1`) e destacar a arquitetura híbrida e a borda azul DeskLens.
 - **Fala sugerida:**
-  > *"O EchoFlow é um servidor MCP open-source que conecta agentes como Antigravity, Claude Code e Codex ao desktop real no Windows e no Ubuntu Wayland. Ele é híbrido: quando o alvo é claro, age em milissegundos via código direto ou botões do sistema no nosso worker nativo em Rust — sem gastar tokens de visão. Só chama IA visual quando há dúvida ou mudança de tela. E você nunca perde o controle: o modo desktop exige permissão explícita, acende uma borda azul ao redor do monitor e para na hora com o botão STOP."*
+  > *"O EchoFlow é um servidor MCP open-source que conecta agentes como Antigravity, Claude Code e Codex ao desktop real no Windows e no Ubuntu Wayland. Ele é híbrido: quando o alvo é claro, age em milissegundos via código direto ou botões do sistema no nosso worker nativo em Rust — sem gastar tokens de visão. Só chama IA visual quando há dúvida ou mudança de tela. E você nunca perde o controle: o modo desktop exige permissão explícita, acende uma borda azul ao redor do monitor e para na hora com o botão Parar."*
 
 ### `1:05 – 2:10` | Demonstração Real em Ação
 - **Tela:** executar uma demonstração real (no app local `v0.3.1`, na fixture `npm run acceptance:claude:desktop` / `acceptance:desktop:autonomous`, ou no simulador ao vivo da página HTTPS + corte rápido para um replay/evidência real no desktop com borda DeskLens).
@@ -30,7 +30,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.1` (`23078
 ### `2:10 – 2:45` | Provas Auditadas e Impacto em Logística & Automação
 - **Tela:** mostrar no site o erro e a correção na execução do Calc, a tabela com os 5 totais e as 69 execuções. Não mostrar os números do painel do Power BI ([limites](evidence/powerbi-claude-windows/README.md#limites)).
 - **Fala sugerida:**
-  > *"Não é protótipo de tela: temos **69 execuções reais versionadas**, com **65 sucessos** e as **4 falhas mantidas no repositório**. No teste principal, com uma tela, foram **10 de 10** no Windows com Claude Code e **10 de 10** no Ubuntu com Codex. No Ubuntu com Antigravity, foram **9 de 10**. Nesta execução, o agente levou um CSV para o LibreOffice Calc, errou, corrigiu e acertou os **5 totais**, conferidos fora da IA. Nas operações medidas, nosso worker em Rust foi de **2,6 a 25 vezes** mais rápido que o PowerShell."*
+  > *"Não é protótipo de tela: temos **69 execuções reais versionadas**, com **65 sucessos** e as **4 falhas mantidas no repositório**. No teste principal, com uma tela, foram **10 de 10** no Windows com Claude Code e **10 de 10** no Ubuntu com Codex. No Ubuntu com Antigravity, foram **9 de 10**. Nesta execução, o agente levou um CSV para o LibreOffice Calc, errou, corrigiu e acertou os **5 totais**, conferidos fora da IA. Nas 8 operações medidas, nosso worker em Rust foi de **1,2 a 25 vezes** mais rápido que o PowerShell."*
 
 ### `2:45 – 3:00` | Encerramento e Chamada
 - **Tela:** voltar para `https://giuliagranado.github.io/EchoFlow/` + URL `github.com/giuliagranado/EchoFlow`.
@@ -72,7 +72,7 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 | Repetibilidade autônoma desktop | Windows 11 + Claude Code | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 |
 | Navegador isolado | Windows 11 + Claude / Antigravity | **10/10** / **9/10** | `90–123 ms` | `playwright-browser` |
 
-**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, `13/13` checks, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.1` validado com `SHA-256` (`2,6–25×` mais rápido que PowerShell).
+**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.1` validado com `SHA-256` (`1,2–25×` mais rápido que PowerShell).
 
 ---
 
