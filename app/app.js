@@ -231,8 +231,7 @@ function flashHalt() {
   }, 1100);
 }
 
-function setScreen(screenName, { focusHeading = false } = {}) {
-  state.screen = screenName;
+function syncNavTabState(screenName) {
   const navTarget = screenName === 'confirm' ? 'new' : (screenName === 'preview' ? 'saved' : screenName);
   for (const tab of els.navTabs) {
     const active = tab.dataset.screen === navTarget;
@@ -240,6 +239,11 @@ function setScreen(screenName, { focusHeading = false } = {}) {
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
   }
+}
+
+function setScreen(screenName, { focusHeading = false } = {}) {
+  state.screen = screenName;
+  syncNavTabState(screenName);
   for (const panel of els.screens) {
     const active = panel.dataset.screenPanel === screenName;
     panel.classList.toggle('is-active', active);
@@ -252,7 +256,7 @@ function setScreen(screenName, { focusHeading = false } = {}) {
       }
     }
   }
-  if (screenName === 'live' || screenName === 'saved' || screenName === 'memories') {
+  if (els.preflightCard && !els.preflightCard.hidden) {
     togglePreflightDrawer(false, { restoreFocus: false });
   }
   const activeTab = els.navTabs.find(tab => tab.dataset.screen === screenName);
@@ -322,6 +326,7 @@ function togglePreflightDrawer(open, { restoreFocus = true, focusPanel = false }
   if (els.preflightDrawer) els.preflightDrawer.hidden = false;
   els.preflightToggleBtn.setAttribute('aria-expanded', String(isOpen));
   els.preflightToggleBtn.textContent = state.preflight?.ready === false ? 'Configurar IA' : 'Configurações';
+  syncNavTabState(isOpen ? 'settings' : state.screen);
   if (isOpen && focusPanel && els.preflightCard) {
     els.preflightCard.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     els.preflightCloseBtn?.focus();
