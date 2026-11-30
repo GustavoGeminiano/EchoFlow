@@ -169,15 +169,25 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
 
     // NOVA TAREFA: descrever
     await page.waitForSelector('#screen-new:not([hidden])');
+    await page.click('#start-task-btn');
+    assert.equal(await page.isVisible('#goal-error'), true);
+    assert.equal(await page.getAttribute('#goal-input', 'aria-invalid'), 'true');
+    await page.fill('#goal-input', 'Meu texto');
+    assert.equal(await page.isVisible('#goal-error'), false);
+    // An example never throws away what the user typed.
     await page.click('.example >> nth=0');
     assert.match(await page.inputValue('#goal-input'), /LibreOffice Calc/);
+    assert.equal(await page.getAttribute('.example >> nth=0', 'aria-pressed'), 'true');
+    await page.click('#toast-banner button');
+    assert.equal(await page.inputValue('#goal-input'), 'Meu texto');
+    assert.equal(await page.getAttribute('.example >> nth=0', 'aria-pressed'), 'false');
     const monitorOptions = await page.locator('#monitor-select option').count();
     assert.equal(monitorOptions, 2);
     await page.fill('#goal-input', 'Preencher o campo EchoFlow OK e baixar o CSV');
     await page.selectOption('#harness-select', 'claude');
     await page.selectOption('#mode-select', 'desktop');
     await page.selectOption('#monitor-select', '1');
-    await page.click('#start-task-btn');
+    await page.press('#goal-input', 'Control+Enter');
 
     // NOVA TAREFA: confirmar critério de pronto (PDF-42)
     await page.waitForSelector('#screen-confirm:not([hidden])');
@@ -241,6 +251,17 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await page.waitForFunction(() => document.querySelector('#live-status-badge')?.textContent?.includes('Parada'));
     assert.equal(stopCalled, true);
     assert.equal(await page.isVisible('#stop-run-btn'), false);
+    assert.equal(await page.textContent('#stop-run-label'), 'Parar');
+
+    // The outcome says what happened and offers the next step.
+    assert.equal(await page.textContent('#outcome-title'), 'Execução parada');
+    assert.match(await page.textContent('#outcome-text') ?? '', /^12 passos/);
+    assert.match(await page.title(), /^Parada pelo usuário/);
+    await page.fill('#save-task-name', 'tarefa-e2e');
+    await page.press('#save-task-name', 'Enter');
+    await page.waitForSelector('#save-run-done:not([hidden])');
+    assert.match(await page.textContent('#save-run-done-text') ?? '', /12 passos/);
+    assert.equal(await page.isVisible('#save-run-bar'), false);
 
     // TAREFAS SALVAS (PDF-41)
     await page.click('#tab-saved');
@@ -257,6 +278,7 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     assert.match(previewText ?? '', /altera conteúdo/);
     const thumbCount = await page.locator('#preview-steps-list .preview-thumb img').count();
     assert.equal(thumbCount, 1);
+    assert.match(previewText ?? '', /Digitar/);
 
     // Confirmation gate on preview replay button
     assert.equal(await page.isDisabled('#preview-replay-btn'), true);

@@ -37,13 +37,13 @@
 
       <nav class="screen-nav" role="tablist" aria-label="Seções do EchoFlow">
         <button type="button" role="tab" class="nav-tab is-active" id="tab-new" data-screen="new" aria-selected="true" aria-controls="screen-new">Nova tarefa</button>
-        <button type="button" role="tab" class="nav-tab" id="tab-live" data-screen="live" aria-selected="false" aria-controls="screen-live" tabindex="-1">Ao vivo</button>
+        <button type="button" role="tab" class="nav-tab" id="tab-live" data-screen="live" aria-selected="false" aria-controls="screen-live" tabindex="-1">Ao vivo<span class="live-dot" aria-hidden="true"></span></button>
         <button type="button" role="tab" class="nav-tab" id="tab-saved" data-screen="saved" aria-selected="false" aria-controls="screen-saved" tabindex="-1">Tarefas salvas</button>
       </nav>
 
       <div class="status-cluster">
         <span class="pill pill-neutral" id="global-status-pill" aria-live="polite">Pronto</span>
-        <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar o agente agora" aria-keyshortcuts="Escape" hidden disabled>Parar <kbd>Esc</kbd></button>
+        <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar o agente agora" aria-keyshortcuts="Escape" hidden disabled><span id="stop-run-label">Parar</span> <kbd>Esc</kbd></button>
       </div>
     </div>
   </header>
@@ -67,8 +67,10 @@
               name="goal"
               rows="5"
               required
+              aria-describedby="goal-error"
               placeholder="Diga o que fazer, em quais programas e como deve ficar no final."
             ></textarea>
+            <p class="field-error" id="goal-error" hidden>Escreva o que o agente deve fazer.</p>
 
             <div class="composer-options">
               <div class="field">
@@ -113,7 +115,7 @@
             </details>
 
             <div class="form-actions">
-              <p class="field-hint">Nada é executado antes da sua confirmação.</p>
+              <p class="field-hint">Nada é executado antes da sua confirmação. <span class="key-hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> continua.</span></p>
               <button type="submit" class="btn btn-primary btn-lg" id="start-task-btn">Continuar</button>
             </div>
           </div>
@@ -195,13 +197,48 @@
           <div>
             <h2 id="live-title">Nenhuma tarefa em andamento</h2>
             <p class="muted" id="live-criterion-display">Comece uma tarefa nova ou repita uma tarefa salva.</p>
+            <p class="live-meta" id="live-mode-badge" hidden></p>
+          </div>
+          <div class="live-meta-bar">
+            <span class="pill pill-warning" id="live-sse-badge" role="status" hidden></span>
+            <span class="pill pill-neutral" id="live-status-badge" hidden>Pronto</span>
           </div>
         </div>
 
-        <div class="live-meta-bar">
-          <span class="pill pill-neutral" id="live-status-badge">Aguardando</span>
-          <span class="pill pill-subtle" id="live-mode-badge">—</span>
-          <span class="pill pill-subtle" id="live-sse-badge">Sem conexão</span>
+        <div class="live-empty" id="live-empty">
+          <button type="button" class="btn btn-primary" data-jump-screen="new">Nova tarefa</button>
+          <button type="button" class="btn btn-ghost" data-jump-screen="saved">Ver tarefas salvas</button>
+        </div>
+
+        <div class="live-run" id="live-run" hidden>
+        <p class="sr-only" id="live-step-announce" role="status"></p>
+
+        <div class="panel run-outcome" id="run-outcome" hidden>
+          <div class="run-outcome-head">
+            <div>
+              <h3 id="outcome-title" tabindex="-1"></h3>
+              <p id="outcome-text"></p>
+              <p class="outcome-error" id="outcome-error" hidden></p>
+            </div>
+            <button type="button" class="btn btn-ghost" data-jump-screen="new">Nova tarefa</button>
+          </div>
+
+          <div class="save-run-bar" id="save-run-bar" hidden>
+            <div class="save-run-copy">
+              <h4>Salvar para repetir depois</h4>
+              <p class="muted small">Grava os passos registrados em um <code>task.json</code>. Você revisa tudo antes de repetir.</p>
+            </div>
+            <div class="save-run-controls">
+              <label class="sr-only" for="save-task-name">Nome da tarefa salva</label>
+              <input type="text" id="save-task-name" placeholder="Nome curto da tarefa (opcional)">
+              <button type="button" class="btn btn-primary" id="save-run-btn">Salvar tarefa</button>
+            </div>
+          </div>
+
+          <div class="save-run-bar" id="save-run-done" hidden>
+            <p id="save-run-done-text" tabindex="-1"></p>
+            <button type="button" class="btn btn-ghost" data-jump-screen="saved">Ver tarefas salvas</button>
+          </div>
         </div>
 
         <div class="panel route-card">
@@ -226,7 +263,10 @@
               <svg class="route-svg" id="route-svg" role="group" aria-label="Rota dos passos por linha: code, uia e vision"></svg>
             </div>
           </div>
-          <p class="route-legend">Linha inferida pela ação de cada passo. <b>code</b> não toca a tela. <b>uia</b> usa teclado, seletor ou árvore de acessibilidade. <b>vision</b> depende de coordenadas da captura e gasta tokens de imagem.</p>
+          <details class="route-legend">
+            <summary>O que é cada linha?</summary>
+            <p>A linha é inferida pela ação de cada passo. <b>code</b> não toca a tela. <b>uia</b> usa teclado, seletor ou árvore de acessibilidade. <b>vision</b> depende de coordenadas da captura e gasta tokens de imagem.</p>
+          </details>
         </div>
 
         <div class="live-grid">
@@ -244,7 +284,10 @@
                 <span>A tela do agente aparece aqui quando a tarefa começa.</span>
               </div>
             </div>
-            <p class="screenshot-caption" id="screenshot-caption">Nenhuma captura recebida ainda.</p>
+            <div class="screenshot-foot">
+              <p class="screenshot-caption" id="screenshot-caption">Nenhuma captura recebida ainda.</p>
+              <a class="screenshot-open" id="screenshot-open" target="_blank" rel="noopener noreferrer" hidden>Abrir em tamanho real</a>
+            </div>
           </div>
 
           <div class="panel steps-card">
@@ -252,7 +295,7 @@
               <h3>Passos</h3>
               <span class="mono-id" id="live-run-id-label"></span>
             </div>
-            <ol id="live-steps-list" class="steps-list" aria-live="polite">
+            <ol id="live-steps-list" class="steps-list">
               <li class="empty-item">Os passos do agente aparecerão aqui em tempo real.</li>
             </ol>
 
@@ -263,16 +306,6 @@
           </div>
         </div>
 
-        <div class="panel save-run-bar" id="save-run-bar" hidden>
-          <div class="save-run-copy">
-            <h3>Salvar para repetir depois</h3>
-            <p class="muted small">Grava os passos registrados em um <code>task.json</code>. Você revisa tudo antes de repetir.</p>
-          </div>
-          <div class="save-run-controls">
-            <label class="sr-only" for="save-task-name">Nome da tarefa salva</label>
-            <input type="text" id="save-task-name" placeholder="Nome curto da tarefa (opcional)">
-            <button type="button" class="btn btn-primary" id="save-run-btn">Salvar tarefa</button>
-          </div>
         </div>
       </section>
 

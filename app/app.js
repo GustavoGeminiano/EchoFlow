@@ -13,7 +13,10 @@ const state = {
   tasks: [],
   previewTask: null,
   elapsedTimer: null,
+  savedRun: null,
 };
+
+const BASE_TITLE = document.title;
 
 const els = {
   toast: document.getElementById('toast-banner'),
@@ -24,6 +27,8 @@ const els = {
   // Screen 1: New task
   newTaskForm: document.getElementById('new-task-form'),
   goalInput: document.getElementById('goal-input'),
+  goalError: document.getElementById('goal-error'),
+  examples: [...document.querySelectorAll('[data-example]')],
   harnessSelect: document.getElementById('harness-select'),
   profileSelect: document.getElementById('profile-select'),
   modeSelect: document.getElementById('mode-select'),
@@ -46,7 +51,15 @@ const els = {
   // Screen 3: Live execution
   liveTitle: document.getElementById('live-title'),
   liveCriterionDisplay: document.getElementById('live-criterion-display'),
+  liveEmpty: document.getElementById('live-empty'),
+  liveRun: document.getElementById('live-run'),
+  liveStepAnnounce: document.getElementById('live-step-announce'),
+  runOutcome: document.getElementById('run-outcome'),
+  outcomeTitle: document.getElementById('outcome-title'),
+  outcomeText: document.getElementById('outcome-text'),
+  outcomeError: document.getElementById('outcome-error'),
   stopRunBtn: document.getElementById('stop-run-btn'),
+  stopRunLabel: document.getElementById('stop-run-label'),
   liveStatusBadge: document.getElementById('live-status-badge'),
   liveModeBadge: document.getElementById('live-mode-badge'),
   liveStepsBadge: document.getElementById('live-steps-badge'),
@@ -65,11 +78,14 @@ const els = {
   liveScreenshotImg: document.getElementById('live-screenshot-img'),
   screenshotPlaceholder: document.getElementById('screenshot-placeholder'),
   screenshotCaption: document.getElementById('screenshot-caption'),
+  screenshotOpen: document.getElementById('screenshot-open'),
   liveStepsList: document.getElementById('live-steps-list'),
   liveLogsPre: document.getElementById('live-logs-pre'),
   saveRunBar: document.getElementById('save-run-bar'),
   saveTaskName: document.getElementById('save-task-name'),
   saveRunBtn: document.getElementById('save-run-btn'),
+  saveRunDone: document.getElementById('save-run-done'),
+  saveRunDoneText: document.getElementById('save-run-done-text'),
 
   // Screen 4: Saved tasks
   refreshTasksBtn: document.getElementById('refresh-tasks-btn'),
@@ -104,6 +120,8 @@ async function apiRequest(urlPath, options = {}) {
     ...options,
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
+  }).catch(() => {
+    throw new Error('O EchoFlow não respondeu. Confira se o terminal do app continua aberto');
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -113,14 +131,31 @@ async function apiRequest(urlPath, options = {}) {
 }
 
 let toastTimer = null;
-function showToast(message, isError = false) {
-  clearTimeout(toastTimer);
+function showToast(message, isError = false, action = null) {
   els.toast.textContent = message;
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-link';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => {
+      els.toast.hidden = true;
+      action.run();
+    });
+    els.toast.append(' ', btn);
+  }
   els.toast.classList.toggle('is-error', isError);
   els.toast.hidden = false;
+  startToastTimer();
+}
+
+// The toast waits while the pointer or the focus is on it. Errors stay longer.
+function startToastTimer() {
+  clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    els.toast.hidden = true;
-  }, 5500);
+    if (els.toast.matches(':hover, :focus-within')) startToastTimer();
+    else els.toast.hidden = true;
+  }, els.toast.classList.contains('is-error') ? 9000 : 5500);
 }
 
 /* DeskLens feedback (matches site/ .lens) */
@@ -273,11 +308,40 @@ function updateConfirmButtonState() {
   els.confirmStartBtn.disabled = !ready;
 }
 
+function setGoalError(show) {
+  els.goalError.hidden = !show;
+  if (show) els.goalInput.setAttribute('aria-invalid', 'true');
+  else els.goalInput.removeAttribute('aria-invalid');
+}
+
+function syncGoalField() {
+  const goal = els.goalInput.value;
+  if (goal.trim()) setGoalError(false);
+  for (const example of els.examples) example.setAttribute('aria-pressed', String(example.dataset.example === goal));
+}
+
+function useExample(text) {
+  const previous = els.goalInput.value;
+  const isOwnText = previous.trim() && !els.examples.some(example => example.dataset.example === previous);
+  els.goalInput.value = text;
+  els.goalInput.focus();
+  syncGoalField();
+  if (!isOwnText) return;
+  showToast('O exemplo substituiu o seu texto.', false, {
+    label: 'Desfazer',
+    run: () => {
+      els.goalInput.value = previous;
+      els.goalInput.focus();
+      syncGoalField();
+    },
+  });
+}
+
 async function handleNewTaskSubmit(event) {
   event.preventDefault();
   const goal = els.goalInput.value.trim();
+  setGoalError(!goal);
   if (!goal) {
-    showToast('Digite o objetivo da tarefa antes de continuar.', true);
     els.goalInput.focus();
     return;
   }
@@ -352,6 +416,7 @@ function closeEventSource() {
 function renderRunHeader(run) {
   if (!run) return;
   els.liveTitle.textContent = run.goal || run.id;
+  els.liveTitle.title = run.goal || '';
   els.liveCriterionDisplay.textContent = run.criterion
     ? `Critério de pronto: ${run.criterion}`
     : 'Sem critério registrado.';
@@ -366,17 +431,56 @@ function renderRunHeader(run) {
   els.stopRunBtn.hidden = run.status !== 'running';
   setAgentLive(run.status === 'running' && run.mode === 'desktop', run.mode === 'desktop' ? `monitor ${run.monitor}` : '');
 
-  const canSave = state.steps.length > 0 && run.status !== 'running';
-  els.saveRunBar.hidden = !canSave;
+  els.liveEmpty.hidden = true;
+  els.liveRun.hidden = false;
+  els.liveModeBadge.hidden = false;
+  els.liveStatusBadge.hidden = false;
+  document.documentElement.classList.toggle('run-active', run.status === 'running');
+  document.title = `${formatStatusPt(run.status)} · ${BASE_TITLE}`;
+  renderOutcome(run);
+}
+
+// "completed" only means the run ended without an error, so never present it as a checked result.
+const OUTCOMES = {
+  completed: ['O agente terminou', 'Isso não confirma o resultado. Compare com o critério de pronto antes de usar.'],
+  stopped: ['Execução parada', 'Confira o que já mudou antes de continuar.'],
+  failed: ['A execução terminou com erro', 'Confira o que já mudou. Os passos e a saída do agente ajudam a entender o erro.'],
+};
+
+function renderOutcome(run) {
+  const outcome = OUTCOMES[run.status];
+  els.runOutcome.hidden = !outcome;
+  if (!outcome) return;
+  const [title, advice] = outcome;
+  const count = stepsText(state.steps.length);
+  const summary = Number.isFinite(Date.parse(run.startedAt)) ? `${count} em ${els.statTime.textContent}.` : `${count}.`;
+  els.runOutcome.dataset.status = run.status;
+  els.outcomeTitle.textContent = title;
+  els.outcomeText.textContent = `${summary} ${advice}`;
+  els.outcomeError.textContent = run.status === 'failed' ? run.error ?? '' : '';
+  els.outcomeError.hidden = !els.outcomeError.textContent;
+
+  const saved = state.savedRun?.id === run.id ? state.savedRun : null;
+  els.saveRunBar.hidden = state.steps.length === 0 || saved !== null;
+  els.saveRunDone.hidden = saved === null;
+  if (saved) els.saveRunDoneText.textContent = saved.message;
+}
+
+function setConnectionNotice(text) {
+  els.liveSseBadge.textContent = text;
+  els.liveSseBadge.hidden = !text;
 }
 
 function showScreenshotForStep(step) {
   if (!step || !step.screenshotUrl) return;
   els.liveScreenshotImg.src = withToken(step.screenshotUrl);
   els.liveScreenshotImg.hidden = false;
+  els.screenshotOpen.href = els.liveScreenshotImg.src;
+  els.screenshotOpen.hidden = false;
   els.screenshotPlaceholder.hidden = true;
   const dur = typeof step.durationMs === 'number' ? ` · ${step.durationMs} ms` : '';
-  els.screenshotCaption.textContent = `Passo ${step.step}: ${step.action}${dur} (${step.screenshot})`;
+  els.screenshotCaption.textContent = `Passo ${step.step}: ${actionLabel(step.action)}${dur}`;
+  els.screenshotCaption.title = step.screenshot ?? '';
 }
 
 /* Route map: each step is a station on the line its action implies.
@@ -399,6 +503,26 @@ function laneOf(step) {
   if (step.action === 'wait_until' && String(p.condition ?? '').startsWith('screen_')) return 'vision';
   if (CODE_ACTIONS.has(step.action)) return 'code';
   return 'uia';
+}
+
+const ACTION_LABELS = {
+  open: 'Abrir', close: 'Fechar', stop: 'Parar',
+  screenshot: 'Capturar a tela', observe: 'Observar a página', elements: 'Ler os elementos',
+  move: 'Mover o cursor', click: 'Clicar', double_click: 'Clicar duas vezes',
+  right_click: 'Clicar com o botão direito', click_mark: 'Clicar no alvo', drag: 'Arrastar', scroll: 'Rolar',
+  type: 'Digitar', key: 'Pressionar teclas', fill: 'Preencher', download: 'Baixar arquivo',
+  wait: 'Esperar', wait_until: 'Esperar uma condição',
+  steps: 'Executar uma sequência', verified_steps: 'Executar passos verificados',
+  list_monitors: 'Listar monitores', select_monitor: 'Escolher monitor',
+};
+
+function actionLabel(action) {
+  return Object.hasOwn(ACTION_LABELS, action) ? ACTION_LABELS[action] : String(action);
+}
+
+// Raw action name and parameters, as they appear in the log.
+function describeAction(action, args) {
+  return [action, formatStepParams(args)].filter(Boolean).join(' · ');
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -501,13 +625,13 @@ function renderRouteMap() {
       role: 'button',
       tabindex: '0',
       'data-index': i,
-      'aria-label': `Passo ${step.step}: ${step.action}, linha ${lanes[i]}${step.ok ? '' : ', com erro'}`,
+      'aria-label': `Passo ${step.step}: ${actionLabel(step.action)}, linha ${lanes[i]}${step.ok ? '' : ', com erro'}`,
     }, stations);
     svgEl('circle', { class: 'route-hit', cx: x, cy: y, r: 14 }, g);
     svgEl('circle', { class: 'route-ring', cx: x, cy: y, r: 9.5 }, g);
     svgEl('circle', { class: 'route-node', cx: x, cy: y, r: 5.5 }, g);
     const title = svgEl('title', {}, g);
-    title.textContent = `#${step.step} ${step.action} · ${lanes[i]}`;
+    title.textContent = `${step.step}. ${actionLabel(step.action)} · ${lanes[i]}`;
     g.addEventListener('click', () => selectStep(i));
     g.addEventListener('keydown', ev => {
       if (ev.key === 'Enter' || ev.key === ' ') {
@@ -556,7 +680,7 @@ function scrollStepsToLatest() {
 function formatStepParams(paramsObj) {
   if (!paramsObj || typeof paramsObj !== 'object') return '';
   const entries = Object.entries(paramsObj).filter(([k]) => k !== 'action');
-  if (entries.length === 0) return 'sem parâmetros extras';
+  if (entries.length === 0) return '';
   return entries.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' · ');
 }
 
@@ -585,13 +709,16 @@ function renderLiveSteps() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'step-row';
-    if (i === state.selectedStepIndex) btn.classList.add('is-selected');
+    if (i === state.selectedStepIndex) {
+      btn.classList.add('is-selected');
+      btn.setAttribute('aria-current', 'step');
+    }
 
     const top = document.createElement('div');
     top.className = 'step-row-top';
     const actionSpan = document.createElement('span');
     actionSpan.className = 'step-action';
-    actionSpan.textContent = `#${step.step} ${step.action}`;
+    actionSpan.textContent = `${step.step}. ${actionLabel(step.action)}`;
 
     const lane = laneOf(step);
     const laneTag = document.createElement('span');
@@ -609,7 +736,7 @@ function renderLiveSteps() {
 
     const detail = document.createElement('div');
     detail.className = 'step-params';
-    detail.textContent = step.error ? `Erro: ${step.error}` : formatStepParams(step.params);
+    detail.textContent = step.error ? `Erro: ${step.error}` : describeAction(step.action, step.params);
 
     btn.append(top, detail);
     btn.addEventListener('click', () => selectStep(i));
@@ -638,14 +765,18 @@ function attachToRun(run) {
   els.liveLogsPre.textContent = 'Sem saída ainda.';
   els.liveScreenshotImg.hidden = true;
   els.screenshotPlaceholder.hidden = false;
+  els.screenshotOpen.hidden = true;
   els.screenshotCaption.textContent = 'Aguardando primeira captura…';
+  els.liveStepAnnounce.textContent = '';
+  els.followLiveCheckbox.checked = true;
+  setConnectionNotice('');
   els.saveTaskName.value = '';
   renderRunHeader(run);
   renderLiveSteps();
 
   const es = new EventSource(withToken(`/api/runs/${encodeURIComponent(run.id)}/events`));
   state.eventSource = es;
-  els.liveSseBadge.textContent = 'Conectado';
+  es.onopen = () => setConnectionNotice('');
 
   es.addEventListener('status', evt => {
     const updated = JSON.parse(evt.data);
@@ -662,7 +793,10 @@ function attachToRun(run) {
       if (step.screenshotUrl) showScreenshotForStep(step);
     }
     renderLiveSteps();
-    if (!exists) animateLatestStep();
+    if (!exists) {
+      animateLatestStep();
+      els.liveStepAnnounce.textContent = `Passo ${step.step}: ${actionLabel(step.action)}${step.ok ? '' : ', com erro'}`;
+    }
     renderRunHeader(state.currentRun);
   });
 
@@ -677,26 +811,32 @@ function attachToRun(run) {
     const finalRun = JSON.parse(evt.data);
     state.currentRun = finalRun;
     renderRunHeader(finalRun);
-    els.liveSseBadge.textContent = 'Conexão encerrada';
+    setConnectionNotice('');
     closeEventSource();
-    if (finalRun.error) {
-      showToast(finalRun.error, true);
+    // On Ao vivo the outcome panel already says this. A user stop has its own message.
+    if (state.screen !== 'live' && finalRun.status !== 'stopped') {
+      showToast(`${OUTCOMES[finalRun.status]?.[0] ?? 'A execução terminou'}.`, finalRun.status === 'failed', {
+        label: 'Ver execução',
+        run: () => setScreen('live', { focusHeading: true }),
+      });
     }
   });
 
   es.onerror = () => {
     if (state.currentRun?.status !== 'running') {
-      els.liveSseBadge.textContent = 'Conexão encerrada';
+      setConnectionNotice('');
       closeEventSource();
     } else {
-      els.liveSseBadge.textContent = 'Reconectando…';
+      setConnectionNotice('Reconectando…');
     }
   };
 }
 
 async function handleStopRun() {
   if (!state.currentRun) return;
+  const hadFocus = document.activeElement === els.stopRunBtn;
   els.stopRunBtn.disabled = true;
+  els.stopRunLabel.textContent = 'Parando…';
   try {
     const res = await apiRequest(`/api/runs/${encodeURIComponent(state.currentRun.id)}/stop`, {
       method: 'POST',
@@ -705,23 +845,32 @@ async function handleStopRun() {
     renderRunHeader(state.currentRun);
     flashHalt();
     showToast('Agente parado.');
+    // Stop is gone now, so do not leave the keyboard focus nowhere.
+    if (hadFocus && state.screen === 'live') els.outcomeTitle.focus();
   } catch (error) {
     // Keep Stop (and Esc, which depends on it) usable so the user can try again.
     els.stopRunBtn.disabled = state.currentRun?.status !== 'running';
     showToast(`Não foi possível parar: ${error.message}. Tente de novo.`, true);
+  } finally {
+    els.stopRunLabel.textContent = 'Parar';
   }
 }
 
 async function handleSaveRun() {
-  if (!state.currentRun) return;
+  if (!state.currentRun || els.saveRunBtn.disabled) return;
+  const { id } = state.currentRun;
   els.saveRunBtn.disabled = true;
   try {
     const name = els.saveTaskName.value.trim();
-    const saved = await apiRequest(`/api/runs/${encodeURIComponent(state.currentRun.id)}/save`, {
+    const saved = await apiRequest(`/api/runs/${encodeURIComponent(id)}/save`, {
       method: 'POST',
       body: { name },
     });
-    showToast(`Tarefa salva em ${saved.filename} (${saved.task.steps.length} passos).`);
+    state.savedRun = { id, message: `Tarefa salva em ${saved.filename} (${stepsText(saved.task.steps.length)}).` };
+    if (state.currentRun?.id === id) {
+      renderOutcome(state.currentRun);
+      els.saveRunDoneText.focus();
+    }
     await loadSavedTasks();
   } catch (error) {
     showToast(error.message, true);
@@ -862,17 +1011,16 @@ async function openTaskPreview(taskId) {
         li.dataset.altersContent = 'true';
       }
 
-      const thumb = document.createElement('div');
-      thumb.className = 'preview-thumb';
       if (step.thumbnailUrl) {
+        const thumb = document.createElement('div');
+        thumb.className = 'preview-thumb';
         const img = document.createElement('img');
         img.src = withToken(step.thumbnailUrl);
-        img.alt = `Miniatura gravada do passo ${step.stepNumber}: ${step.action}`;
+        img.alt = `Miniatura gravada do passo ${step.stepNumber}: ${actionLabel(step.action)}`;
         thumb.appendChild(img);
+        li.append(thumb);
       } else {
-        thumb.textContent = step.expect?.hash
-          ? `Hash visual\n${String(step.expect.hash).slice(0, 12)}…`
-          : `Passo ${step.stepNumber}\n(${step.action})`;
+        li.classList.add('no-thumb');
       }
 
       const content = document.createElement('div');
@@ -881,7 +1029,7 @@ async function openTaskPreview(taskId) {
 
       const title = document.createElement('span');
       title.className = 'step-action';
-      title.textContent = `Passo ${step.stepNumber} · ${step.action}`;
+      title.textContent = `${step.stepNumber}. ${actionLabel(step.action)}`;
       head.appendChild(title);
 
       if (step.altersContent) {
@@ -893,14 +1041,14 @@ async function openTaskPreview(taskId) {
 
       const argsEl = document.createElement('p');
       argsEl.className = 'preview-step-details';
-      argsEl.textContent = `Parâmetros: ${formatStepParams(step.args)}`;
+      argsEl.textContent = describeAction(step.action, step.args);
 
       const expEl = document.createElement('p');
       expEl.className = 'preview-step-details';
       expEl.textContent = `Expectativa: ${formatExpectSummary(step.expect)}`;
 
       content.append(head, argsEl, expEl);
-      li.append(thumb, content);
+      li.append(content);
       els.previewStepsList.appendChild(li);
     }
 
@@ -962,12 +1110,14 @@ function wireEvents() {
   });
 
   // Quick example chips
-  document.querySelectorAll('[data-example]').forEach(chip => {
-    chip.addEventListener('click', () => {
-      els.goalInput.value = chip.dataset.example;
-      els.goalInput.focus();
-    });
+  els.examples.forEach(example => example.addEventListener('click', () => useExample(example.dataset.example)));
+  els.goalInput.addEventListener('input', syncGoalField);
+  els.goalInput.addEventListener('keydown', evt => {
+    if (evt.key !== 'Enter' || !(evt.ctrlKey || evt.metaKey) || els.startTaskBtn.disabled) return;
+    evt.preventDefault();
+    els.newTaskForm.requestSubmit();
   });
+  syncGoalField();
 
   document.querySelectorAll('[data-jump-screen]').forEach(btn => {
     btn.addEventListener('click', () => setScreen(btn.dataset.jumpScreen, { focusHeading: true }));
@@ -985,6 +1135,9 @@ function wireEvents() {
   els.followLiveCheckbox.addEventListener('change', followLatestStep);
   els.stopRunBtn.addEventListener('click', handleStopRun);
   els.saveRunBtn.addEventListener('click', handleSaveRun);
+  els.saveTaskName.addEventListener('keydown', evt => {
+    if (evt.key === 'Enter') handleSaveRun();
+  });
 
   els.refreshTasksBtn.addEventListener('click', () => {
     loadSavedTasks().then(() => showToast('Lista de tarefas atualizada.')).catch(err => showToast(err.message, true));
