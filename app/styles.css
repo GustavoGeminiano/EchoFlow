@@ -303,7 +303,11 @@ kbd {
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), display 200ms allow-discrete;
 }
+
+.toast[hidden] { opacity: 0; transform: translateY(-6px); }
+@starting-style { .toast:not([hidden]) { opacity: 0; transform: translateY(-6px); } }
 
 .toast.is-error {
   border-color: var(--red);
@@ -358,7 +362,12 @@ kbd {
 .flow .is-done { color: var(--text-2); }
 .flow .is-now::before { background: var(--text); border-color: var(--blue); }
 .flow .is-done::before { background: var(--blue); border-color: var(--blue); }
-.flow .is-done:not(:last-child)::after { background: var(--blue); }
+/* The travelled leg draws itself when the step opens. */
+.flow .is-done:not(:last-child)::after {
+  background: linear-gradient(var(--blue), var(--blue)) left / 100% 100% no-repeat var(--line-2);
+  transition: background-size 240ms var(--ease-out);
+}
+@starting-style { .flow .is-done:not(:last-child)::after { background-size: 0 100%; } }
 
 /* Composer --------------------------------------------------------------- */
 .composer {
@@ -380,7 +389,7 @@ kbd {
 
 .composer-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
   gap: 16px;
   align-items: end;
 }
@@ -391,6 +400,17 @@ kbd {
 .advanced summary { cursor: pointer; width: fit-content; font-size: 14px; font-weight: 500; color: var(--text-2); }
 .advanced summary:hover { color: var(--text); }
 .advanced .field { margin-top: 14px; max-width: 420px; }
+
+/* Browsers without ::details-content open these at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .advanced, .logs-drawer { interpolate-size: allow-keywords; }
+  .advanced::details-content, .logs-drawer::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    transition: block-size 220ms var(--ease-out), content-visibility 220ms allow-discrete;
+  }
+  .advanced[open]::details-content, .logs-drawer[open]::details-content { block-size: auto; }
+}
 
 .composer .form-actions {
   align-items: center;
@@ -414,8 +434,10 @@ kbd {
   font: 400 14px/1.45 var(--font);
   text-align: left;
   cursor: pointer;
+  transition: transform 160ms var(--ease-out);
 }
 
+.example:active { transform: scale(0.99); }
 .example:last-child { border-bottom: 1px solid var(--line); }
 .example b { font-size: 15px; font-weight: 600; transition: color 160ms ease; }
 .example span { color: var(--text-3); }
@@ -592,6 +614,8 @@ textarea:disabled {
 }
 
 .btn:active:not(:disabled) { transform: scale(0.97); }
+/* Stop fades in but can be clicked from the first frame. */
+@starting-style { .btn-stop:not([hidden]) { opacity: 0; } }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .btn-lg {
@@ -663,6 +687,7 @@ textarea:disabled {
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--line-2);
   white-space: nowrap;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
 }
 
 .pill-neutral {

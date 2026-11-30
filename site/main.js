@@ -40,7 +40,7 @@
       { step: 46, img: "47-saved", title: "Salva a planilha", alt: "Planilha salva como vendas-resumo.ods" },
       { report: true, title: "O resultado é conferido", note: "Por um programa, fora do modelo" },
     ];
-    const stage = $("#stage"), cursor = $("#stage-cursor"), report = $("#stage-report");
+    const stage = $("#stage"), cursor = $("#stage-cursor"), click = $("#stage-click"), report = $("#stage-report");
     const list = $("#moments"), logLine = $("#stage-log"), ticks = $("#ticks");
     const playBtn = $("#replay-play"), playLabel = $("#replay-play-label");
     const outAction = $("#rp-action"), outTime = $("#rp-time");
@@ -81,7 +81,7 @@
     ticks.innerHTML = data.actions.map((a) =>
       `<i${a[1] === 33 ? ' class="is-slip"' : ""} style="--at:${((a[0] / total) * 100).toFixed(2)}%"></i>`).join("");
 
-    let now = -1, timer = 0, auto = !reduced, fresh = true;
+    let now = -1, timer = 0, auto = !reduced, fresh = true, pulse = null;
     function show(i) {
       const m = MOMENTS[i];
       now = i;
@@ -91,6 +91,15 @@
       if (m.at) {
         cursor.style.setProperty("--x", `${m.at[0]}%`);
         cursor.style.setProperty("--y", `${m.at[1]}%`);
+        click.style.setProperty("--x", `${m.at[0]}%`);
+        click.style.setProperty("--y", `${m.at[1]}%`);
+      }
+      // Ring where the log has a click, once the cursor gets there.
+      pulse?.cancel();
+      pulse = null;
+      if (!reduced && !fresh && m.at && data.actions[m.idx][2] === "click") {
+        pulse = click.animate([{ opacity: 1, transform: "scale(0.4)" }, { opacity: 0, transform: "scale(1)" }],
+          { duration: 420, delay: 600, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
       }
       items.forEach((li, k) => {
         li.classList.toggle("is-done", k < i);
@@ -437,12 +446,21 @@
 
   buildMap();
   if (!reduced && map.route) {
-    // One-time track draw on load.
-    $$(".map-svg .track, .map-svg .route-ghost").forEach((p, i) => {
+    // One-time track draw, held until the map is on screen.
+    const draws = $$(".map-svg .track, .map-svg .route-ghost").map((p, i) => {
       const len = p.getTotalLength();
-      p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }],
+      return p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }],
         { duration: 900, delay: 120 + i * 90, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
     });
+    if ("IntersectionObserver" in window) {
+      draws.forEach((a) => a.pause());
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        draws.forEach((a) => a.play());
+      }, { threshold: 0.3 });
+      io.observe($(".map"));
+    }
   }
   let rz = 0;
   addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(buildMap, 120); });

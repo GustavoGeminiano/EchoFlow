@@ -126,6 +126,7 @@ function showToast(message, isError = false) {
 /* DeskLens feedback (matches site/ .lens) */
 const motion = {
   live: false,
+  reduced: window.matchMedia('(prefers-reduced-motion: reduce)'),
 };
 
 function setAgentLive(live, monitorLabel) {
@@ -177,7 +178,10 @@ function setScreen(screenName, { focusHeading = false } = {}) {
   const activeTab = els.navTabs.find(tab => tab.dataset.screen === tabName);
   activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   // The map measures its container, which is only laid out once the screen is visible.
-  if (screenName === 'live') renderRouteMap();
+  if (screenName === 'live') {
+    renderRouteMap();
+    if (els.followLiveCheckbox.checked) scrollStepsToLatest();
+  }
   if (screenName === 'saved') {
     loadSavedTasks().catch(err => showToast(err.message, true));
   }
@@ -315,7 +319,9 @@ async function handleConfirmAndStart() {
   const criterion = els.criterionInput.value.trim();
   if (!criterion || !els.criterionConfirmCheckbox.checked) return;
 
+  const startLabel = els.confirmStartBtn.textContent;
   els.confirmStartBtn.disabled = true;
+  els.confirmStartBtn.textContent = 'Iniciando…';
   try {
     const { run } = await apiRequest('/api/runs', {
       method: 'POST',
@@ -331,6 +337,8 @@ async function handleConfirmAndStart() {
   } catch (error) {
     showToast(error.message, true);
     updateConfirmButtonState();
+  } finally {
+    els.confirmStartBtn.textContent = startLabel;
   }
 }
 
@@ -517,6 +525,34 @@ function renderRouteMap() {
   }
 }
 
+// Draws the leg to the newest station and brings in its row. Only for steps that just arrived.
+function animateLatestStep() {
+  if (motion.reduced.matches || state.screen !== 'live') return;
+  const easing = 'cubic-bezier(0.23, 1, 0.32, 1)';
+  const last = state.steps.length - 1;
+  const path = els.routeSvg.querySelector('.route-path');
+  const station = els.routeSvg.querySelector(`.route-station[data-index="${last}"]`);
+  if (path && station) {
+    const total = path.getTotalLength();
+    let leg = total;
+    if (last > 0) {
+      const dy = Math.abs(ROUTE.laneY[laneOf(state.steps[last])] - ROUTE.laneY[laneOf(state.steps[last - 1])]);
+      leg = ROUTE.gap - dy + dy * Math.SQRT2;
+    }
+    const strokeDasharray = `${total} ${total}`;
+    path.animate([{ strokeDasharray, strokeDashoffset: leg }, { strokeDasharray, strokeDashoffset: 0 }], { duration: 240, easing });
+    station.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay: 100, easing, fill: 'backwards' });
+  }
+  els.liveStepsList.lastElementChild?.animate(
+    [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 200, easing },
+  );
+}
+
+function scrollStepsToLatest() {
+  els.liveStepsList.scrollTop = els.liveStepsList.scrollHeight;
+}
+
 function formatStepParams(paramsObj) {
   if (!paramsObj || typeof paramsObj !== 'object') return '';
   const entries = Object.entries(paramsObj).filter(([k]) => k !== 'action');
@@ -525,7 +561,12 @@ function formatStepParams(paramsObj) {
 }
 
 function renderLiveSteps() {
-  els.liveStepsList.textContent = '';
+  // The list is rebuilt, so keep its scroll and focus. It follows new steps unless the user scrolled up.
+  const list = els.liveStepsList;
+  const { scrollTop } = list;
+  const atEnd = list.scrollHeight - scrollTop - list.clientHeight < 48;
+  const focusedRow = [...list.querySelectorAll('.step-row')].indexOf(document.activeElement);
+  list.textContent = '';
   els.liveStepsBadge.textContent = String(state.steps.length);
   renderRouteMap();
   if (state.steps.length === 0) {
@@ -575,6 +616,17 @@ function renderLiveSteps() {
     li.appendChild(btn);
     els.liveStepsList.appendChild(li);
   }
+  if (focusedRow >= 0) list.querySelectorAll('.step-row')[focusedRow]?.focus({ preventScroll: true });
+  if (els.followLiveCheckbox.checked && atEnd) scrollStepsToLatest();
+  else list.scrollTop = scrollTop;
+}
+
+function followLatestStep() {
+  if (!els.followLiveCheckbox.checked || state.steps.length === 0) return;
+  state.selectedStepIndex = state.steps.length - 1;
+  showScreenshotForStep(state.steps[state.selectedStepIndex]);
+  renderLiveSteps();
+  scrollStepsToLatest();
 }
 
 function attachToRun(run) {
@@ -610,6 +662,7 @@ function attachToRun(run) {
       if (step.screenshotUrl) showScreenshotForStep(step);
     }
     renderLiveSteps();
+    if (!exists) animateLatestStep();
     renderRunHeader(state.currentRun);
   });
 
@@ -929,6 +982,7 @@ function wireEvents() {
   els.confirmBackBtn.addEventListener('click', () => setScreen('new', { focusHeading: true }));
   els.confirmStartBtn.addEventListener('click', handleConfirmAndStart);
 
+  els.followLiveCheckbox.addEventListener('change', followLatestStep);
   els.stopRunBtn.addEventListener('click', handleStopRun);
   els.saveRunBtn.addEventListener('click', handleSaveRun);
 

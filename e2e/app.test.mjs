@@ -212,6 +212,23 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     assert.equal(await page.textContent('#stat-code'), '1');
     assert.equal(await page.textContent('#stat-vision'), '0');
     assert.equal(await page.isVisible('#stop-run-btn'), true);
+    // The step list follows new steps, keeps its place when a step is picked, and can follow again.
+    const steps = Array.from({ length: 11 }, (_, i) => JSON.stringify({
+      timestamp: new Date().toISOString(), step: i + 2, action: 'wait', params: { action: 'wait', ms: 10 },
+      after: '001-open.png', durationMs: 10, ok: true,
+    }));
+    await appendFile(join(auditDir, 'desktop.jsonl'), steps.join('\n') + '\n');
+    await page.waitForFunction(() => document.querySelectorAll('#live-steps-list .step-row').length === 12);
+    const listGap = () => page.$eval('#live-steps-list', el => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+    assert.ok(await page.$eval('#live-steps-list', el => el.scrollHeight > el.clientHeight + 100));
+    assert.ok(await listGap() <= 1);
+    await page.$eval('#live-steps-list', el => { el.scrollTop = 120; });
+    await page.$eval('#live-steps-list li:nth-child(4) .step-row', el => { el.focus({ preventScroll: true }); el.click(); });
+    assert.equal(await page.$eval('#live-steps-list', el => Math.round(el.scrollTop)), 120);
+    assert.equal(await page.$eval('#live-steps-list li:nth-child(4) .step-row', el => el === document.activeElement), true);
+    assert.equal(await page.isChecked('#follow-live-checkbox'), false);
+    await page.check('#follow-live-checkbox');
+    assert.ok(await listGap() <= 1);
     // A failed stop must leave the button (and Esc) usable for another try.
     await page.route('**/api/runs/*/stop*', route => route.fulfill({
       status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'falha simulada' }),
