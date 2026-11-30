@@ -1,4 +1,4 @@
-/* EchoFlow site: route map, router junction, timetable, bench, tabs. Vanilla JS. */
+/* EchoFlow site: real-run replay, route map, router junction, timetable, bench, tabs. Vanilla JS. */
 (() => {
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
@@ -20,6 +20,126 @@
     return el;
   };
   const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  /* ------------------------------------------------------------------ */
+  /* Replay of a real run (data: run-multiapp.js, frames: assets/run/)  */
+  /* ------------------------------------------------------------------ */
+  (function replay() {
+    const data = window.ECHOFLOW_REPLAY;
+    const root = $("#replay");
+    if (!data || !root) return;
+    // `at` is the logged click converted to a percentage of the cropped frame.
+    const MOMENTS = [
+      { step: 2, img: "02-download", at: [22.8, 52], title: "Baixa o CSV no navegador", alt: "Página com o botão Baixar vendas.csv e o aviso de download iniciado" },
+      { step: 10, img: "09-open-calc", at: [57.1, 66.4], title: "Abre o LibreOffice Calc", alt: "Busca do Windows com o LibreOffice Calc e o botão Abrir" },
+      { step: 26, img: "25-import", at: [61.4, 95.2], title: "Importa as 200 linhas", note: "Antes, muda o idioma para ler os decimais", alt: "Janela de importação do CSV com o idioma Inglês (EUA)" },
+      { step: 30, img: "30-new-sheet", title: "Cria uma nova aba", alt: "Planilha com os dados importados e a janela para criar uma aba" },
+      { step: 33, img: "34-wrong", slip: true, title: "Preenche a tabela", note: "Erro: tudo caiu na coluna A", dwell: 3400, alt: "Planilha com regiões e fórmulas juntas, como texto, na coluna A" },
+      { step: 36, img: "36-redo", at: [9.9, 39], title: "Refaz, uma coluna por vez", alt: "Planilha com a coluna A corrigida, só com as regiões" },
+      { step: 38, img: "39-totals", at: [20.6, 39], title: "Calcula os cinco totais", alt: "Planilha com as cinco regiões e seus totais" },
+      { step: 46, img: "47-saved", title: "Salva a planilha", alt: "Planilha salva como vendas-resumo.ods" },
+      { report: true, title: "O resultado é conferido", note: "Por um programa, fora do modelo" },
+    ];
+    const stage = $("#stage"), cursor = $("#stage-cursor"), report = $("#stage-report");
+    const list = $("#moments"), logLine = $("#stage-log"), ticks = $("#ticks");
+    const playBtn = $("#replay-play"), playLabel = $("#replay-play-label");
+    const outAction = $("#rp-action"), outTime = $("#rp-time");
+    const total = data.actions[data.actions.length - 1][0];
+    const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+    MOMENTS.forEach((m) => {
+      m.idx = m.report ? data.actions.length - 1 : data.actions.findIndex((a) => a[1] === m.step);
+      m.t = data.actions[m.idx][0];
+    });
+
+    const fallback = $("#stage-fallback");
+    const frames = MOMENTS.map((m) => {
+      if (m.report) return null;
+      if (m.img === "39-totals") return fallback;
+      const img = new Image();
+      img.alt = m.alt;
+      img.src = `./assets/run/${m.img}.webp`;
+      stage.insertBefore(img, cursor);
+      return img;
+    });
+
+    const rows = data.totals.map(([region, sheet, csv]) =>
+      `<tr><th scope="row">${esc(region)}</th><td>${fmt(sheet)}</td><td>${fmt(csv)}</td><td class="ok">${Math.abs(sheet - csv) <= 0.02 ? "confere" : "difere"}</td></tr>`).join("");
+    report.innerHTML = `<h3>Os cinco totais batem com o CSV</h3>
+      <table><thead><tr><th scope="col">Região</th><th scope="col">Planilha</th><th scope="col">CSV</th><th scope="col">Resultado</th></tr></thead><tbody>${rows}</tbody></table>
+      <p>O verificador leu a aba Resumo no arquivo salvo e recalculou os totais a partir do <code>vendas.csv</code>.</p>`;
+
+    const items = MOMENTS.map((m, i) => {
+      const li = document.createElement("li");
+      if (m.slip) li.classList.add("is-slip");
+      li.innerHTML = `<button type="button"><span>${esc(m.title)}${m.note ? `<small>${esc(m.note)}</small>` : ""}</span>${m.report ? "" : `<time>${clock(m.t)}</time>`}</button>`;
+      $("button", li).addEventListener("click", () => { auto = false; pause(); show(i); });
+      list.appendChild(li);
+      return li;
+    });
+
+    ticks.innerHTML = data.actions.map((a) =>
+      `<i${a[1] === 33 ? ' class="is-slip"' : ""} style="--at:${((a[0] / total) * 100).toFixed(2)}%"></i>`).join("");
+
+    let now = -1, timer = 0, auto = !reduced;
+    function show(i) {
+      const m = MOMENTS[i];
+      now = i;
+      frames.forEach((img, k) => img && img.classList.toggle("is-on", k === i));
+      report.hidden = !m.report;
+      cursor.classList.toggle("is-on", !!m.at);
+      if (m.at) {
+        cursor.style.setProperty("--x", `${m.at[0]}%`);
+        cursor.style.setProperty("--y", `${m.at[1]}%`);
+      }
+      items.forEach((li, k) => {
+        li.classList.toggle("is-done", k < i);
+        li.classList.toggle("is-now", k === i);
+        if (k === i) $("button", li).setAttribute("aria-current", "step");
+        else $("button", li).removeAttribute("aria-current");
+      });
+      const a = data.actions[m.idx];
+      logLine.textContent = m.report
+        ? `report.json  {"pass":true,"sheetName":"Resumo"}  sha256 do CSV ${data.sha256.slice(0, 12)}…`
+        : `desktop.jsonl  ${JSON.stringify({ step: a[1], action: a[2], durationMs: a[3], ok: !!a[4] })}`;
+      outAction.textContent = m.idx + 1;
+      outTime.textContent = clock(m.t);
+      ticks.style.setProperty("--p", (m.t / total).toFixed(4));
+    }
+    function pause(ended) {
+      clearTimeout(timer);
+      root.classList.remove("is-playing");
+      playLabel.textContent = ended === true ? "Rever" : "Assistir";
+    }
+    function next() {
+      if (now >= MOMENTS.length - 1) { pause(true); return; }
+      show(now + 1);
+      if (now === MOMENTS.length - 1) { pause(true); return; }
+      timer = setTimeout(next, MOMENTS[now].dwell || 2300);
+    }
+    function play() {
+      clearTimeout(timer);
+      root.classList.add("is-playing");
+      playLabel.textContent = "Pausar";
+      if (now >= MOMENTS.length - 1) now = -1;
+      next();
+    }
+    playBtn.addEventListener("click", () => {
+      auto = false;
+      if (root.classList.contains("is-playing")) pause(); else play();
+    });
+
+    // Plays once on its own when visible; reduced motion opens on the finished sheet instead.
+    show(reduced ? 6 : 0);
+    if (auto && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        setTimeout(() => { if (auto) play(); }, 1400);
+      }, { threshold: 0.4 });
+      io.observe(stage);
+    }
+  })();
 
   /* ------------------------------------------------------------------ */
   /* The session: stations on three tracks (code, uia, vision)          */
@@ -277,7 +397,7 @@
       }
       s.done = true;
       lens.classList.remove("is-on");
-      runLabel.textContent = "Executar de novo";
+      runLabel.textContent = "De novo";
     } catch (e) {
       if (!(e instanceof Aborted)) throw e;
     } finally {
@@ -301,7 +421,7 @@
     log({ action: "click", ok: false, error: "session stopped" }, true);
     lens.classList.remove("is-on"); lens.classList.add("is-halt");
     $("#lens-tag").textContent = "Parado pelo usuário";
-    runLabel.textContent = "Executar de novo";
+    runLabel.textContent = "De novo";
     setTimeout(() => { lens.classList.remove("is-halt"); $("#lens-tag").textContent = "Agente no controle, monitor 0"; }, 900);
   }
 
