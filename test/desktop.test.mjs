@@ -96,6 +96,24 @@ test('a new server process reusing the audit folder never overwrites earlier scr
   assert.deepEqual(shots, ['001-open.png', '002-open.png', '003-click.png']);
  } finally { first.stop(); second.stop(); await rm(dir, { recursive: true, force: true }); }
 });
+test('two sessions using the same audit folder at once never overwrite each other', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-audit-shared-'));
+ const limits = { steps: 20, sessionMs: 5000, requestMs: 1000 };
+ const a = make(limits, dir, 'a', imgWorker);
+ const b = make(limits, dir, 'b', imgWorker);
+ try {
+  const names = [];
+  for (const s of [a, b]) names.push((await s.execute({ action: 'open' })).screenshot);
+  for (let i = 0; i < 3; i++) {
+   const both = await Promise.all([a, b].map(s => s.execute({ action: 'screenshot' })));
+   names.push(...both.map(r => r.screenshot));
+  }
+  assert.equal(new Set(names).size, 8, names.join(' '));
+  for (const name of names) await access(join(dir, name));
+  const lines = (await readFile(join(dir, 'desktop.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(lines.map(l => l.after).sort(), [...names].sort());
+ } finally { a.stop(); b.stop(); await rm(dir, { recursive: true, force: true }); }
+});
 test('gradeDesktopAcceptance requires permission, all actions, 20 targets, download, reset and stop', () => {
  const actions = ['open','move','click','double_click','right_click','type','key','scroll','drag','wait','screenshot'];
  const auditRecords = [

@@ -400,10 +400,26 @@ export class DesktopSession {
       const dir = resolve(this.auditDir);
       await mkdir(dir, { recursive: true });
       // A reused folder keeps counting, so the log never points to a screenshot from another session.
-      this.auditSeq ??= Math.max(0, ...(await readdir(dir)).map(name => Number(/^(\d{3,})-.+\.(?:png|jpg)$/.exec(name)?.[1] ?? 0)));
+      if (this.auditSeq === undefined) {
+        let last = 0;
+        for (const name of await readdir(dir)) {
+          last = Math.max(last, Number(/^(\d{3,})-.+\.(?:png|jpg)$/.exec(name)?.[1] ?? 0));
+        }
+        this.auditSeq = last;
+      }
       const ext = format === 'jpeg' ? 'jpg' : 'png';
-      const file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
-      await this.writeScreenshot(resolve(dir, file), buf);
+      let file = '';
+      for (;;) {
+        ensureActive();
+        file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
+        try {
+          // wx never overwrites: if another session has just used this name, try the next number.
+          await this.writeScreenshot(resolve(dir, file), buf, { flag: 'wx' });
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+      }
       ensureActive();
       after = file;
       this.lastScreenshot = file;

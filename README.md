@@ -64,7 +64,7 @@ git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
 npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.3
-npm test                   # roda 136 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
+npm test                   # roda 137 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 14 testes E2E em navegador isolado
@@ -101,7 +101,7 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 
 ## Mudanças na `main` depois da v0.3.3
 
-- **Registro de auditoria:** usar a mesma pasta em várias sessões não apaga mais as capturas anteriores. `npm run harness:config -- --desktop` já inclui `ECHOFLOW_AUDIT_DIR`.
+- **Registro de auditoria:** usar a mesma pasta em várias sessões, mesmo ao mesmo tempo, não apaga mais as capturas. `npm run harness:config -- --desktop` já inclui `ECHOFLOW_AUDIT_DIR`.
 - **Segurança:** novo [`SECURITY.md`](SECURITY.md). No GitHub Actions, as ações estão fixadas em commits, e só a etapa que publica a release pode escrever no repositório.
 - **Documentação:** novo [índice](docs/README.md), avisos nos registros antigos e correções conferidas com o código e as evidências.
 
@@ -143,7 +143,7 @@ Reúne a nova interface e o trabalho do time feito depois da v0.3.1. No worker R
 - **Captura enxuta:** `format`/`quality`/`maxWidth`/`scale`, `includeImage: false` e `crop` nativo (zoom 1:1 em pixels da última captura, com `cropNative`).
 - **`npm run fast:run`** ([`scripts/fast-run.mjs`](scripts/fast-run.mjs)): `DesktopSession` em processo, guiado por VLM local (Ollama), OpenAI-compatível ou Anthropic, com janela deslizante de imagens (`ImageHistoryBuffer`, 4 imagens no `balanced`) estável para cache de prompt.
 - **`target_act`** (`ECHOFLOW_EXECUTOR=1`): executor híbrido que acha o alvo por UI Automation (`elements` + `click_mark`, sem tokens de visão) e só recorre ao grounding visual quando falha.
-- **Host ACP quente do Antigravity:** um único processo `agy` ACP por bateria em `benchmark`, `harness:run` e no app (automático; `ECHOFLOW_AGY_ACP=0` desliga), sem editar `mcp_config.json` global.
+- **Host ACP quente do Antigravity:** um único processo `agy` ACP, sem precisar editar `mcp_config.json` global.
 - **Replay resiliente** (`npm run task:replay`): pré-condições de tela, âncoras UIA gravadas pelo `click_mark` e autocorreção de um passo (UIA, depois grounding local) antes do fallback completo.
 - **Worker Windows nativo em Rust** ([docs/windows-desktop.md](docs/windows-desktop.md#worker-nativo-em-rust-v020)): `npm run build:win-worker` gera `dist/echoflow-win-worker.exe` (DXGI + UIA3), 1,2–25× mais rápido que o PowerShell e usado automaticamente quando presente (`ECHOFLOW_WINDOWS_WORKER=auto|rust|ps1`), com fallback para `windows.ps1`.
 
