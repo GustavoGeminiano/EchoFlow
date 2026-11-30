@@ -48,7 +48,7 @@
           Ao vivo
         </button>
         <button type="button" role="tab" class="nav-tab" id="tab-saved" data-screen="saved" aria-selected="false" aria-controls="screen-saved" tabindex="-1">
-          Salvas
+          <span class="tab-full">Tarefas salvas</span><span class="tab-short">Salvas</span>
         </button>
       </nav>
 
@@ -275,16 +275,16 @@
           </div>
         </div>
 
-        <div class="summary-grid">
-          <div class="panel summary-item">
-            <span class="summary-label">Objetivo</span>
-            <p id="confirm-goal-text" class="summary-value">Nenhum objetivo selecionado.</p>
+        <dl class="summary-list">
+          <div class="summary-row">
+            <dt>Objetivo</dt>
+            <dd id="confirm-goal-text">Nenhum objetivo selecionado.</dd>
           </div>
-          <div class="panel summary-item">
-            <span class="summary-label">Configuração</span>
-            <p id="confirm-config-text" class="summary-value">—</p>
+          <div class="summary-row">
+            <dt>Configuração</dt>
+            <dd id="confirm-config-text">—</dd>
           </div>
-        </div>
+        </dl>
 
         <div id="criterion-warnings-box" class="glass-card warning-banner" hidden>
           <h3>Vale confirmar antes</h3>
@@ -328,7 +328,7 @@
           <span>Usar Memórias Virtuais (pesquisa web e playbook em RAM ao iniciar)</span>
         </label>
 
-        <label class="confirm-check panel" for="criterion-confirm-checkbox">
+        <label class="confirm-check" for="criterion-confirm-checkbox">
           <input type="checkbox" id="criterion-confirm-checkbox">
           <span>Confirmo e autorizo o EchoFlow a iniciar na tela agora.</span>
         </label>
@@ -353,8 +353,32 @@
         <div class="live-status-row">
           <span class="pill pill-neutral" id="live-status-badge">Aguardando</span>
           <span class="pill pill-subtle" id="live-mode-badge">—</span>
-          <span class="pill pill-subtle" id="live-steps-badge">0 passos</span>
           <span class="pill pill-subtle" id="live-actor-badge" hidden>—</span>
+        </div>
+
+        <div class="panel route-card">
+          <div class="route-head">
+            <h3>Rota</h3>
+            <dl class="route-stats">
+              <div><dt>Passos</dt><dd id="live-steps-badge">0</dd></div>
+              <div><dt>Tempo</dt><dd id="stat-time">0:00</dd></div>
+              <div><dt>code</dt><dd id="stat-code">0</dd></div>
+              <div><dt>uia</dt><dd id="stat-uia">0</dd></div>
+              <div><dt>vision</dt><dd id="stat-vision">0</dd></div>
+              <div class="stat-errors"><dt>Erros</dt><dd id="stat-errors">0</dd></div>
+            </dl>
+          </div>
+          <div class="route-body">
+            <div class="route-lanes" aria-hidden="true">
+              <span style="top: 22px">code</span>
+              <span style="top: 46px">uia</span>
+              <span style="top: 70px">vision</span>
+            </div>
+            <div class="route-scroll" id="route-scroll">
+              <svg class="route-svg" id="route-svg" role="group" aria-label="Rota dos passos por linha: code, uia e vision"></svg>
+            </div>
+          </div>
+          <p class="route-legend">Linha inferida pela ação de cada passo. <b>code</b> não toca a tela. <b>uia</b> usa teclado, seletor ou árvore de acessibilidade. <b>vision</b> depende de coordenadas da captura e gasta tokens de imagem.</p>
         </div>
 
         <details id="live-playbook-card" class="glass-card logs-drawer" hidden>
@@ -398,7 +422,7 @@
 
           <div class="panel steps-card">
             <div class="card-head">
-              <h3>Ações realizadas</h3>
+              <h3>Passos</h3>
             </div>
             <ol id="live-steps-list" class="steps-list" aria-live="polite">
               <li class="empty-item">Os passos aparecerão aqui conforme acontecem.</li>

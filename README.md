@@ -99,7 +99,7 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 ## Novidades da v0.3.1
 
 - **Design system unificado (`site/` e `app/`, ver [`DESIGN.md`](DESIGN.md)):** paleta dark ink (`#0b0d11` / `#11141a`), hairline rules de 1 px, tipografia **Archivo** + **JetBrains Mono**, acento único azul (`#3d7bff`) e vermelho semântico para parada/falha.
-- **App local (`npm run app`) redesenhado:** mesmo sistema visual e logo monocromático do site; DeskLens de 2 px sem sobrepor navegação ou marca; trilho vertical nos passos SSE ao vivo; atalho `Esc` para parada imediata; layout responsivo corrigido em mobile (`390 px`) e correção de `[hidden]` sobrescrito na barra de salvar tarefa.
+- **App local (`npm run app`) redesenhado:** mesmo sistema visual e logo monocromático do site; DeskLens de 2 px sem sobrepor navegação ou marca; tela "Ao vivo" com mapa de rota `code`/`uia`/`vision` (estações clicáveis, contadores de passos, tempo, linhas e erros) e trilho vertical nos passos; atalho `Esc` para parada imediata; layout responsivo corrigido em mobile (`390 px`) e correção de `[hidden]` sobrescrito na barra de salvar tarefa.
 - **Site público (`site/`):** atualizado para a versão `v0.3.1` e publicado na raiz do GitHub Pages.
 
 ## Novidades da v0.3.0
