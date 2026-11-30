@@ -4,7 +4,7 @@
 
 - **Página pública (HTTPS, com simulação interativa):** https://giuliagranado.github.io/EchoFlow/
 - **Repositório:** https://github.com/giuliagranado/EchoFlow
-- **Release Windows nativa (worker Rust `v0.3.2`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2
+- **Release Windows nativa (worker Rust `v0.3.3`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.3
 
 ---
 
@@ -61,14 +61,14 @@ Pré-requisitos: **Node.js 20+** e **Git**. Na raiz do projeto:
 git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
-npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.2
+npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.3
 npm test                   # roda 135 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 13 testes E2E em navegador isolado
 ```
 
-> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.2](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.3](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.3) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -95,6 +95,15 @@ Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), 
 ```
 
 No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
+
+## Novidades da v0.3.3
+
+Mudam a interface do site e do app e a documentação dela. No servidor MCP e no worker Rust, muda apenas o número da versão.
+
+- **Site:** o cursor da logo desenha uma rota pela página conforme a rolagem, e cada tipo de conteúdo tem a sua entrada. No desktop, quando cabe na tela, a seção **Como decide** fica fixa enquanto três exemplos mostram `code`, `uia` e `vision`. Eles também podem ser clicados em qualquer tela. No replay, dá para clicar na captura para pausar e arrastar a linha do tempo. Com movimento reduzido, a rota e as entradas não aparecem, e o conteúdo continua completo.
+- **Tema claro no site e no app:** o botão de sol e lua troca para branco e verde, e o navegador guarda a escolha. O tema escuro com azul continua como padrão.
+- **Correções:** no celular, a tabela de rotinas não fica mais espremida, e a de comparação mostra os rótulos certos. Uma execução nova não mostra mais o aviso ou a borda vermelha da parada anterior.
+- **Documentação:** [`DESIGN.md`](DESIGN.md) descreve as novas regras de movimento e os temas, e [`docs/app.md`](docs/app.md) explica o botão de tema.
 
 ## Novidades da v0.3.2
 

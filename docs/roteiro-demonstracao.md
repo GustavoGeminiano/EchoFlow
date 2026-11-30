@@ -1,10 +1,10 @@
 # Roteiro de Demonstração e Entrega (MVP-17)
 
-Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, contendo o **roteiro falado cronometrado de até 3 minutos** para o vídeo oficial do **Hack Brasil 2026** (Trilha 07 — **Logística & Automação**), o roteiro estendido ao vivo (5–7 min), o resumo de métricas auditadas, limitações transparentes e o checklist oficial de submissão.
+Documento de referência (`MVP-17`) atualizado para a release **`v0.3.3`**, contendo o **roteiro falado cronometrado de até 3 minutos** para o vídeo oficial do **Hack Brasil 2026** (Trilha 07 — **Logística & Automação**), o roteiro estendido ao vivo (5–7 min), o resumo de métricas auditadas, limitações transparentes e o checklist oficial de submissão.
 
 - **Página pública HTTPS (sem instalação):** https://giuliagranado.github.io/EchoFlow/
 - **Repositório (Licença MIT):** https://github.com/giuliagranado/EchoFlow
-- **Release Windows nativa (`v0.3.2`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2
+- **Release Windows nativa (`v0.3.3`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.3
 
 ---
 
@@ -18,12 +18,12 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, cont
   > *"Equipes de logística, operações e dados perdem horas todos os dias copiando informações entre planilhas, ERPs antigos e relatórios como o Power BI. Muitas vezes, isso só pode ser feito pela tela, porque não há API ou a equipe não tem acesso a ela. Macros comuns quebram se uma janela muda de lugar, e agentes de IA sem freio são lentos, caros e perigosos. Nós criamos o **EchoFlow**."*
 
 ### `0:25 – 1:05` | A Solução Híbrida e Segurança (DeskLens + MCP)
-- **Tela:** alternar para o app local (`npm run app` na `v0.3.2`) e destacar a arquitetura híbrida e a borda azul DeskLens.
+- **Tela:** alternar para o app local (`npm run app` na `v0.3.3`) e destacar a arquitetura híbrida e a borda azul DeskLens.
 - **Fala sugerida:**
   > *"O EchoFlow é um servidor MCP open-source que conecta agentes como Antigravity, Claude Code e Codex ao desktop real no Windows e no Ubuntu Wayland. Ele é híbrido: quando o alvo é claro, age em milissegundos via código direto ou botões do sistema no nosso worker nativo em Rust — sem gastar tokens de visão. Só chama IA visual quando há dúvida ou mudança de tela. E você nunca perde o controle: o modo desktop exige permissão explícita, acende uma borda azul ao redor do monitor e para na hora com o botão Parar."*
 
 ### `1:05 – 2:10` | Demonstração Real em Ação
-- **Tela:** executar uma demonstração real (no app local `v0.3.2`, na fixture `npm run acceptance:claude:desktop` / `acceptance:desktop:autonomous`, ou no simulador ao vivo da página HTTPS + corte rápido para um replay/evidência real no desktop com borda DeskLens).
+- **Tela:** executar uma demonstração real (no app local `v0.3.3`, na fixture `npm run acceptance:claude:desktop` / `acceptance:desktop:autonomous`, ou no simulador ao vivo da página HTTPS + corte rápido para um replay/evidência real no desktop com borda DeskLens).
 - **Fala sugerida:**
   > *"Aqui vemos o EchoFlow operando na prática: ele pede consentimento, ativa a borda visual, preenche os campos, confirma a operação, baixa o arquivo e confere o resultado fora da IA via hash SHA-256. Tudo fica auditado linha a linha no `desktop.jsonl` e validado em um `report.json` independente."*
 
@@ -41,7 +41,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, cont
 
 ## 2. Roteiro da demonstração ao vivo estendida (5–7 minutos — Final presencial)
 
-1. **0:00 – 1:00 | Problema e Arquitetura MCP (`v0.3.2`):** divisão Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`, `src/profiles.ts`) ↔ Backends nativos (`native/win-worker/` Rust DXGI/UIA3 + `windows.ps1` fallback; `scripts/desktop/portal.py` Ubuntu Wayland).
+1. **0:00 – 1:00 | Problema e Arquitetura MCP (`v0.3.3`):** divisão Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`, `src/profiles.ts`) ↔ Backends nativos (`native/win-worker/` Rust DXGI/UIA3 + `windows.ps1` fallback; `scripts/desktop/portal.py` Ubuntu Wayland).
 2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`13/13`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
 3. **2:00 – 5:00 | Execução autônoma ao vivo:**
    ```sh
@@ -49,7 +49,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, cont
    ECHOFLOW_DESKTOP=1 npm run acceptance:desktop:autonomous
    ECHOFLOW_DUAL_MONITOR=1 npm run acceptance:desktop:autonomous
 
-   # Windows 11 — Claude Code ou App local v0.3.2:
+   # Windows 11 — Claude Code ou App local v0.3.3:
    npm.cmd run acceptance:claude:desktop
    npm.cmd run app
    ```
@@ -58,7 +58,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, cont
 
 ---
 
-## 3. Métricas auditadas (`v0.3.2`)
+## 3. Métricas auditadas (`v0.3.3`)
 
 Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md)):
 
@@ -72,7 +72,7 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 | Repetibilidade autônoma desktop | Windows 11 + Claude Code | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 |
 | Navegador isolado | Windows 11 + Claude / Antigravity | **10/10** / **9/10** | `90–123 ms` | `playwright-browser` |
 
-**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.2` validado com `SHA-256` (`1,2–25×` mais rápido que PowerShell).
+**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.3` validado com `SHA-256` (`1,2–25×` mais rápido que PowerShell).
 
 ---
 
@@ -96,7 +96,7 @@ Baseado no **[Regulamento · Hack Brasil 2026](https://hackbrasil.com/regulament
 
 ### Status dos itens obrigatórios (Item 7.2)
 - [x] **Time elegível (Item 4.1):** 4 integrantes (Adriane da Costa, Arthur Galvão, Giulia Granado e Gustavo Geminiano).
-- [x] **Repositório público + licença MIT + README completo:** `https://github.com/giuliagranado/EchoFlow` (`v0.3.2`).
+- [x] **Repositório público + licença MIT + README completo:** `https://github.com/giuliagranado/EchoFlow` (`v0.3.3`).
 - [x] **Dados sintéticos nas demos (Item 6.9):** `artifacts/` ignorado no Git, sem dados pessoais reais.
 - [x] **Trilha definida (Item 5):** **Trilha 07 — Logística & Automação**.
 - [x] **Link público da demo em HTTPS funcionando sem instalação (Itens 7.2 e 7.4):** `https://giuliagranado.github.io/EchoFlow/` (`HTTP 200`, `https_enforced: true`).
