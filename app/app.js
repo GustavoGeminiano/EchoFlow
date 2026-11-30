@@ -1709,7 +1709,25 @@ async function loadSavedTasks() {
     previewBtn.textContent = 'Visualizar preview e reexecutar';
     previewBtn.dataset.previewTaskId = task.id;
     previewBtn.addEventListener('click', () => openTaskPreview(task.id));
-    actions.appendChild(previewBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = 'Excluir';
+    delBtn.dataset.deleteTaskId = task.id;
+    delBtn.addEventListener('click', async () => {
+      delBtn.disabled = true;
+      try {
+        await apiRequest(`/api/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE' });
+        if (state.previewTask?.id === task.id) state.previewTask = null;
+        showToast(`Automação "${task.name}" excluída.`);
+        await loadSavedTasks();
+      } catch (err) {
+        showToast(err.message, true);
+        delBtn.disabled = false;
+      }
+    });
+    actions.append(previewBtn, delBtn);
 
     card.append(body, actions);
     els.savedTasksList.appendChild(card);

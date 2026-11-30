@@ -236,6 +236,12 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await page.check('#preview-confirm-checkbox');
     assert.equal(await page.isDisabled('#preview-replay-btn'), false);
 
+    // Delete saved task from Saved screen
+    await page.click('#preview-back-btn');
+    await page.waitForSelector('#screen-saved:not([hidden])');
+    await page.click('[data-delete-task-id="demo-preview-ui"]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-delete-task-id="demo-preview-ui"]').length === 0);
+
     assert.deepEqual(pageErrors, []);
   } finally {
     await browser?.close().catch(() => {});

@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, realpathSync, watch } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -1900,6 +1900,21 @@ export function createAppServer(options = {}) {
     if (taskMatch) {
       const taskId = decodeURIComponent(taskMatch[1]);
       const sub = taskMatch[2] ?? '';
+
+      if (req.method === 'DELETE' && sub === '') {
+        const id = sanitizeId(taskId);
+        if (!id) return sendJson(res, 400, { error: 'ID de tarefa inválido.' });
+        const taskPath = resolve(tasksDir, `${id}.json`);
+        const assetsDir = resolve(tasksDir, `${id}.assets`);
+        try {
+          await rm(taskPath);
+        } catch (err) {
+          if (err?.code === 'ENOENT') return sendJson(res, 404, { error: 'Tarefa salva não encontrada.' });
+          throw err;
+        }
+        await rm(assetsDir, { recursive: true, force: true }).catch(() => {});
+        return sendJson(res, 200, { deleted: true, id });
+      }
 
       if (req.method === 'GET' && sub === 'preview') {
         const preview = await buildTaskPreview(taskId);
