@@ -70,9 +70,7 @@ kbd { font: 500 11px/1 var(--mono); padding: 3px 5px; border: 1px solid currentC
 .mark-route { fill: none; stroke: var(--blue); stroke-width: 8; }
 .nav { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .nav a { position: relative; display: block; padding: 8px 12px; color: var(--text-2); text-decoration: none; font-size: 15px; transition: color 160ms ease; }
-.nav a::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--blue); transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--ease-out); }
 .nav a.is-current { color: var(--text); }
-.nav a.is-current::after { transform: scaleX(1); }
 .bar-gh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); text-decoration: none; font-size: 15px; }
 .bar-gh svg { transition: transform 160ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
@@ -248,7 +246,6 @@ input[type="range"]:disabled { opacity: 0.35; cursor: not-allowed; }
 .junction-svg { width: 100%; height: auto; display: block; }
 .j-trunk, .j-line { fill: none; stroke: var(--line-2); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; transition: stroke 220ms ease; }
 .j-trunk { stroke: var(--blue); }
-.j-line.is-on { stroke: var(--blue); }
 .j-node { fill: var(--bg); stroke: var(--blue); stroke-width: 3; }
 .j-ends circle { fill: var(--bg); stroke: var(--line-2); stroke-width: 3; transition: fill 220ms ease, stroke 220ms ease; }
 .j-ends .is-on circle { fill: var(--blue); stroke: var(--blue); }
@@ -318,9 +315,7 @@ input[type="range"]:disabled { opacity: 0.35; cursor: not-allowed; }
 .install { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(32px, 5vw, 72px); margin-top: 40px; align-items: start; }
 .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); }
 .tabs button { position: relative; padding: 10px 0 12px; border: 0; background: none; color: var(--text-3); font: 600 15px var(--font); cursor: pointer; transition: color 160ms ease; }
-.tabs button::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--blue); transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--ease-out); }
 .tabs button[aria-selected="true"] { color: var(--text); }
-.tabs button[aria-selected="true"]::after { transform: scaleX(1); }
 @media (hover: hover) and (pointer: fine) { .tabs button:hover { color: var(--text); } }
 [role="tabpanel"] { padding-top: 28px; }
 [role="tabpanel"]:focus-visible { outline-offset: 6px; }
