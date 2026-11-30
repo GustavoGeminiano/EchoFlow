@@ -161,6 +161,9 @@ kbd {
 }
 
 .brand-mark { display: block; flex: none; }
+.brand-mark path { stroke-linejoin: round; stroke-linecap: round; }
+.mark-head { fill: var(--text); stroke: var(--text); stroke-width: 4; }
+.mark-route { fill: none; stroke: var(--blue); stroke-width: 8; }
 
 .brand-text {
   display: flex;
@@ -192,7 +195,6 @@ kbd {
 .screen-nav.fade-end { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .screen-nav.fade-start { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px); mask-image: linear-gradient(90deg, transparent, #000 28px); }
 .screen-nav.fade-start.fade-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
-.tab-short { display: none; }
 
 .nav-tab {
   position: relative;
@@ -227,22 +229,6 @@ kbd {
 .nav-tab:hover { color: var(--text); }
 .nav-tab.is-active { color: var(--text); font-weight: 600; }
 .nav-tab.is-active::after { transform: scaleX(1); }
-
-.tab-index {
-  font: 500 11px/1 var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-  border: 1px solid var(--line-2);
-  border-radius: 4px;
-  padding: 2px 5px;
-  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
-}
-
-.nav-tab.is-active .tab-index {
-  color: var(--blue-ink);
-  border-color: var(--blue);
-  background: var(--blue-wash);
-}
 
 .status-cluster {
   margin-left: auto;
@@ -325,20 +311,123 @@ kbd {
   color: var(--text);
 }
 
-/* Forms ---------------------------------------------------------------- */
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 24px;
+/* Task flow: three stations, only the travelled part is blue ------------ */
+.flow {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  max-width: 520px;
 }
 
+.flow li {
+  position: relative;
+  flex: 1;
+  padding-top: 22px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.flow li:last-child { flex: none; }
+
+.flow li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--line-2);
+}
+
+.flow li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: -6px;
+  top: 5px;
+  height: 3px;
+  background: var(--line-2);
+}
+
+.flow .is-now { color: var(--text); }
+.flow .is-done { color: var(--text-2); }
+.flow .is-now::before { background: var(--text); border-color: var(--blue); }
+.flow .is-done::before { background: var(--blue); border-color: var(--blue); }
+.flow .is-done:not(:last-child)::after { background: var(--blue); }
+
+/* Composer --------------------------------------------------------------- */
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: clamp(32px, 5vw, 64px);
+  align-items: start;
+}
+
+.composer-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.composer h2 label { font: inherit; letter-spacing: inherit; }
+.composer #goal-input { font-size: 17px; padding: 14px 16px; min-height: 148px; }
+
+.composer-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: end;
+}
+
+.composer #monitor-hint { margin-top: -8px; }
+
+.advanced { border-top: 1px solid var(--line); padding-top: 14px; }
+.advanced summary { cursor: pointer; width: fit-content; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.advanced summary:hover { color: var(--text); }
+.advanced .field { margin-top: 14px; max-width: 420px; }
+
+.composer .form-actions {
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.examples { display: flex; flex-direction: column; }
+.examples h3 { padding: 6px 0 14px; }
+
+.example {
+  appearance: none;
+  display: grid;
+  gap: 4px;
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: 400 14px/1.45 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.example:last-child { border-bottom: 1px solid var(--line); }
+.example b { font-size: 15px; font-weight: 600; transition: color 160ms ease; }
+.example span { color: var(--text-3); }
+.example code { white-space: nowrap; }
+.example:hover b { color: var(--blue-ink); }
+
+/* Forms ---------------------------------------------------------------- */
 .field {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-
-.field-full { grid-column: 1 / -1; }
 
 .label-row {
   display: flex;
@@ -411,31 +500,6 @@ textarea:disabled {
   margin: 0;
   font-size: 13px;
   color: var(--text-3);
-}
-
-.quick-prompts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.chip {
-  appearance: none;
-  border: 1px solid var(--line-2);
-  background: transparent;
-  color: var(--text-2);
-  border-radius: 6px;
-  padding: 6px 11px;
-  font: 500 13px/1.2 var(--font);
-  cursor: pointer;
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
-}
-
-.chip:hover {
-  border-color: var(--blue);
-  color: var(--text);
-  background: var(--blue-wash);
 }
 
 /* Checkboxes matching site/ .check ------------------------------------- */
@@ -635,7 +699,7 @@ textarea:disabled {
   color: var(--warn);
 }
 
-/* Screen 2: Confirm criterion ------------------------------------------ */
+/* Confirm criterion ------------------------------------------ */
 .summary-list { margin: -12px 0 0; }
 
 .summary-row {
@@ -701,7 +765,7 @@ textarea:disabled {
   background: var(--blue);
 }
 
-/* Screen 3: Live execution --------------------------------------------- */
+/* Live execution --------------------------------------------- */
 .live-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -1035,7 +1099,7 @@ textarea:disabled {
 
 .save-run-controls input[type="text"] { width: 240px; }
 
-/* Screen 4: Saved tasks ------------------------------------------------ */
+/* Saved tasks ------------------------------------------------ */
 .tasks-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -1090,7 +1154,7 @@ textarea:disabled {
   color: var(--text-2);
 }
 
-/* Screen 5: Preview ---------------------------------------------------- */
+/* Review before repeating ---------------------------------------------------- */
 .preview-badges {
   display: flex;
   flex-wrap: wrap;
@@ -1117,8 +1181,7 @@ textarea:disabled {
 }
 
 .preview-step.alters-content {
-  border-color: var(--line-2);
-  border-left: 3px solid var(--red);
+  border-color: var(--warn);
   background: var(--bg-2);
 }
 
@@ -1174,14 +1237,13 @@ textarea:disabled {
 
 /* Responsive ----------------------------------------------------------- */
 @media (max-width: 900px) {
-  .form-grid,
+  .composer,
   .live-grid {
     grid-template-columns: 1fr;
   }
 
   .preview-step { grid-template-columns: 1fr; }
   .preview-thumb { width: 100%; height: 140px; }
-  .btn-stop { width: 100%; }
   .save-run-controls { width: 100%; }
   .save-run-controls input[type="text"] { flex: 1 1 200px; width: auto; }
 }
@@ -1202,10 +1264,10 @@ textarea:disabled {
     padding-top: 2px;
     gap: 14px;
   }
-  .nav-tab { padding: 11px 2px; font-size: 13px; }
-  .nav-tab .tab-index,
-  .nav-tab .tab-full { display: none; }
-  .nav-tab .tab-short { display: inline; }
+  .nav-tab { padding: 14px 2px; }
+  .composer-options { grid-template-columns: 1fr; }
+  .composer #monitor-hint { margin-top: 0; }
+  .composer .form-actions .btn { width: 100%; }
   .summary-row { grid-template-columns: 1fr; gap: 4px; }
   .app-shell { padding-top: 20px; }
 }

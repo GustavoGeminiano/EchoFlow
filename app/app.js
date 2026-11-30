@@ -36,6 +36,7 @@ const els = {
   // Screen 2: Confirm criterion
   confirmGoalText: document.getElementById('confirm-goal-text'),
   confirmConfigText: document.getElementById('confirm-config-text'),
+  confirmLimits: document.getElementById('confirm-limits'),
   criterionInput: document.getElementById('criterion-input'),
   criterionChecklist: document.getElementById('criterion-checklist'),
   criterionConfirmCheckbox: document.getElementById('criterion-confirm-checkbox'),
@@ -148,10 +149,15 @@ function flashHalt() {
   }, 1100);
 }
 
+// Confirm and preview are steps inside a section, so they light up their parent tab.
+const PARENT_TAB = { confirm: 'new', preview: 'saved' };
+
 function setScreen(screenName, { focusHeading = false } = {}) {
   state.screen = screenName;
+  const tabName = PARENT_TAB[screenName] ?? screenName;
   for (const tab of els.navTabs) {
-    const active = tab.dataset.screen === screenName;
+    const active = tab.dataset.screen === tabName;
+    tab.setAttribute('aria-controls', `screen-${active ? screenName : tab.dataset.screen}`);
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
@@ -168,7 +174,7 @@ function setScreen(screenName, { focusHeading = false } = {}) {
       }
     }
   }
-  const activeTab = els.navTabs.find(tab => tab.dataset.screen === screenName);
+  const activeTab = els.navTabs.find(tab => tab.dataset.screen === tabName);
   activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   // The map measures its container, which is only laid out once the screen is visible.
   if (screenName === 'live') renderRouteMap();
@@ -180,12 +186,12 @@ function setScreen(screenName, { focusHeading = false } = {}) {
 function formatHarness(harness) {
   if (harness === 'claude') return 'Claude Code';
   if (harness === 'agy') return 'Antigravity';
-  if (harness === 'replay') return 'Reexecução determinística';
+  if (harness === 'replay') return 'Tarefa gravada';
   return harness || '—';
 }
 
 function formatMode(mode) {
-  return mode === 'browser' ? 'Navegador fixture' : 'Desktop real';
+  return mode === 'browser' ? 'Navegador de teste' : 'Neste computador';
 }
 
 function formatStatusPt(status) {
@@ -207,19 +213,23 @@ function applyStatusPill(el, status) {
   else el.classList.add('pill-neutral');
 }
 
+function monitorCountText(count) {
+  return count === 1 ? '1 monitor encontrado.' : `${count} monitores encontrados.`;
+}
+
 function syncMonitorFieldState() {
   const isBrowser = els.modeSelect.value === 'browser';
   els.monitorSelect.disabled = isBrowser;
   els.refreshMonitorsBtn.disabled = isBrowser;
   if (isBrowser) {
-    els.monitorHint.textContent = 'Seleção de monitor usada apenas no modo Desktop real.';
+    els.monitorHint.textContent = 'O monitor só é usado ao executar neste computador.';
   } else if (state.monitors.length > 0) {
-    els.monitorHint.textContent = `${state.monitors.length} monitor(es) disponível(is) via list_monitors.`;
+    els.monitorHint.textContent = monitorCountText(state.monitors.length);
   }
 }
 
 async function loadMonitors({ probe = false } = {}) {
-  els.monitorHint.textContent = probe ? 'Consultando list_monitors…' : 'Carregando monitores…';
+  els.monitorHint.textContent = probe ? 'Procurando monitores…' : 'Carregando monitores…';
   try {
     const data = await apiRequest(`/api/monitors${probe ? '?probe=1' : ''}`);
     const monitors = Array.isArray(data.monitors) && data.monitors.length > 0
@@ -233,7 +243,8 @@ async function loadMonitors({ probe = false } = {}) {
       opt.value = String(m.id ?? 0);
       const dims = m.width && m.height ? ` · ${m.width}×${m.height}` : '';
       const primary = m.primary ? ' (principal)' : '';
-      const label = m.deviceName ? `Monitor ${m.id} — ${m.deviceName}${dims}${primary}` : `Monitor ${m.id}${dims}${primary}`;
+      const name = !dims && m.deviceName ? ` · ${m.deviceName}` : '';
+      const label = `Monitor ${m.id}${name}${dims}${primary}`;
       opt.textContent = label;
       els.monitorSelect.appendChild(opt);
     }
@@ -242,7 +253,7 @@ async function loadMonitors({ probe = false } = {}) {
     }
     els.monitorHint.textContent = data.note
       ? data.note
-      : `${monitors.length} monitor(es) carregado(s) (${data.source}).`;
+      : monitorCountText(monitors.length);
   } catch (error) {
     els.monitorHint.textContent = `Usando monitor padrão (${error.message}).`;
   }
@@ -281,6 +292,7 @@ async function handleNewTaskSubmit(event) {
     els.confirmGoalText.textContent = proposal.goal;
     const monitorSuffix = mode === 'desktop' ? ` · Monitor ${monitor}` : '';
     els.confirmConfigText.textContent = `${formatHarness(harness)} · ${formatMode(mode)}${monitorSuffix} · Perfil ${profile}`;
+    els.confirmLimits.hidden = mode !== 'desktop';
     els.criterionInput.value = proposal.criterion;
     els.criterionChecklist.textContent = '';
     for (const item of proposal.checklist ?? []) {
@@ -343,6 +355,7 @@ function renderRunHeader(run) {
   els.liveRunIdLabel.textContent = run.id;
   syncElapsedTimer();
   els.stopRunBtn.disabled = run.status !== 'running';
+  els.stopRunBtn.hidden = run.status !== 'running';
   setAgentLive(run.status === 'running' && run.mode === 'desktop', run.mode === 'desktop' ? `monitor ${run.monitor}` : '');
 
   const canSave = state.steps.length > 0 && run.status !== 'running';
@@ -638,9 +651,11 @@ async function handleStopRun() {
     state.currentRun = { ...state.currentRun, status: res.status };
     renderRunHeader(state.currentRun);
     flashHalt();
-    showToast('Agente parado e comando desktop stop acionado.');
+    showToast('Agente parado.');
   } catch (error) {
-    showToast(error.message, true);
+    // Keep Stop (and Esc, which depends on it) usable so the user can try again.
+    els.stopRunBtn.disabled = state.currentRun?.status !== 'running';
+    showToast(`Não foi possível parar: ${error.message}. Tente de novo.`, true);
   }
 }
 
@@ -662,6 +677,14 @@ async function handleSaveRun() {
   }
 }
 
+function stepsText(count) {
+  return count === 1 ? '1 passo' : `${count} passos`;
+}
+
+function mutatingText(count) {
+  return count === 1 ? '1 altera conteúdo' : `${count} alteram conteúdo`;
+}
+
 async function loadSavedTasks() {
   const { tasks } = await apiRequest('/api/tasks');
   state.tasks = tasks ?? [];
@@ -671,7 +694,7 @@ async function loadSavedTasks() {
     const empty = document.createElement('div');
     empty.className = 'panel empty-card';
     const p = document.createElement('p');
-    p.textContent = 'Nenhuma tarefa salva encontrada ainda. Execute uma tarefa e clique em "Salvar tarefa".';
+    p.textContent = 'Nenhuma tarefa salva. Quando uma tarefa terminar, use "Salvar tarefa" para repetir depois.';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-primary';
@@ -696,14 +719,14 @@ async function loadSavedTasks() {
 
     const stepsPill = document.createElement('span');
     stepsPill.className = 'pill pill-neutral';
-    stepsPill.textContent = `${task.stepsCount} passo(s)`;
+    stepsPill.textContent = stepsText(task.stepsCount);
 
     meta.append(toolPill, stepsPill);
 
     if (task.mutatingStepsCount > 0) {
       const mutPill = document.createElement('span');
       mutPill.className = 'pill pill-warning';
-      mutPill.textContent = `${task.mutatingStepsCount} altera conteúdo`;
+      mutPill.textContent = mutatingText(task.mutatingStepsCount);
       meta.appendChild(mutPill);
     }
 
@@ -726,7 +749,7 @@ async function loadSavedTasks() {
     const previewBtn = document.createElement('button');
     previewBtn.type = 'button';
     previewBtn.className = 'btn btn-primary';
-    previewBtn.textContent = 'Visualizar preview e reexecutar';
+    previewBtn.textContent = 'Revisar e repetir';
     previewBtn.dataset.previewTaskId = task.id;
     previewBtn.addEventListener('click', () => openTaskPreview(task.id));
     actions.appendChild(previewBtn);
@@ -763,14 +786,14 @@ async function openTaskPreview(taskId) {
 
     const countBadge = document.createElement('span');
     countBadge.className = 'pill pill-neutral';
-    countBadge.textContent = `${preview.stepsCount} passo(s)`;
+    countBadge.textContent = stepsText(preview.stepsCount);
 
     els.previewBadges.append(toolBadge, countBadge);
 
     if (preview.mutatingStepsCount > 0) {
       const warnBadge = document.createElement('span');
       warnBadge.className = 'pill pill-warning';
-      warnBadge.textContent = `${preview.mutatingStepsCount} passo(s) altera conteúdo`;
+      warnBadge.textContent = mutatingText(preview.mutatingStepsCount);
       els.previewBadges.appendChild(warnBadge);
     }
 
@@ -848,7 +871,7 @@ async function handleConfirmedReplay() {
     });
     attachToRun(run);
     setScreen('live', { focusHeading: true });
-    showToast(`Reexecução iniciada para "${state.previewTask.name}".`);
+    showToast(`Repetindo "${state.previewTask.name}".`);
   } catch (error) {
     showToast(error.message, true);
     els.previewReplayBtn.disabled = !els.previewConfirmCheckbox.checked;
@@ -870,7 +893,7 @@ function wireEvents() {
     });
   });
 
-  // Global Alt+1..5 shortcuts + Escape to stop active run
+  // Global Alt+1..3 shortcuts + Escape to stop active run
   window.addEventListener('keydown', evt => {
     if (evt.key === 'Escape' && state.currentRun?.status === 'running' && !els.stopRunBtn.disabled) {
       evt.preventDefault();
@@ -878,7 +901,7 @@ function wireEvents() {
       return;
     }
     if (!evt.altKey || evt.ctrlKey || evt.metaKey) return;
-    const map = { '1': 'new', '2': 'confirm', '3': 'live', '4': 'saved', '5': 'preview' };
+    const map = { '1': 'new', '2': 'live', '3': 'saved' };
     if (map[evt.key]) {
       evt.preventDefault();
       setScreen(map[evt.key], { focusHeading: true });

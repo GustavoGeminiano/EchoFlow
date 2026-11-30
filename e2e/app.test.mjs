@@ -59,7 +59,7 @@ function makeTinyPng() {
   ]);
 }
 
-test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark theme, DeskLens, all 5 screens render', { timeout: 60000 }, async () => {
+test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark theme, DeskLens, 3 sections and their steps render', { timeout: 60000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'echoflow-e2e-app-'));
   const tasksDir = join(dir, 'tasks');
   const auditDir = join(dir, 'live-audit');
@@ -162,8 +162,15 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     assert.ok(Number.isFinite(reducedDur) && reducedDur <= 0.001);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // SCREEN 1: Nova tarefa
+    // Three sections; confirm and review are steps inside them.
+    assert.equal(await page.locator('.nav-tab').count(), 3);
+    // Stop is reachable from every screen while a run is active.
+    assert.equal(await page.isVisible('#stop-run-btn'), true);
+
+    // NOVA TAREFA: descrever
     await page.waitForSelector('#screen-new:not([hidden])');
+    await page.click('.example >> nth=0');
+    assert.match(await page.inputValue('#goal-input'), /LibreOffice Calc/);
     const monitorOptions = await page.locator('#monitor-select option').count();
     assert.equal(monitorOptions, 2);
     await page.fill('#goal-input', 'Preencher o campo EchoFlow OK e baixar o CSV');
@@ -172,8 +179,12 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await page.selectOption('#monitor-select', '1');
     await page.click('#start-task-btn');
 
-    // SCREEN 2: Confirmar critério de pronto (PDF-42)
+    // NOVA TAREFA: confirmar critério de pronto (PDF-42)
     await page.waitForSelector('#screen-confirm:not([hidden])');
+    assert.equal(await page.getAttribute('#tab-new', 'aria-selected'), 'true');
+    assert.equal(await page.getAttribute('#tab-new', 'aria-controls'), 'screen-confirm');
+    assert.equal(await page.isVisible('#confirm-limits'), true);
+    assert.equal(await page.isVisible('#stop-run-btn'), true);
     const proposedCriterion = await page.inputValue('#criterion-input');
     assert.match(proposedCriterion, /Preencher o campo EchoFlow OK/);
     assert.equal(await page.isDisabled('#confirm-start-btn'), true);
@@ -181,7 +192,7 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await page.check('#criterion-confirm-checkbox');
     assert.equal(await page.isDisabled('#confirm-start-btn'), false);
 
-    // SCREEN 3: Execução ao vivo (PDF-40)
+    // AO VIVO (PDF-40)
     await page.click('#tab-live');
     await page.waitForSelector('#screen-live:not([hidden])');
     await appendFile(join(auditDir, 'desktop.jsonl'), JSON.stringify({
@@ -201,18 +212,28 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     assert.equal(await page.textContent('#stat-code'), '1');
     assert.equal(await page.textContent('#stat-vision'), '0');
     assert.equal(await page.isVisible('#stop-run-btn'), true);
+    // A failed stop must leave the button (and Esc) usable for another try.
+    await page.route('**/api/runs/*/stop*', route => route.fulfill({
+      status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'falha simulada' }),
+    }), { times: 1 });
     await page.click('#stop-run-btn');
+    await page.waitForFunction(() => document.querySelector('#toast-banner')?.textContent?.includes('falha simulada'));
+    assert.equal(stopCalled, false);
+    assert.equal(await page.isEnabled('#stop-run-btn'), true);
+    await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('#live-status-badge')?.textContent?.includes('Parada'));
     assert.equal(stopCalled, true);
+    assert.equal(await page.isVisible('#stop-run-btn'), false);
 
-    // SCREEN 4: Tarefas salvas (PDF-41)
+    // TAREFAS SALVAS (PDF-41)
     await page.click('#tab-saved');
     await page.waitForSelector('#screen-saved:not([hidden])');
     await page.waitForSelector('[data-preview-task-id="demo-preview-ui"]');
     await page.click('[data-preview-task-id="demo-preview-ui"]');
 
-    // SCREEN 5: Preview antes de alterar (PDF-43)
+    // TAREFAS SALVAS: revisar antes de repetir (PDF-43)
     await page.waitForSelector('#screen-preview:not([hidden])');
+    assert.equal(await page.getAttribute('#tab-saved', 'aria-selected'), 'true');
     const mutatingItems = await page.locator('#preview-steps-list .preview-step.alters-content').count();
     assert.equal(mutatingItems, 3);
     const previewText = await page.locator('#preview-steps-list').textContent();
