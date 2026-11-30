@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion } from '../app/server.mjs';
+import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion, splitGoalStages } from '../app/server.mjs';
 import { buildFreeformPrompt, parseCliArgs } from '../scripts/harness-run.mjs';
 import { computePngAhash, validateTask } from '../scripts/task.mjs';
 
@@ -114,6 +114,14 @@ test('helper checks: loopback Host validation, criterion proposal, step mutation
   assert.match(proposal.criterion, /Preencher EchoFlow OK e baixar CSV/);
   assert.match(proposal.criterion, /monitor 1/);
   assert.ok(proposal.checklist.length >= 2);
+
+  const routeStages = splitGoalStages('Abra o google chrome e veja como chegar na fatec rubens lara do estúdio phábiño');
+  assert.ok(routeStages.length >= 4, `expected >= 4 stages, got ${JSON.stringify(routeStages)}`);
+  assert.match(routeStages[0], /google chrome/i);
+  assert.ok(routeStages.some(s => /fatec rubens lara/i.test(s)));
+  assert.ok(routeStages.some(s => /Google Maps/i.test(s)));
+  assert.ok(routeStages.some(s => /estúdio phábiño/i.test(s)));
+  assert.ok(routeStages.some(s => /rota/i.test(s)));
 
   assert.equal(classifyStepMutation({ args: { action: 'type', text: 'abc' } }).altersContent, true);
   assert.equal(classifyStepMutation({ args: { action: 'fill', text: 'abc' } }).altersContent, true);

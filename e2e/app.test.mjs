@@ -182,12 +182,13 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await page.selectOption('#monitor-select', '1');
     await page.click('#start-task-btn');
 
-    // SCREEN 2: Confirmar critério de pronto (PDF-42)
+    // SCREEN 2: Confirmar etapas (sem campo manual de critério de conclusão)
     await page.waitForSelector('#screen-confirm:not([hidden])');
-    const proposedCriterion = await page.inputValue('#criterion-input');
-    assert.match(proposedCriterion, /Preencher o campo EchoFlow OK/);
+    assert.equal(await page.locator('#criterion-input').count(), 0);
+    const stepInputs = page.locator('#confirm-steps-list .confirm-step-input');
+    assert.ok((await stepInputs.count()) >= 2);
+    assert.match(await stepInputs.nth(0).inputValue(), /Preencher o campo EchoFlow OK/);
     assert.equal(await page.isDisabled('#confirm-start-btn'), true);
-    await page.fill('#criterion-input', `${proposedCriterion} (validado)`);
     await page.check('#criterion-confirm-checkbox');
     assert.equal(await page.isDisabled('#confirm-start-btn'), false);
 

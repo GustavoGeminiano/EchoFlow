@@ -299,23 +299,18 @@
         <div id="confirm-steps-box" class="glass-card summary-item">
           <div class="label-row">
             <span class="summary-label">Etapas previstas do plano (editável)</span>
-            <button type="button" class="btn-link" id="add-confirm-step-btn">+ Adicionar etapa</button>
+            <div class="status-cluster">
+              <button type="button" class="btn-link" id="reprepare-plan-btn">↻ Replanejar com IA</button>
+              <button type="button" class="btn-link" id="add-confirm-step-btn">+ Adicionar etapa</button>
+            </div>
           </div>
           <ol id="confirm-steps-list" class="checklist confirm-steps-editable"></ol>
         </div>
 
         <div class="field" hidden aria-hidden="true">
-          <div class="label-row">
-            <label for="adapted-prompt-input">Prompt adaptado pelo assistente (editável)</label>
-            <button type="button" class="btn-link" id="reprepare-plan-btn">↻ Reajustar com IA</button>
-          </div>
+          <label for="adapted-prompt-input">Prompt adaptado pelo assistente (editável)</label>
           <textarea id="adapted-prompt-input" rows="5" placeholder="Plano tático adaptado que será enviado ao agente..."></textarea>
           <input id="reprepare-feedback-input" type="text" placeholder="Opcional: diga à IA o que ajustar no plano (ex.: usar PageDown em vez de Space)">
-        </div>
-
-        <div class="field">
-          <label for="criterion-input">Critério de conclusão (pode editar se quiser)</label>
-          <textarea id="criterion-input" rows="3" placeholder="Descreva o que deve aparecer na tela para o agente encerrar."></textarea>
         </div>
 
         <details class="logs-drawer" hidden aria-hidden="true">

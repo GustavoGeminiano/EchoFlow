@@ -76,7 +76,7 @@ export async function runTextJsonTurn({
   env = process.env,
   toolsDir,
   acpHost = null,
-  timeoutMs = 15_000,
+  timeoutMs = 35_000,
   maxTokens = 1200,
   fetchImpl = fetch,
 }) {
@@ -121,6 +121,7 @@ export async function runTextJsonTurn({
         '--disable', 'shell_tool',
         '--disable', 'multi_agent',
         '-C', workDir,
+        '-c', `model_reasoning_effort=${JSON.stringify(env.ECHOFLOW_TEXT_REASONING_EFFORT || 'low')}`,
         ...(env.ECHOFLOW_CODEX_MODEL ? ['-c', `model=${JSON.stringify(env.ECHOFLOW_CODEX_MODEL)}`] : []),
         '-',
       ];

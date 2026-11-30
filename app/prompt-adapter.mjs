@@ -43,14 +43,16 @@ export async function prepareTaskPlan({
 
   const system = [
     'Você é o planejador pré-execução do EchoFlow.',
-    'Sua função é transformar o pedido do usuário em um prompt tático claro para o agente executor de desktop/navegador e definir um critério objetivo e verificável de conclusão.',
+    'Sua função é decompor o pedido do usuário em etapas atômicas e sequenciais (`stepsPlan`), gerar um prompt tático claro para o agente executor de desktop/navegador e definir um critério objetivo de conclusão.',
     'Regras críticas:',
     '1. NÃO execute nada; apenas planeje em JSON.',
-    '2. Diferencie marco intermediário de conclusão real: abrir um jogo ou entrar na Fase 1 NÃO é terminar a Fase 1.',
-    '3. Para jogos ou deslocamentos contínuos, oriente o executor a preferir `key` com `until` (`mode: "pulse"`|"hold", `condition: "region_changed"|"region_stable"|"screen_changed"|"element_appears"`, `maxMs` até 15000ms) para apertar até acontecer o resultado esperado na tela, evitando chutar `holdMs` fixo; combinação de teclas (ex: ["d","w"]) e `holdMs` fixo continuam disponíveis.',
-    '4. Em jogos de 2 personagens, oriente a mover os dois juntos em terreno livre (ex.: ["d","Right"] ou ["a","Left"]) e separar apenas perto de perigos, saltos finos ou mecanismos dependentes; lembre que plataformas/portas não descem enquanto houver personagem bloqueando embaixo.',
-    '5. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
-    '6. Nunca invente credenciais ou ações fora do objetivo.',
+    '2. DECOMPOSIÇÃO OBRIGATÓRIA EM `stepsPlan`: quebre TODO pedido que envolva múltiplas ações implícitas em 3 a 10 etapas curtas e atômicas (1 ação observável por etapa). NUNCA devolva o objetivo inteiro em apenas 1 etapa.',
+    '   Exemplo: "Abra o google chrome e veja como chegar na fatec rubens lara do estúdio phábiño" -> ["Abrir o Google Chrome", "Pesquisar Fatec Rubens Lara", "Abrir a localização da Fatec Rubens Lara no Google Maps", "Clicar em Rotas e pesquisar Estúdio Phábiño como origem", "Confirmar a rota traçada na tela"].',
+    '3. Diferencie marco intermediário de conclusão real: abrir um jogo/site ou entrar na Fase 1 NÃO é concluir o objetivo.',
+    '4. Para jogos ou deslocamentos contínuos, oriente o executor a preferir `key` com `until` (`mode: "pulse"`|"hold", `condition: "region_changed"|"region_stable"|"screen_changed"|"element_appears"`, `maxMs` até 15000ms) para apertar até acontecer o resultado esperado na tela, evitando chutar `holdMs` fixo; combinação de teclas (ex: ["d","w"]) e `holdMs` fixo continuam disponíveis.',
+    '5. Em jogos de 2 personagens, oriente a mover os dois juntos em terreno livre (ex.: ["d","Right"] ou ["a","Left"]) e separar apenas perto de perigos, saltos finos ou mecanismos dependentes; lembre que plataformas/portas não descem enquanto houver personagem bloqueando embaixo.',
+    '6. Selecione apenas os `selectedMemoryIds` realmente úteis para esta tarefa (ou []).',
+    '7. Nunca invente credenciais ou ações fora do objetivo.',
   ].join('\n');
 
   const prompt = [
@@ -71,7 +73,7 @@ export async function prepareTaskPlan({
       env,
       toolsDir,
       acpHost,
-      timeoutMs: 14_000,
+      timeoutMs: 35_000,
     });
     const d = res.data ?? {};
     const adaptedPrompt = typeof d.adaptedPrompt === 'string' && d.adaptedPrompt.trim()
@@ -80,9 +82,12 @@ export async function prepareTaskPlan({
     const criterion = typeof d.criterion === 'string' && d.criterion.trim()
       ? d.criterion.trim()
       : heuristicProposal.criterion;
-    const stepsPlan = Array.isArray(d.stepsPlan) && d.stepsPlan.length > 0
+    const rawSteps = Array.isArray(d.stepsPlan) && d.stepsPlan.length > 0
       ? d.stepsPlan.map(s => String(s).trim()).filter(Boolean).slice(0, 12)
-      : heuristicProposal.stages;
+      : [];
+    const stepsPlan = rawSteps.length > 1
+      ? rawSteps
+      : (heuristicProposal.stages.length > 1 ? heuristicProposal.stages : (rawSteps.length > 0 ? rawSteps : heuristicProposal.stages));
     const checklist = Array.isArray(d.checklist) && d.checklist.length > 0
       ? d.checklist.map(s => String(s).trim()).filter(Boolean).slice(0, 8)
       : heuristicProposal.checklist;

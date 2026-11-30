@@ -90,7 +90,6 @@ const els = {
   confirmStepsList: document.getElementById('confirm-steps-list'),
   criterionWarningsBox: document.getElementById('criterion-warnings-box'),
   criterionWarningsList: document.getElementById('criterion-warnings-list'),
-  criterionInput: document.getElementById('criterion-input'),
   criterionChecklist: document.getElementById('criterion-checklist'),
   confirmVirtualMemoriesCheckbox: document.getElementById('confirm-virtual-memories-checkbox'),
   criterionConfirmCheckbox: document.getElementById('criterion-confirm-checkbox'),
@@ -780,11 +779,12 @@ async function loadMonitors({ probe = false } = {}) {
 }
 
 function updateConfirmButtonState() {
-  const ready = Boolean(
+  const hasStepsOrGoal = Boolean(
     state.pendingTask
-    && els.criterionInput.value.trim().length > 0
-    && els.criterionConfirmCheckbox.checked,
+    && (((state.pendingTask.stepsPlan ?? []).some(s => String(s ?? '').trim().length > 0))
+      || String(state.pendingTask.goal ?? '').trim().length > 0),
   );
+  const ready = Boolean(hasStepsOrGoal && els.criterionConfirmCheckbox.checked);
   els.confirmStartBtn.disabled = !ready;
 }
 
@@ -836,6 +836,7 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     timeoutMs,
     virtualMemories: Boolean(virtualMemories),
     adaptedPrompt: plan.adaptedPrompt || '',
+    criterion: plan.criterion || '',
     stepsPlan: Array.isArray(plan.stepsPlan) ? [...plan.stepsPlan] : [],
   };
   els.confirmGoalText.textContent = plan.goal;
@@ -847,6 +848,7 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     els.confirmPlanSource.textContent = plan.source === 'ai'
       ? `Adaptado por ${formatHarness(harness)}`
       : `Modo heurístico (${formatHarness(harness)} indisponível)`;
+    els.confirmPlanSource.title = plan.source === 'ai' ? '' : (plan.aiError || '');
   }
   renderConfirmMemories(plan);
   renderEditableConfirmSteps();
@@ -861,7 +863,6 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     els.criterionWarningsList.appendChild(li);
   }
   els.criterionWarningsBox.hidden = warnings.length === 0;
-  els.criterionInput.value = plan.criterion;
   els.criterionChecklist.textContent = '';
   for (const item of plan.checklist ?? []) {
     const li = document.createElement('li');
@@ -889,6 +890,7 @@ function renderEditableConfirmSteps() {
     input.placeholder = `Etapa ${idx + 1}`;
     input.addEventListener('input', () => {
       state.pendingTask.stepsPlan[idx] = input.value;
+      updateConfirmButtonState();
     });
     const upBtn = document.createElement('button');
     upBtn.type = 'button';
@@ -922,6 +924,7 @@ function renderEditableConfirmSteps() {
     delBtn.addEventListener('click', () => {
       state.pendingTask.stepsPlan.splice(idx, 1);
       renderEditableConfirmSteps();
+      updateConfirmButtonState();
     });
     li.append(input, upBtn, downBtn, delBtn);
     els.confirmStepsList.appendChild(li);
@@ -981,11 +984,13 @@ async function handleRepreparePlan() {
 
 async function handleConfirmAndStart() {
   if (!state.pendingTask) return;
-  const criterion = els.criterionInput.value.trim();
   const adaptedPrompt = els.adaptedPromptInput?.value.trim() || state.pendingTask.adaptedPrompt || '';
   const stepsPlan = (Array.isArray(state.pendingTask.stepsPlan) ? state.pendingTask.stepsPlan : [])
     .map(s => String(s ?? '').trim())
     .filter(Boolean);
+  const criterion = stepsPlan.length > 0
+    ? `Concluído após executar todas as etapas confirmadas: ${stepsPlan.map((s, i) => `${i + 1}. ${s}`).join('; ')}.`
+    : (String(state.pendingTask.criterion ?? '').trim() || String(state.pendingTask.goal ?? '').trim());
   if (!criterion || !els.criterionConfirmCheckbox.checked) return;
 
   els.confirmStartBtn.disabled = true;
@@ -2014,10 +2019,10 @@ function wireEvents() {
     if (!Array.isArray(state.pendingTask.stepsPlan)) state.pendingTask.stepsPlan = [];
     state.pendingTask.stepsPlan.push('');
     renderEditableConfirmSteps();
+    updateConfirmButtonState();
     const inputs = els.confirmStepsList?.querySelectorAll('.confirm-step-input');
     inputs?.[inputs.length - 1]?.focus();
   });
-  els.criterionInput.addEventListener('input', updateConfirmButtonState);
   els.criterionConfirmCheckbox.addEventListener('change', updateConfirmButtonState);
   els.confirmBackBtn.addEventListener('click', () => setScreen('new', { focusHeading: true }));
   els.confirmStartBtn.addEventListener('click', handleConfirmAndStart);

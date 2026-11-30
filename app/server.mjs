@@ -120,14 +120,52 @@ function sanitizeId(raw) {
   return cleaned;
 }
 
-function splitGoalStages(cleanGoal) {
-  const normalized = cleanGoal
+function expandCompoundStage(stage) {
+  const clean = String(stage ?? '').trim();
+  if (!clean) return [];
+  const routeFromMatch = clean.match(
+    /^(?:ver|veja|mostrar?|mostre|calcular?|calcule|tra[cç]ar|trace|pesquisar?|pesquise|buscar?|busque)?\s*como\s+chegar\s+(?:em|na|no|ao|[àa])\s+(.+?)\s+(?:saindo\s+d[eo]|partindo\s+d[eo]|do|da|de)\s+(.+)$/i,
+  ) ?? clean.match(
+    /^(?:ver|veja|mostrar?|mostre|calcular?|calcule|tra[cç]ar|trace|pesquisar?|pesquise)?\s*(?:a\s+)?rota\s+(?:de|do|da)\s+(.+?)\s+(?:para|at[ée]|ao|[àa])\s+(.+)$/i,
+  );
+  if (routeFromMatch) {
+    const isFromToOrder = /\brota\s+(?:de|do|da)\b/i.test(clean);
+    const dest = (isFromToOrder ? routeFromMatch[2] : routeFromMatch[1]).trim().replace(/[.;,]+$/, '');
+    const orig = (isFromToOrder ? routeFromMatch[1] : routeFromMatch[2]).trim().replace(/[.;,]+$/, '');
+    if (dest && orig) {
+      return [
+        `Pesquisar ${dest}`,
+        `Abrir a localização de ${dest} no Google Maps`,
+        `Pesquisar ${orig} como ponto de partida em Rotas`,
+        `Pesquisar e exibir a rota na tela`,
+      ];
+    }
+  }
+  const routeDestOnlyMatch = clean.match(
+    /^(?:ver|veja|mostrar?|mostre|calcular?|calcule|tra[cç]ar|trace)?\s*como\s+chegar\s+(?:em|na|no|ao|[àa])\s+(.+)$/i,
+  );
+  if (routeDestOnlyMatch) {
+    const dest = routeDestOnlyMatch[1].trim().replace(/[.;,]+$/, '');
+    if (dest) {
+      return [
+        `Pesquisar ${dest}`,
+        `Abrir a localização de ${dest} no Google Maps`,
+        'Exibir opções de rota na tela',
+      ];
+    }
+  }
+  return [clean];
+}
+
+export function splitGoalStages(cleanGoal) {
+  const normalized = String(cleanGoal ?? '')
     .replace(/\s*->\s*/g, '\n')
     .replace(/,\s+(?=\S)/g, '\n')
     .replace(/\s+(?:e depois|depois|ent[aã]o|em seguida)\s+/gi, '\n')
-    .replace(/\s+e\s+(?=(?:abr[ia]r?|pesquis[ae]r?|busc[ae]r?|procur[ae]r?|pass[ae]r?|avan[cç][ae]r?|termin[ae]r?|complet[ae]r?|conclu[ia]r?|venc[ae]r?|ven[cç]a|finaliz[ae]r?|entr[ae]r?|cliqu?e|clicar|selecion[ae]r?|jog(?:ar|ue)|baix[ae]r?|export[ae]r?|preench[ae]r?|digit[ae]r?|escrev[ae]r?|envi[ae]r?|confirm[ae]r?|reinici[ae]r?|limp[ae]r?|volt[ae]r?|verifi(?:car|que)|fech[ae]r?)\b)/gi, '\n');
-  const stages = normalized.split('\n').map(s => s.trim().replace(/[.;,]+$/, '')).filter(Boolean);
-  return stages.length > 0 ? stages : [cleanGoal];
+    .replace(/\s+e\s+(?=(?:abr[ia]r?|pesquis[ae]r?|busc[ae]r?|procur[ae]r?|pass[ae]r?|avan[cç][ae]r?|termin[ae]r?|complet[ae]r?|conclu[ia]r?|venc[ae]r?|ven[cç]a|finaliz[ae]r?|entr[ae]r?|cliqu?e|clicar|selecion[ae]r?|jog(?:ar|ue)|baix[ae]r?|export[ae]r?|preench[ae]r?|digit[ae]r?|escrev[ae]r?|envi[ae]r?|confirm[ae]r?|reinici[ae]r?|limp[ae]r?|volt[ae]r?|verifi(?:car|que)|fech[ae]r?|veja|ver|mostr[ae]r?|calcul[ae]r?|tra[cç][ae]r?|encontr[ae]r?|localiz[ae]r?|descubr[ae]|descobrir|cheg[ae]r?|compar[ae]r?|confer[ie]r?|cri[ae]r?|edit[ae]r?|salv[ae]r?|organiz[ae]r?)\b)/gi, '\n');
+  const rawStages = normalized.split('\n').map(s => s.trim().replace(/[.;,]+$/, '')).filter(Boolean);
+  const stages = rawStages.flatMap(expandCompoundStage);
+  return stages.length > 0 ? stages : [String(cleanGoal ?? '').trim()].filter(Boolean);
 }
 
 export function resolveAutoProfile(goal, mode = 'desktop') {
@@ -1288,7 +1326,7 @@ export function createAppServer(options = {}) {
     if (req.method === 'POST' && pathname === '/api/runs') {
       const body = await readJsonBody(req);
       const goal = String(body.goal ?? '').trim();
-      const criterion = String(body.criterion ?? '').trim();
+      const rawCriterion = String(body.criterion ?? '').trim();
       const requestedHarness = ['claude', 'codex', 'agy', 'local', 'anthropic', 'openai', 'orchestrator'].includes(body.harness) ? body.harness : null;
       const mode = body.mode === 'browser' ? 'browser' : (body.mode === 'desktop' ? 'desktop' : null);
       const monitor = Number.isInteger(body.monitor) ? body.monitor : Number.parseInt(String(body.monitor ?? '0'), 10);
@@ -1330,8 +1368,16 @@ export function createAppServer(options = {}) {
       if (isDirectFast && mode !== 'desktop') {
         return sendJson(res, 400, { error: 'Motores diretos (Ollama, Anthropic API e OpenAI API) estão disponíveis apenas no modo Desktop real.' });
       }
+      const stepsPlan = Array.isArray(body.stepsPlan)
+        ? body.stepsPlan.map(s => String(s ?? '').trim()).filter(Boolean).slice(0, 16)
+        : [];
+      const criterion = rawCriterion || (
+        stepsPlan.length > 0
+          ? `Concluído após executar todas as etapas confirmadas: ${stepsPlan.map((s, i) => `${i + 1}. ${s}`).join('; ')}.`
+          : ''
+      );
       if (body.criterionConfirmed !== true || !criterion) {
-        return sendJson(res, 400, { error: 'Confirme o critério de pronto antes de iniciar a execução.' });
+        return sendJson(res, 400, { error: 'Confirme as etapas antes de iniciar a execução.' });
       }
       const existingActive = [...runs.values()].find(r => r.status === 'running');
       if (runStartPending || existingActive) {
@@ -1357,9 +1403,6 @@ export function createAppServer(options = {}) {
         if (binErr) return sendJson(res, 400, { error: binErr });
       }
 
-      const stepsPlan = Array.isArray(body.stepsPlan)
-        ? body.stepsPlan.map(s => String(s ?? '').trim()).filter(Boolean).slice(0, 16)
-        : [];
       const baseAdaptedPrompt = typeof body.adaptedPrompt === 'string' ? body.adaptedPrompt.trim() : '';
       const stepsBlock = stepsPlan.length > 0
         ? `Etapas confirmadas pelo usuário:\n${stepsPlan.map((s, i) => `${i + 1}. ${s}`).join('\n')}`

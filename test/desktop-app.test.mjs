@@ -1083,6 +1083,51 @@ test('memory-store, /api/plan/prepare, /api/runs/:id/learn, /api/preflight/ai-as
       const updatedMem = (await listMemories(memDir)).find(m => m.id === 'jogo-agua-fogo');
       assert.match(updatedMem.body, /portas simultaneamente/);
 
+      // Anti-monolith guard in prepareTaskPlan: keeps heuristic multi-stage breakdown if AI returns 1 step
+      const { prepareTaskPlan } = await import('../app/prompt-adapter.mjs');
+      const { proposeGoalCriterion } = await import('../app/server.mjs');
+      const routeGoal = 'Abra o google chrome e veja como chegar na fatec rubens lara do estúdio phábiño';
+      const guarded = await prepareTaskPlan({
+        goal: routeGoal,
+        harness: 'codex',
+        mode: 'desktop',
+        monitor: 0,
+        profile: 'balanced',
+        heuristicProposal: proposeGoalCriterion({ goal: routeGoal, mode: 'desktop', monitor: 0 }),
+        runTextTurnFn: async () => ({
+          ok: true,
+          engine: 'codex',
+          data: {
+            adaptedPrompt: 'Executar tudo.',
+            stepsPlan: [routeGoal],
+            criterion: 'Rota exibida',
+            checklist: [],
+            selectedMemoryIds: [],
+            warnings: [],
+          },
+        }),
+      });
+      assert.ok(guarded.stepsPlan.length >= 4, `anti-monolith should keep >= 4 stages, got ${JSON.stringify(guarded.stepsPlan)}`);
+
+      // POST /api/runs derives criterion from stepsPlan when omitted from the UI
+      const noCritRes = await rawHttp({
+        port: app.port,
+        path: `/api/runs?token=${app.token}`,
+        method: 'POST',
+        headers: { Host: `127.0.0.1:${app.port}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goal: routeGoal,
+          stepsPlan: guarded.stepsPlan,
+          criterionConfirmed: true,
+          harness: 'local',
+          mode: 'desktop',
+          monitor: 0,
+        }),
+      });
+      assert.equal(noCritRes.statusCode, 201);
+      const noCritRun = JSON.parse(noCritRes.body).run;
+      assert.match(noCritRun.criterion, /etapas confirmadas/i);
+
       // AI setup assist filters unallowlisted actions and applies allowlisted ones
       const assistRes = await rawHttp({
         port: app.port,
