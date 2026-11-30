@@ -89,12 +89,12 @@ O roteador deste documento implementa a camada de decisão do executor híbrido 
 **Decisão proposta para o PDF-24** (20/11/2026; a equipe confirma em [decisoes.md](decisoes.md)):
 - O planejamento continua com o modelo do harness (Claude Code ou Antigravity).
 - Para localizar o alvo de um passo, o executor padrão segue a ordem `code` → `uia` → `vision`.
-- Na etapa `vision`, o modelo padrão é o **LFM3-VL-2B local** (`ollama`, modelo `lfm3-vl`). O Claude Haiku fica como fallback quando não há Ollama.
+- Na etapa `vision`, o modelo padrão é o **LFM3-VL-2B local** (`ollama`, modelo `lfm3-vl`). Sem Ollama, o executor usa o Claude com o modelo `sonnet` por padrão (`ECHOFLOW_GROUNDING_MODEL` troca o modelo).
 
 | Método / Provedor (PDF-24) | Acurácia | Latência média | Custo médio / passo (USD) | Papel no executor padrão |
 | --- | --- | --- | --- | --- |
 | `code` (`download` / `readFile`) | roteamento 9/9 (eval-router) | não medida | `0` | Prioridade 1 (dados, arquivos e URLs sem UI) |
 | `uia` (Windows `elements` + `click_mark`) | roteamento 13/13; `click_mark` real validado no teste gated | não medida | `0` | Prioridade 2 (alvos textuais não ambíguos no Windows) |
-| `vision` — LFM3-VL-2B local (`lfm3-vl`) | 50/50 no dataset de grounding | 0,73 s | `0` | Prioridade 3 / fallback visual padrão |
-| `vision` — Claude Haiku 5.5 | 47/50 | 3,6 s | ≈ 0,002 | Fallback sem GPU/Ollama |
+| `vision` — LFM3-VL-2B local (`lfm3-vl`) | 50/50 no conjunto sintético fácil; 8/40 em tela real do Power BI ([dados](grounding.md)) | 0,73 s no conjunto fácil | `0` | Prioridade 3 / fallback visual padrão |
+| `vision` — Claude Haiku 5.5 | 47/50 | 3,6 s | ≈ 0,002 | Medido, mas não é o fallback padrão |
 | `vision` — Claude Sonnet 5.5 | 50/50 | 3,3 s | ≈ 0,039 | Referência PDF-23 |

@@ -12,7 +12,8 @@ Este documento descreve o runner e o avaliador independente do **Claude Code** (
     - `--tools "" --allowedTools mcp__echoflow__desktop --permission-mode dontAsk` (desabilita ferramentas internas como `Bash`, `Read`, `Edit`, etc.)
   - Avaliadores `gradeClaudeDesktopAutonomous` e `gradeDualClaudeDesktopAutonomous` em `scripts/claude-desktop-autonomous.mjs`, combinando `gradeHarnessDesktop`/`gradeDualHarnessDesktop` com validação da trilha `stream-json` (`modelExitedSuccessfully`, `onlyDesktopTools`, `auditedModelActions`, `modelStoppedSession`).
   - Testes unitários e adversariais em `test/claude-desktop-autonomous.test.mjs`.
-- **Pendente:** autenticação/execução física ao vivo no Ubuntu e no Windows com mouse e teclado livres, e revisão independente de outro integrante.
+- **Windows:** desktop real validado em [10/10](evidence/claude-desktop-windows/report.json).
+- **Pendente:** execução física no Ubuntu e revisão independente de outro integrante.
 
 ## Como executar (requer sessão autenticada do Claude Code e operador humano para consentimento no Ubuntu)
 

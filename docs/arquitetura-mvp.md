@@ -1,6 +1,6 @@
 # Arquitetura do MVP
 
-A separação abaixo já está implementada; a decisão formal MVP-04 (modelo, API/local/híbrido e orçamento) continua pendente de registro pela equipe.
+A separação abaixo já está implementada; a equipe registrou a decisão MVP-04 em 21/11/2026 ([decisões](decisoes.md)).
 
 ## Responsabilidades
 
@@ -18,7 +18,7 @@ Objetivo → harness/modelo → chamada MCP → validação → backend local �
 
 Proposta: aproveitar o modelo já contratado/configurado em cada harness para a primeira integração. Isso não garante inferência local: screenshots podem ser enviados ao provedor do harness. A visão histórica 100% offline é uma alternativa a avaliar, não uma propriedade entregue.
 
-A equipe ainda precisa registrar API/local/híbrido, modelo por harness, limites de custo/tempo/passos e quem decidiu. Sem essas escolhas, MVP-04 permanece proposta e não deve ser marcada como concluída.
+As escolhas aprovadas, incluindo API/local/híbrido, estão em [decisões](decisoes.md).
 
 ## Extensão futura
 

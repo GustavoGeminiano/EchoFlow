@@ -31,6 +31,6 @@ Registrar SO/sessão/escala/monitores, navegador e versão, harness/modelo, mét
 
 ## Verificado e pendente
 
-Os testes automatizados cobrem HTTP, bytes do CSV, rotas, HEAD e rejeição de escrita; `npm run test:browser` exercita o formulário no Chromium (CI Ubuntu e Windows). O fluxo completo já foi executado por modelo no Ubuntu (navegador e desktop real; ver [métricas](metricas.md)) e, no modo navegador, por Claude Code e Antigravity no Windows ([evidências](harness-autonomous.md)). Ainda pendentes: o fluxo pelo desktop real no Windows e a matriz 10×(harness × SO) da MVP-15.
+Os testes automatizados cobrem HTTP, bytes do CSV, rotas, HEAD e rejeição de escrita; `npm run test:browser` exercita o formulário no Chromium (CI Ubuntu e Windows). O fluxo completo já foi executado por modelo no Ubuntu (navegador e desktop real; ver [métricas](metricas.md)) e, no modo navegador, por Claude Code e Antigravity no Windows ([evidências](harness-autonomous.md)). No desktop real do Windows, o Claude Code passou em [10/10](evidence/claude-desktop-windows/report.json) e o Antigravity IDE em [uma execução](evidence/antigravity-desktop-windows/README.md). Faltam as baterias de 10 rodadas de Codex no Windows, Claude Code no Ubuntu e Antigravity desktop no Windows ([decisões](decisoes.md)).
 
 A variante `/desktop` da fixture (`fixtures/acceptance/desktop.html`) acrescenta os 20 alvos de calibração usados por `npm run acceptance:desktop`.

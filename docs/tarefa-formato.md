@@ -31,8 +31,8 @@ Cada passo contém:
     - `threshold`: distância de Hamming máxima permitida entre o hash observado e o esperado (padrão `16` bits em 256).
     - Para ações de encerramento (`stop`, `close`), que não retornam imagem, usa-se `{ "ok": true }`.
 - **`precondition`** (somente `desktop`, passos com ponto: `click`, `double_click`, `right_click`, `move`, `scroll` e `drag` com `x`/`y`): verificação **antes** de enviar o passo, para não agir numa tela errada. Gravada a partir da captura anterior ao passo (`before` do registro de auditoria ou o `after` do passo anterior):
-  - `x`, `y`: ponto alvo; `size` (`64`): lado em pixels do recorte centrado em `(x, y)`, limitado à imagem; `grid` (`24`): lado da grade de média por área em escala de cinza; `gray`: base64 dos `24×24` bytes.
-  - `maxMeanDiff` (`18`): diferença absoluta média máxima (0–255) entre o recorte gravado e o da última captura devolvida pelo MCP. Se maior, o passo **não é enviado** e o replay para com `target region at (x,y) differs from recording: meanDiff=…` (aciona `--fallback`, se pedido).
+  - `x`, `y`: ponto alvo; `size` (`128`): lado em pixels do recorte centrado em `(x, y)`, limitado à imagem; `grid` (`24`): lado da grade de média por área em escala de cinza; `gray`: base64 dos `24×24` bytes.
+  - `maxMeanDiff` (`12`): diferença absoluta média máxima (0–255) entre o recorte gravado e o da última captura devolvida pelo MCP. Se maior, o passo **não é enviado** e o replay para com `target region at (x,y) differs from recording: meanDiff=…` (aciona `--fallback`, se pedido).
   - `type`/`key` não têm coordenadas: só rodam se o passo com ponto anterior passou na sua precondição (o replay para na primeira falha).
   - O `expect.hash` global continua como sinal secundário, após o passo.
 

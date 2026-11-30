@@ -1,6 +1,6 @@
 # UI Automation e Set-of-Marks no Windows (`elements`, `marks`, `click_mark`)
 
-O worker desktop do Windows ([`scripts/desktop/windows.ps1`](../scripts/desktop/windows.ps1)), exposto via ferramenta MCP `desktop` ([`src/desktop.ts`](../src/desktop.ts), com `ECHOFLOW_DESKTOP=1`), implementa a extração da árvore do **Windows UI Automation** (PDF-18) e a numeração visual *set-of-marks* nas capturas de tela (PDF-19).
+O worker desktop do Windows (o worker em Rust, se estiver disponível, ou o fallback [`scripts/desktop/windows.ps1`](../scripts/desktop/windows.ps1)), exposto via ferramenta MCP `desktop` ([`src/desktop.ts`](../src/desktop.ts), com `ECHOFLOW_DESKTOP=1`), implementa a extração da árvore do **Windows UI Automation** (PDF-18) e a numeração visual *set-of-marks* nas capturas de tela (PDF-19).
 
 ## Ações e parâmetros
 

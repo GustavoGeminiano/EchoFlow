@@ -42,7 +42,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.3`**, cont
 ## 2. Roteiro da demonstração ao vivo estendida (5–7 minutos — Final presencial)
 
 1. **0:00 – 1:00 | Problema e Arquitetura MCP (`v0.3.3`):** divisão Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`, `src/profiles.ts`) ↔ Backends nativos (`native/win-worker/` Rust DXGI/UIA3 + `windows.ps1` fallback; `scripts/desktop/portal.py` Ubuntu Wayland).
-2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`13/13`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
+2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`14/14`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
 3. **2:00 – 5:00 | Execução autônoma ao vivo:**
    ```sh
    # Ubuntu — 1 tela ou 2 telas:
@@ -72,7 +72,7 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 | Repetibilidade autônoma desktop | Windows 11 + Claude Code | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 |
 | Navegador isolado | Windows 11 + Claude / Antigravity | **10/10** / **9/10** | `90–123 ms` | `playwright-browser` |
 
-**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.3` validado com `SHA-256` (`1,2–25×` mais rápido que PowerShell).
+**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` registros, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.3` validado com `SHA-256` (`1,2–25×` mais rápido que PowerShell).
 
 ---
 

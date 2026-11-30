@@ -1,5 +1,7 @@
 # Revisão técnica do PR #4
 
+> **Registro histórico (18 e 20/11/2026).** Os pontos do Windows mudaram depois. Veja [windows-desktop.md](windows-desktop.md).
+
 Revisão realizada por Gustavo com Codex em 18/11/2026, a partir do head 9d5a77e. É revisão técnica do próprio trabalho; não substitui a revisão de outro integrante exigida no Notion.
 
 ## Correções

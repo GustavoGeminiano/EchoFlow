@@ -1,5 +1,7 @@
 # Roadmap Futuro e Referência Original (49 cartões preservados do Notion)
 
+> **Cópia do Notion de 20/11/2026.** A coluna Status não é mais atualizada, e alguns itens marcados como Backlog já foram feitos. Para o estado atual, veja as [decisões](../decisoes.md) e as Issues do GitHub.
+
 ## Roadmap após validação do MVP (34 cartões)
 
 | Checkpoint | Tarefa | Área | Tipo | Prioridade | Status | Critério de pronto |

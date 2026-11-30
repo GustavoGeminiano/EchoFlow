@@ -51,7 +51,7 @@ Execução guiada validada em Ubuntu 26.04 / GNOME 50.1 (Wayland, portal 1.21.1,
 - **Escala `1:1` (`1440x900` físico/lógico):** `npm run acceptance:desktop` aprovou com `grantedDevices=3` (`inputGranted=true`), 12/12 ações básicas, confirmação `"EchoFlow OK"`, download CSV exato, reset, **20/20 alvos acertados**, bloqueio pós-`stop` (`postStopError=true`) e **40/40 ações pós-`open` abaixo de 1 s** (`min=178 ms`, `avg=253 ms`, `p95=276 ms`, `max=568 ms`; `open`: `6044 ms`). Evidências em [report.json](evidence/desktop-ubuntu/report.json) e [desktop.jsonl](evidence/desktop-ubuntu/desktop.jsonl) (reavaliadas com o grader corrigido).
 - **Escala fracionária `1.25` / 125% (`1440x900` físico, `1152x720` lógico):** `ECHOFLOW_DESKTOP_SCALE=1.25 npm run acceptance:desktop` aprovou com `portalScaleX=1.25`, `portalScaleY=1.25`, `devicePixelRatio=1.25`, `pxPerCssX≈1.562`, todas as 12 ações, **20/20 alvos acertados** e **40/40 ações pós-`open` abaixo de 1 s** (`min=161 ms`, `avg=261 ms`, `p95=290 ms`, `max=558 ms`; `open`: `4637 ms`), restaurando a escala `1.0` ao encerrar. Evidência em [report-scale-125.json](evidence/desktop-ubuntu/report-scale-125.json).
 
-Permanecem pendentes: escala mista física, entrada física no backend Windows e repetibilidade desktop nos demais harnesses/SOs. Duas telas físicas no Ubuntu: ver [ubuntu-multimonitor.md](ubuntu-multimonitor.md).
+Permanecem pendentes: escala mista física e as baterias de Codex no Windows, Claude Code no Ubuntu e Antigravity desktop no Windows ([decisões](decisoes.md)). Duas telas físicas no Ubuntu: ver [ubuntu-multimonitor.md](ubuntu-multimonitor.md).
 
 O comando interativo e o runner gravam imagens pessoais e logs somente em `artifacts/desktop-*` (ignorado pelo Git). Nunca publicar capturas da área de trabalho pessoal.
 
@@ -68,7 +68,7 @@ O script sobe a fixture `/desktop`, solicita o consentimento no diálogo do Ubun
 ## Métricas e backend Windows
 
 - **Métricas consolidadas (`MVP-09`):** execute `npm run metrics` para gerar a tabela e o resumo JSON das execuções versionadas em [docs/metricas.md](metricas.md).
-- **Backend Windows (`scripts/desktop/windows.ps1`):** worker PowerShell/Win32 selecionado automaticamente no `win32` com `ECHOFLOW_DESKTOP=1`; DPI per-monitor-v2, múltiplos monitores, `SendInput` com verificação de erro e liberação de entradas no `stop`. Captura física em duas telas validada; entradas físicas pendentes. Ver [windows-desktop.md](windows-desktop.md).
+- **Backend Windows (`scripts/desktop/windows.ps1`):** worker PowerShell/Win32 selecionado automaticamente no `win32` com `ECHOFLOW_DESKTOP=1`; DPI per-monitor-v2, múltiplos monitores, `SendInput` com verificação de erro e liberação de entradas no `stop`. Captura física em duas telas e entradas físicas validadas. Ver [windows-desktop.md](windows-desktop.md).
 
 Fontes: [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html), [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 
