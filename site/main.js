@@ -81,7 +81,7 @@
     ticks.innerHTML = data.actions.map((a) =>
       `<i${a[1] === 33 ? ' class="is-slip"' : ""} style="--at:${((a[0] / total) * 100).toFixed(2)}%"></i>`).join("");
 
-    let now = -1, timer = 0, auto = !reduced, fresh = true, pulse = null;
+    let now = -1, timer = 0, auto = !reduced, fresh = true, pulse = null, leg = null;
     function show(i) {
       const m = MOMENTS[i];
       now = i;
@@ -117,6 +117,7 @@
     }
     function pause(ended) {
       clearTimeout(timer);
+      leg?.cancel();
       root.classList.remove("is-playing");
       playLabel.textContent = ended === true ? "Rever" : "Assistir";
     }
@@ -124,7 +125,13 @@
       if (now >= MOMENTS.length - 1) { pause(true); return; }
       show(now + 1);
       if (now === MOMENTS.length - 1) { pause(true); return; }
-      timer = setTimeout(next, MOMENTS[now].dwell || 2300);
+      const dwell = MOMENTS[now].dwell || 2300;
+      timer = setTimeout(next, dwell);
+      leg?.cancel();
+      if (!reduced) {
+        leg = items[now].animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }],
+          { duration: dwell, easing: "linear", fill: "forwards", pseudoElement: "::after" });
+      }
     }
     function play() {
       clearTimeout(timer);
@@ -521,14 +528,14 @@
       const ok = list.filter((r) => r[4]).length;
       const row = document.createElement("div");
       row.className = "tt-row";
-      row.innerHTML = `<div class="tt-name">${g.name}<span>${ok}/${list.length} passaram${g.note ? `, ${g.note}` : ""}</span></div><div class="tt-marks" role="list" aria-label="Execuções ${esc(g.name)}"></div>`;
+      row.innerHTML = `<div class="tt-name">${g.name}<span>${ok}/${list.length} passaram${g.note ? `, ${g.note}` : ""}</span></div><div class="tt-marks" role="group" aria-label="Execuções ${esc(g.name)}"></div>`;
       const marks = $(".tt-marks", row);
       for (const r of list) {
         const [id, , backend, os, success, steps, secs, utc] = r;
         const b = document.createElement("button");
         b.type = "button";
         b.className = "run" + (success ? "" : " is-fail");
-        b.setAttribute("role", "listitem");
+        b.tabIndex = marks.childElementCount ? -1 : 0;
         b.setAttribute("aria-label", `${id}, ${success ? "passou" : "falhou"}`);
         const show = () => {
           $$(".run.is-sel").forEach((x) => x.classList.remove("is-sel"));
@@ -541,6 +548,14 @@
         b.addEventListener("click", show);
         marks.appendChild(b);
       }
+      marks.addEventListener("keydown", (e) => {
+        const all = [...marks.children], i = all.indexOf(e.target);
+        const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+        if (i < 0 || to === undefined) return;
+        e.preventDefault();
+        all[to]?.focus();
+      });
+      marks.addEventListener("focusin", (e) => [...marks.children].forEach((x) => { x.tabIndex = x === e.target ? 0 : -1; }));
       rows.appendChild(row);
     }
   })();
@@ -605,16 +620,30 @@
     if (/linux|ubuntu/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent)) select(list[1]);
   })();
 
+  // The buttons have a fixed aria-label, so the result is announced separately.
+  const copyTimers = new WeakMap();
+  const copyStatus = document.createElement("p");
+  copyStatus.className = "sr-only";
+  copyStatus.setAttribute("role", "status");
+  document.body.appendChild(copyStatus);
   $$(".copy").forEach((b) => b.addEventListener("click", async () => {
     const text = b.parentElement.querySelector("code").innerText;
+    let ok = true;
     try { await navigator.clipboard.writeText(text); }
     catch {
       const ta = Object.assign(document.createElement("textarea"), { value: text });
-      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); b.focus({ preventScroll: true });
     }
-    b.textContent = "Copiado";
-    b.classList.add("is-done");
-    setTimeout(() => { b.textContent = "Copiar"; b.classList.remove("is-done"); }, 1600);
+    b.textContent = ok ? "Copiado" : "Não copiou";
+    b.classList.toggle("is-done", ok);
+    b.classList.toggle("is-failed", !ok);
+    copyStatus.textContent = ok ? "Copiado" : "Não foi possível copiar";
+    clearTimeout(copyTimers.get(b));
+    copyTimers.set(b, setTimeout(() => {
+      b.textContent = "Copiar";
+      b.classList.remove("is-done", "is-failed");
+      copyStatus.textContent = "";
+    }, 1600));
   }));
 
   (function bar() {
@@ -623,9 +652,11 @@
     addEventListener("scroll", () => bar.classList.toggle("is-scrolled", scrollY > 8), { passive: true });
     if (!("IntersectionObserver" in window)) return;
     const io = new IntersectionObserver((entries) => {
+      // Each link follows its own section, so nothing stays marked at the top or between sections.
       for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        links.forEach((a) => a.classList.toggle("is-current", a.getAttribute("href") === `#${e.target.id}`));
+        const a = links.find((x) => x.getAttribute("href") === `#${e.target.id}`);
+        a.classList.toggle("is-current", e.isIntersecting);
+        if (e.isIntersecting) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
       }
     }, { rootMargin: "-45% 0px -50% 0px" });
     links.forEach((a) => { const s = $(a.getAttribute("href")); if (s) io.observe(s); });

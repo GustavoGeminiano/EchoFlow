@@ -50,7 +50,7 @@ Blue is the only highlight. Red is semantic (stop, failure, mistake) and always 
 
 ## Motion
 
-The replay plays once when it comes into view, has a pause button at the top of the player, and starts paused on the finished sheet under `prefers-reduced-motion`. The simulation plays only on request: the session moves a train along the route (ease-in-out, ≤1.1s per leg) while the route stroke draws behind it. Tracks draw once, the first time the map is on screen. In the replay, captures cross-fade in 180ms and a ring marks each logged click when the cursor gets there.
+The replay plays once when it comes into view, has a pause button at the top of the player, and starts paused on the finished sheet under `prefers-reduced-motion`. The simulation plays only on request: the session moves a train along the route (ease-in-out, ≤1.1s per leg) while the route stroke draws behind it. Tracks draw once, the first time the map is on screen. In the replay, captures cross-fade in 180ms and a ring marks each logged click when the cursor gets there. While it plays, the leg to the next station fills for as long as the current moment stays on screen.
 
 Everything else is state feedback under 250ms with `cubic-bezier(0.23, 1, 0.32, 1)`: button press, tabs, FAQ and advanced options, toast, and in the app the travelled leg between steps, the newest station and its row. The step list follows new steps unless the user scrolls up. Switching app screens is instant. Stop can be clicked from its first frame. No scroll reveals. `prefers-reduced-motion` jumps the train and drops the draw.
 
