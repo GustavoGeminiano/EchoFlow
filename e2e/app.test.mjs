@@ -347,3 +347,121 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('EchoFlow app theme: dark by default (even with a light system preference), light toggle is saved and applied before first paint', { timeout: 60000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-e2e-theme-'));
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true, width: 1920, height: 1080 }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+  });
+  let browser;
+  try {
+    await app.start();
+    browser = await chromium.launch({ headless: true });
+    const run = { id: 'run-theme', status: 'running', mode: 'desktop', harness: 'claude', monitor: 0, goal: 'Tema', criterion: 'ok', startedAt: new Date().toISOString() };
+    // Every run request is mocked, so no agent starts.
+    const mockRun = page => page.route('**/api/**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/health') return route.fulfill({ json: { ok: true, activeRunId: run.id } });
+      if (pathname === `/api/runs/${run.id}`) return route.fulfill({ json: { run } });
+      if (pathname.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': open\n\n' });
+      return route.continue();
+    });
+    const themeState = () => ({
+      attr: document.documentElement.getAttribute('data-theme'),
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      themeColor: document.querySelector('meta[name="theme-color"]').content,
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      label: document.querySelector('#theme-toggle').getAttribute('aria-label'),
+    });
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
+    // Records the theme at the moment <body> is inserted, i.e. before the first paint.
+    await context.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        if (!document.body) return;
+        window.__themeAtBody = document.documentElement.getAttribute('data-theme');
+        observer.disconnect();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', err => pageErrors.push(String(err)));
+    await mockRun(page);
+    await page.goto(app.url);
+    await page.waitForSelector('#stop-run-btn:not([hidden])');
+
+    const dark = await page.evaluate(themeState);
+    assert.equal(dark.attr, null);
+    assert.equal(dark.bodyBg, 'rgb(11, 13, 17)');
+    assert.equal(dark.themeColor, '#0b0d11');
+    assert.equal(dark.colorScheme, 'dark');
+    assert.equal(dark.label, 'Usar tema claro');
+
+    // Let the top bar finish making room for the DeskLens tag, so Stop's position can be compared exactly.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.top-bar')).paddingTop === '28px');
+    const toggleBox = await page.locator('#theme-toggle').boundingBox();
+    assert.ok(toggleBox.width >= 40 && toggleBox.height >= 40);
+    // The toggle never covers or moves Stop during a run.
+    const stopBefore = await page.locator('#stop-run-btn').boundingBox();
+    await page.click('#theme-toggle');
+    const stopAfter = await page.locator('#stop-run-btn').boundingBox();
+    assert.deepEqual(stopAfter, stopBefore);
+    assert.ok(toggleBox.x + toggleBox.width <= stopBefore.x || toggleBox.y + toggleBox.height <= stopBefore.y);
+
+    const light = await page.evaluate(themeState);
+    assert.equal(light.attr, 'light');
+    assert.equal(light.bodyBg, 'rgb(243, 246, 244)');
+    assert.equal(light.themeColor, '#f3f6f4');
+    assert.equal(light.colorScheme, 'light');
+    assert.equal(light.label, 'Usar tema escuro');
+    assert.equal(await page.evaluate(() => localStorage.getItem('echoflow-theme')), 'light');
+
+    await page.reload();
+    await page.waitForSelector('#stop-run-btn:not([hidden])');
+    assert.equal(await page.evaluate(() => window.__themeAtBody), 'light');
+    assert.deepEqual(await page.evaluate(themeState), light);
+
+    // Back to dark, which is also saved.
+    await page.click('#theme-toggle');
+    await page.reload();
+    assert.equal(await page.evaluate(() => window.__themeAtBody), null);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(11, 13, 17)');
+
+    // No sideways scroll at 320px, in either theme, during a run.
+    await page.setViewportSize({ width: 320, height: 700 });
+    for (let i = 0; i < 2; i++) {
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+      const stop = await page.locator('#stop-run-btn').boundingBox();
+      const toggle = await page.locator('#theme-toggle').boundingBox();
+      assert.ok(stop.x + stop.width <= 320 && toggle.x + toggle.width <= 320);
+      await page.click('#theme-toggle');
+    }
+    assert.deepEqual(pageErrors, []);
+    await context.close();
+
+    // Storage blocked: dark by default, the toggle still works for this visit, nothing throws.
+    const blocked = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    await blocked.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+    });
+    const blockedPage = await blocked.newPage();
+    const blockedErrors = [];
+    blockedPage.on('pageerror', err => blockedErrors.push(String(err)));
+    await mockRun(blockedPage);
+    await blockedPage.goto(app.url);
+    await blockedPage.waitForSelector('#stop-run-btn:not([hidden])');
+    assert.equal(await blockedPage.evaluate(() => document.documentElement.getAttribute('data-theme')), null);
+    await blockedPage.click('#theme-toggle');
+    assert.equal(await blockedPage.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light');
+    assert.deepEqual(blockedErrors, []);
+    await blocked.close();
+  } finally {
+    await browser?.close().catch(() => {});
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

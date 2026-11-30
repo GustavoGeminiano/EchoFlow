@@ -5,6 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0b0d11">
   <meta name="color-scheme" content="dark">
+  <script>
+    // Apply the saved theme before first paint. Dark is the default; light only when picked.
+    (function () {
+      var light = false;
+      try { light = localStorage.getItem('echoflow-theme') === 'light'; } catch (e) {}
+      if (!light) return;
+      document.documentElement.setAttribute('data-theme', 'light');
+      var tc = document.querySelector('meta[name="theme-color"]');
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (tc) tc.setAttribute('content', '#f3f6f4');
+      if (cs) cs.setAttribute('content', 'light');
+    })();
+  </script>
   <title>EchoFlow — Controle Local</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg transform='translate(0 6)' stroke='%233d7bff' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 5L17 43L25 25L43 17Z' fill='%233d7bff' stroke-width='4'/%3E%3Cpath d='M28 28L45 45H58' fill='none' stroke-width='8'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -42,6 +55,10 @@
       </nav>
 
       <div class="status-cluster">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Usar tema claro">
+          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+        </button>
         <span class="pill pill-neutral" id="global-status-pill" aria-live="polite">Pronto</span>
         <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar o agente agora" aria-keyshortcuts="Escape" hidden disabled><span id="stop-run-label">Parar</span> <kbd>Esc</kbd></button>
       </div>

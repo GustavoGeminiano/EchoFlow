@@ -7,6 +7,7 @@
   <meta name="description" content="Agentes de IA que operam os programas do seu computador no Windows e no Ubuntu, com limites, parada imediata e registro de cada ação. Servidor MCP local e de código aberto.">
   <meta name="theme-color" content="#0b0d11">
   <meta name="color-scheme" content="dark">
+  <script src="./theme.js"></script>
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
   <link rel="apple-touch-icon" href="./assets/logo-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,6 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./motion.css">
+  <link rel="stylesheet" href="./theme.css">
 </head>
 <body>
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
@@ -38,6 +40,7 @@
         GitHub
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Usar tema claro"><svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
     </div>
   </header>
 
@@ -226,7 +229,7 @@
           <circle class="j-ring" id="j-ring" r="20"/>
           <circle class="j-train" id="j-train" r="7"/>
           <text class="j-sub" x="44" y="160" text-anchor="middle">passo</text>
-          <text class="j-sub" x="150" y="160" text-anchor="middle">route.mjs</text>
+          <text class="j-sub" x="160" y="160" text-anchor="end">route.mjs</text>
         </svg>
         <figcaption id="junction-caption" class="verdict" aria-live="polite"></figcaption>
       </figure>

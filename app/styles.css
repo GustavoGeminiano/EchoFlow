@@ -17,6 +17,11 @@
   --warn: #e5a93c;
   --warn-wash: rgba(229, 169, 60, 0.1);
   --idle: #5a6170;
+  --on-accent: #fff;
+  --blue-hover: #3a70f2;
+  --red-fill: #c8383d;
+  --tap: rgba(61, 123, 255, 0.18);
+  --lane-vision-line: rgba(61, 123, 255, 0.45);
 
   --font: "Archivo", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
@@ -27,6 +32,32 @@
   --radius: 8px;
   --radius-lg: 10px;
   color-scheme: dark;
+}
+
+/* Light theme (white + green): only when picked with the toggle. `--blue*` holds green here. */
+:root[data-theme="light"] {
+  --bg: #f3f6f4;
+  --bg-2: #ffffff;
+  --bg-3: #e9eeeb;
+  --line: #d9e0dc;
+  --line-2: #7c8982;
+  --text: #13201a;
+  --text-2: #3f4e47;
+  --text-3: #5b6a63;
+  --blue: #0b7a4f;
+  --blue-strong: #0b6b46;
+  --blue-ink: #0a6340;
+  --blue-wash: rgba(11, 122, 79, 0.09);
+  --red: #c3262d;
+  --red-wash: rgba(195, 38, 45, 0.08);
+  --warn: #8a5a00;
+  --warn-wash: rgba(138, 90, 0, 0.1);
+  --idle: #75827b;
+  --blue-hover: #095a3a;
+  --red-fill: #c3262d;
+  --tap: rgba(11, 122, 79, 0.18);
+  --lane-vision-line: #0b7a4f;
+  color-scheme: light;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -46,11 +77,11 @@ body {
   scrollbar-color: var(--line-2) var(--bg);
 }
 
-::selection { background: var(--blue-strong); color: #fff; }
+::selection { background: var(--blue-strong); color: var(--on-accent); }
 
 button, a, input, select, textarea, summary, label {
   touch-action: manipulation;
-  -webkit-tap-highlight-color: rgba(61, 123, 255, 0.18);
+  -webkit-tap-highlight-color: var(--tap);
 }
 
 :focus-visible {
@@ -95,7 +126,7 @@ kbd {
   z-index: 100;
   padding: 10px 14px;
   background: var(--blue-strong);
-  color: #fff;
+  color: var(--on-accent);
   border-radius: 6px;
   text-decoration: none;
   font-weight: 600;
@@ -119,14 +150,14 @@ kbd {
   transform: translateX(-50%);
   padding: 4px 10px 5px;
   background: var(--blue-strong);
-  color: #fff;
+  color: var(--on-accent);
   font: 600 12px/1.2 var(--font);
   border-radius: 0 0 6px 6px;
   white-space: nowrap;
 }
 .agent-live .desklens { opacity: 1; }
 .desklens.halt { opacity: 1; border-color: var(--red); }
-.desklens.halt .desklens-tag { background: #c8383d; }
+.desklens.halt .desklens-tag { background: var(--red-fill); }
 
 /* Top bar (matches site/ .bar) ----------------------------------------- */
 .top-bar {
@@ -250,6 +281,31 @@ kbd {
   align-items: center;
   gap: 8px;
   flex: none;
+}
+
+/* Theme toggle: shows the theme it switches to (sun in dark, moon in light). */
+.theme-toggle {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 160ms ease, color 160ms ease;
+}
+.theme-toggle:active { transform: scale(0.97); }
+.theme-icon { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.theme-icon-moon { display: none; }
+:root[data-theme="light"] .theme-icon-sun { display: none; }
+:root[data-theme="light"] .theme-icon-moon { display: block; }
+@media (hover: hover) and (pointer: fine) {
+  .theme-toggle:hover { color: var(--text); background: var(--bg-3); }
 }
 
 /* Main shell ----------------------------------------------------------- */
@@ -606,7 +662,7 @@ textarea:disabled {
   content: "";
   width: 9px;
   height: 5px;
-  border: 2px solid #fff;
+  border: 2px solid var(--on-accent);
   border-top: 0;
   border-right: 0;
   transform: rotate(-45deg) translate(1px, -1px) scale(0);
@@ -653,7 +709,7 @@ textarea:disabled {
 
 .btn-primary {
   background: var(--blue-strong);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .btn-ghost {
@@ -677,7 +733,7 @@ textarea:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover:not(:disabled) { background: #3a70f2; }
+  .btn-primary:hover:not(:disabled) { background: var(--blue-hover); }
   .btn-ghost:hover:not(:disabled) { border-color: var(--text-3); }
   .btn-stop:hover:not(:disabled) { background: var(--red-wash); }
 }
@@ -999,7 +1055,7 @@ textarea:disabled {
   white-space: nowrap;
 }
 
-.step-lane.lane-vision { color: var(--blue-ink); border-color: rgba(61, 123, 255, 0.45); }
+.step-lane.lane-vision { color: var(--blue-ink); border-color: var(--lane-vision-line); }
 
 /* Route map ------------------------------------------------------------- */
 .route-card {

@@ -42,6 +42,8 @@ Durante uma execução, o botão **Parar** fica na barra do topo em todas as tel
 
 Um ponto azul em **Ao vivo** e o título da janela também mostram que há uma execução. Os avisos aparecem embaixo, longe do **Parar**, e não somem enquanto o cursor ou o foco está neles.
 
+**Tema claro.** O botão de sol e lua na barra do topo, à esquerda do status, troca para o tema claro (branco e verde) e de volta. O escuro é o padrão para todos, mesmo com o sistema em modo claro. A escolha fica salva no navegador (`localStorage`, chave `echoflow-theme`) e é aplicada antes do primeiro desenho da página, por um script curto no `<head>`. Como o navegador guarda isso por endereço, ela vale para `http://127.0.0.1:4320` e continua depois de reiniciar o app na mesma porta, mesmo com um token novo. Abrir por outra porta (`--port`, `ECHOFLOW_APP_PORT`) ou por `localhost` começa no escuro de novo. Se o navegador bloquear o armazenamento, o botão funciona só até fechar a página. O botão nunca cobre nem desloca o **Parar**.
+
 ### Nova tarefa: descrever (PDF-38 / PDF-40)
 
 ```text

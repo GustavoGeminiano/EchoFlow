@@ -19,6 +19,7 @@ const state = {
 const BASE_TITLE = document.title;
 
 const els = {
+  themeToggle: document.getElementById('theme-toggle'),
   toast: document.getElementById('toast-banner'),
   globalStatus: document.getElementById('global-status-pill'),
   navTabs: [...document.querySelectorAll('.nav-tab')],
@@ -1169,7 +1170,36 @@ function syncNavOverflow() {
   nav.classList.toggle('fade-start', overflow && !atStart);
 }
 
+// Theme: dark is the default; light only when picked. The head script in index.html applies
+// the saved choice before first paint; this keeps the toggle, storage and meta tags in sync.
+const THEME_KEY = 'echoflow-theme';
+const THEME_COLORS = { dark: '#0b0d11', light: '#f3f6f4' };
+
+function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
+
+function applyTheme(theme) {
+  const root = document.documentElement;
+  if (theme === 'light') root.setAttribute('data-theme', 'light');
+  else root.removeAttribute('data-theme');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', theme);
+  els.themeToggle?.setAttribute('aria-label', theme === 'light' ? 'Usar tema escuro' : 'Usar tema claro');
+}
+
+function initThemeToggle() {
+  applyTheme(currentTheme());
+  els.themeToggle?.addEventListener('click', () => {
+    // Switching is instant: no cross-fade overlay that could sit on top of Stop during a run.
+    const next = currentTheme() === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch {}
+  });
+}
+
 async function init() {
+  initThemeToggle();
   wireEvents();
   const nav = els.navTabs[0]?.parentElement;
   nav?.addEventListener('scroll', syncNavOverflow, { passive: true });

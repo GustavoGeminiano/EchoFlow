@@ -21,4 +21,4 @@ FIRST VIEWPORT: Headline on the left; one paragraph and two actions on the right
 
 HONESTY: Real runs and simulations are always labelled. Clicks and times come from the log. Power BI is listed as a structure check only, with its wrong values disclosed.
 
-MOTION: The replay plays once when visible and can be paused. The simulation plays only on request. Everything else is state feedback under 250ms. No scroll reveals.
+MOTION: The replay plays once when visible and can be paused. The simulation plays only on request. The agent's cursor draws a route down the whole page as the visitor scrolls, and each kind of content has its own entrance (see Motion in DESIGN.md).

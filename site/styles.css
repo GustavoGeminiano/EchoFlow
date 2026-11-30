@@ -1,4 +1,4 @@
-/* EchoFlow site: a real run first, then the transit map that explains it. One accent (blue), hairline rules, no decoration. */
+/* EchoFlow site: a real run first, then the transit map that explains it. One accent, hairline rules. Motion is in motion.css and the light theme in theme.css. */
 :root {
   --bg: #0b0d11;
   --bg-2: #11141a;
@@ -378,13 +378,14 @@ input[type="range"]:disabled { opacity: 0.35; cursor: not-allowed; }
   .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto; }
   .compare tr { padding: 16px 0; border-top: 1px solid var(--line); }
   .compare th, .compare td { border: 0; padding: 4px 0; }
+  .routines td:nth-child(n) { width: auto; }
   .compare tbody th { width: auto; font-size: 17px; margin-bottom: 6px; }
   .compare td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--text-3); }
   .compare .is-ours { background: var(--blue-wash); border-radius: 6px; padding: 16px 14px; }
   .compare .is-ours th, .compare .is-ours td { background: none; padding-left: 0; }
   .replay-ask { flex-direction: column; align-items: flex-start; gap: 10px; }
   .replay-ask p span { display: block; font-size: 13px; }
-  .replay-actions { width: 100%; justify-content: space-between; }
+  .replay-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
   .btn-play { min-height: 44px; }
   .replay-foot { gap: 16px; }
   .replay-foot .meters { gap: 14px; }

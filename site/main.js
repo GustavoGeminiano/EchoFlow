@@ -793,8 +793,10 @@
 
   /* Compare table labels for the stacked mobile layout */
   (function compareLabels() {
-    const heads = $$(".compare thead th").map((th) => th.textContent.trim());
-    $$(".compare tbody tr").forEach((tr) => $$("td", tr).forEach((td, i) => td.setAttribute("data-label", heads[i + 1] || "")));
+    $$(".compare").forEach((table) => {
+      const heads = $$("thead th", table).map((th) => th.textContent.trim());
+      $$("tbody tr", table).forEach((tr) => $$("td", tr).forEach((td, i) => td.setAttribute("data-label", heads[i + 1] || "")));
+    });
   })();
 
   /* ------------------------------------------------------------------ */
@@ -857,7 +859,7 @@
     animate(b, [{ transform: "scale(0.9)" }, { transform: "scale(1.06)", offset: 0.5 }, { transform: "scale(1)" }], { duration: 340, easing: OUT });
     if (ok) {
       visit(b);
-      animate(b.parentElement, [{ borderColor: "#3d7bff", backgroundColor: "rgba(61, 123, 255, 0.16)" }, { borderColor: "#1f232b", backgroundColor: "#11141a" }], { duration: 900, easing: OUT });
+      animate(b.parentElement, [{ borderColor: "var(--blue)", backgroundColor: "var(--blue-wash)", offset: 0 }], { duration: 900, easing: OUT });
     }
     clearTimeout(copyTimers.get(b));
     copyTimers.set(b, setTimeout(() => {
