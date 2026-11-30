@@ -102,6 +102,7 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 
 ## Mudanças na `main` depois da v0.3.3
 
+- **Parar no Windows:** o `stop` podia abrir um menu de clique direito no programa embaixo do ponteiro. Agora só solta o botão direito se ele estiver pressionado. **O `.exe` da v0.3.3 ainda tem esse problema.** Para usar a correção com o worker Rust, rode `npm run build:win-worker`. O worker em PowerShell da `main` já está corrigido.
 - **Registro de auditoria:** usar a mesma pasta em várias sessões, mesmo ao mesmo tempo, não apaga mais as capturas. `npm run harness:config -- --desktop` já inclui `ECHOFLOW_AUDIT_DIR`.
 - **Tempo e tokens (opcional):** `npm run audit:report` mostra para onde foi o tempo de uma execução gravada, `harness:config` aceita `--profile`, e há um [guia](docs/desempenho.md). O funcionamento padrão e as métricas publicadas não mudam.
 - **Segurança:** novo [`SECURITY.md`](SECURITY.md). No GitHub Actions, as ações estão fixadas em commits, e só a etapa que publica a release pode escrever no repositório.

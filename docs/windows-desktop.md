@@ -49,6 +49,10 @@ Lista de `elements` idêntica à do PowerShell na mesma janela (55/55 itens, 0 d
 
 **Correção encontrada no teste físico:** a primeira versão montava as structs `INPUT` em PowerShell (`$inp.u.mi.dwFlags = ...`). O PowerShell altera uma cópia da struct aninhada, então o `SendInput` recebia eventos vazios, contava-os como inseridos e nada acontecia. Isso também anulava o `-ReleaseOnly`. As structs agora são montadas em C# (`EchoFlowWin.Native.Mouse/Key`). Os testes com worker simulado não pegavam isso; só o teste físico pegou.
 
+**Menu aberto pelo `stop` (30/11/2026):** os dois workers sempre enviavam o evento de soltar o botão direito. Sem o botão pressionado, o Windows abria o menu de contexto do programa embaixo do ponteiro. Agora esse evento só é enviado se `GetAsyncKeyState` indicar que o botão está pressionado. Em uma página de teste no Windows 11, cada worker passou em 3 de 3 checagens: nenhum menu abriu, e o botão esquerdo com Ctrl e o botão direito foram soltos quando estavam pressionados. O worker Rust anterior, usado como controle, ainda abria o menu. Esse script de teste não está no repositório. Os testes automáticos conferem quais eventos são enviados.
+
+**Aceitação com Claude Code em 30/11/2026:** foram 2 execuções locais com `claude-sonnet-5-5`, fora das 69 versionadas. A primeira **falhou**, antes da correção (`ea170ca`): a janela da fixture ficou atrás de outro programa, e o modelo parou sem clicar. Foi nela que o menu apareceu. A causa da janela ter ficado atrás não foi encontrada. Em 7 tentativas sem modelo, a janela subiu nas 7. A segunda, já com a correção (`4b59257`), passou nos 10 critérios.
+
 **Janela por cima:** o Windows não deixa um processo em segundo plano trazer a própria janela para frente (*foreground lock*). Os runners deixam a janela da fixture *topmost* com [`win-raise.ps1`](../scripts/desktop/win-raise.ps1). Antes de qualquer clique, fazem um `move` e exigem que a página registre o ponteiro, senão abortam sem clicar. Essa trava impediu, no primeiro teste, um clique na janela do T3 Code que estava por cima.
 
 Suíte física (deixe mouse e teclado livres; `ECHOFLOW_DESKTOP_MONITOR` escolhe a tela):
