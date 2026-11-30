@@ -27,9 +27,6 @@
 :root[data-theme="light"] summary,
 :root[data-theme="light"] label { -webkit-tap-highlight-color: rgba(11, 122, 79, 0.18); }
 :root[data-theme="light"] .lens.is-halt span { background: #c3262d; }
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme="light"] .btn-stop:hover:not(:disabled) { background: rgba(195, 38, 45, 0.08); }
-}
 
 /* Theme toggle: sits in .bar-inner right after the GitHub link. It shows the theme it
    switches to (sun in dark, moon in light). */

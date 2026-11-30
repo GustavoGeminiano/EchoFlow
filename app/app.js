@@ -164,9 +164,18 @@ const motion = {
   reduced: window.matchMedia('(prefers-reduced-motion: reduce)'),
 };
 
+let haltTimer = 0;
+function clearHalt() {
+  clearTimeout(haltTimer);
+  document.getElementById('desklens')?.classList.remove('halt');
+  document.documentElement.classList.remove('agent-halt');
+}
+
 function setAgentLive(live, monitorLabel) {
   if (live === motion.live) return;
   motion.live = live;
+  // A new run never starts under the red border of the one before it.
+  if (live) clearHalt();
   document.documentElement.classList.toggle('agent-live', live);
   const tag = document.getElementById('desklens-tag');
   if (tag && live) tag.textContent = monitorLabel ? `Agente no controle, ${monitorLabel}` : 'Agente no controle';
@@ -179,10 +188,8 @@ function flashHalt() {
   document.documentElement.classList.add('agent-halt');
   lens.classList.add('halt');
   if (tag) tag.textContent = 'Parado pelo usuário';
-  setTimeout(() => {
-    lens.classList.remove('halt');
-    document.documentElement.classList.remove('agent-halt');
-  }, 1100);
+  clearTimeout(haltTimer);
+  haltTimer = setTimeout(clearHalt, 1100);
 }
 
 // Confirm and preview are steps inside a section, so they light up their parent tab.

@@ -405,7 +405,12 @@
   const meters = { calls: $("#m-calls"), time: $("#m-time"), step: $("#m-step") };
   const lens = $("#lens");
   let session = null; // { aborted, reached, progressLen, t0, timer, calls }
-  let seq = 0;
+  let seq = 0, haltTimer = 0;
+  const clearHalt = () => {
+    clearTimeout(haltTimer);
+    lens.classList.remove("is-halt");
+    $("#lens-tag").textContent = "Agente no controle, monitor 0";
+  };
   let said = readout.textContent;
   const say = (text) => {
     said = readout.textContent = text;
@@ -501,7 +506,8 @@
     setProgress(0);
     meters.calls.textContent = "0"; meters.step.textContent = "0"; meters.time.textContent = "0:00";
     runBtn.disabled = true; stopBtn.disabled = false;
-    lens.classList.remove("is-halt"); lens.classList.add("is-on");
+    clearHalt();
+    lens.classList.add("is-on");
     s.timer = setInterval(() => {
       const sec = Math.floor((performance.now() - s.t0) / 1000);
       meters.time.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -558,7 +564,8 @@
     lens.classList.remove("is-on"); lens.classList.add("is-halt");
     $("#lens-tag").textContent = "Parado pelo usuário";
     runLabel.textContent = "De novo";
-    setTimeout(() => { lens.classList.remove("is-halt"); $("#lens-tag").textContent = "Agente no controle, monitor 0"; }, 900);
+    clearTimeout(haltTimer);
+    haltTimer = setTimeout(clearHalt, 900);
   }
 
   runBtn.addEventListener("click", () => {
@@ -579,6 +586,7 @@
         { duration: 1100, delay: 120 + i * 110, easing: OUT, fill: "backwards" });
     }).concat(map.stations.map((g, i) => animate(g, [{ opacity: 0, transform: "scale(0.5)" }, { opacity: 1, transform: "scale(1)" }],
       { duration: 460, delay: 420 + i * 80, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "backwards" }))).filter(Boolean);
+    addEventListener("beforeprint", () => draws.forEach((a) => a.finish()));
     if (draws.length && "IntersectionObserver" in window) {
       draws.forEach((a) => a.pause());
       const io = new IntersectionObserver((entries) => {

@@ -12,9 +12,6 @@
   function save(theme) {
     try { localStorage.setItem(KEY, theme); } catch (e) {}
   }
-  function current() {
-    return root.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  }
   function apply(theme) {
     if (theme === 'light') root.setAttribute('data-theme', 'light');
     else root.removeAttribute('data-theme');
@@ -27,14 +24,16 @@
     for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-label', label);
   }
 
-  apply(saved());
+  // Kept here, not read from the page: during a transition the attribute is still the old one.
+  var chosen = saved();
+  apply(chosen);
 
   document.addEventListener('DOMContentLoaded', function () {
-    apply(current());
+    apply(chosen);
     var buttons = document.querySelectorAll('[data-theme-toggle]');
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].addEventListener('click', function () {
-        var next = current() === 'light' ? 'dark' : 'light';
+        var next = chosen = chosen === 'light' ? 'dark' : 'light';
         save(next);
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (!document.startViewTransition || reduce) { apply(next); return; }

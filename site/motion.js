@@ -119,7 +119,6 @@
   function updatePin() {
     if (!pin.on) return;
     const p = (scrollY - pin.start) / pin.length;
-    if (p < -0.6 || p > 1.6) { delete form.dataset.user; pin.index = -1; return; }
     if (form.dataset.user) { caseBars.forEach((b) => { b.style.transform = ""; }); return; }
     const at = clamp(p, 0, 1) * caseButtons.length;
     const index = Math.min(caseButtons.length - 1, Math.floor(at));
@@ -140,8 +139,13 @@
   };
 
   const route = (() => {
-    const svg = make("svg", { class: "journey", "aria-hidden": "true" }, document.body);
-    const head = make("svg", { class: "journey-head", viewBox: "0 0 64 64", "aria-hidden": "true" }, document.body);
+    // Clipped to the page and behind the content, so it never adds scroll or covers text.
+    const layer = document.createElement("div");
+    layer.className = "journey-layer";
+    layer.setAttribute("aria-hidden", "true");
+    document.body.appendChild(layer);
+    const svg = make("svg", { class: "journey" }, layer);
+    const head = make("svg", { class: "journey-head", viewBox: "0 0 64 64" }, layer);
     make("path", { d: "M5 5 L17 43 L25 25 L43 17 Z" }, head);
     const foot = $(".foot");
     let legs = [], stops = [], knots = [], total = 0, startY = 0, endY = 0, maxScroll = 1;
@@ -151,7 +155,6 @@
     function build() {
       const W = html.clientWidth, sections = $$("main > section");
       const pageY = (el) => el.getBoundingClientRect().top + scrollY;
-      // Measured from the body, because the drawing itself can make the page look taller.
       const H = Math.floor(document.body.getBoundingClientRect().height);
       maxScroll = Math.max(1, H - innerHeight);
       const key = `${W}x${H}x${innerHeight}`;
@@ -334,8 +337,8 @@
     let pending = 0, lastW = 0, lastH = 0;
     const relayout = () => {
       pending = 0;
-      // Phones change the height while the address bar hides. Only a real resize re-measures the pin.
-      if (innerWidth !== lastW || Math.abs(innerHeight - lastH) > 120) {
+      // Touch screens change the height a little while the address bar hides. That is not a real resize.
+      if (innerWidth !== lastW || Math.abs(innerHeight - lastH) > (fine ? 0 : 120)) {
         lastW = innerWidth;
         lastH = innerHeight;
         measurePin();
