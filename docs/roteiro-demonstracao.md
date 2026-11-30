@@ -13,9 +13,9 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.1` (`23078
 > **Regra do regulamento (Item 7.2):** máximo **3 minutos**, acessível **sem login** (YouTube não listado / Vimeo / Loom público, testar em aba anônima).
 
 ### `0:00 – 0:25` | Abertura e Problema
-- **Tela:** abrir `https://giuliagranado.github.io/EchoFlow/` (mostrando o título, identidade visual e o problema).
+- **Tela:** abrir `https://giuliagranado.github.io/EchoFlow/` e deixar a execução real rodar na abertura.
 - **Fala sugerida:**
-  > *"Equipes de logística, operações e dados perdem horas todos os dias copiando informações entre planilhas, ERPs antigos e relatórios como o Power BI — sistemas que não têm API. Macros comuns quebram se uma janela muda de lugar, e agentes de IA sem freio são lentos, caros e perigosos. Nós criamos o **EchoFlow**."*
+  > *"Equipes de logística, operações e dados perdem horas todos os dias copiando informações entre planilhas, ERPs antigos e relatórios como o Power BI. Muitas vezes, isso só pode ser feito pela tela, porque não há API ou a equipe não tem acesso a ela. Macros comuns quebram se uma janela muda de lugar, e agentes de IA sem freio são lentos, caros e perigosos. Nós criamos o **EchoFlow**."*
 
 ### `0:25 – 1:05` | A Solução Híbrida e Segurança (DeskLens + MCP)
 - **Tela:** alternar para o app local (`npm run app` na `v0.3.1`) e destacar a arquitetura híbrida e a borda azul DeskLens.
@@ -28,14 +28,14 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.1` (`23078
   > *"Aqui vemos o EchoFlow operando na prática: ele pede consentimento, ativa a borda visual, preenche os campos, confirma a operação, baixa o arquivo e confere o resultado fora da IA via hash SHA-256. Tudo fica auditado linha a linha no `desktop.jsonl` e validado em um `report.json` independente."*
 
 ### `2:10 – 2:45` | Provas Auditadas e Impacto em Logística & Automação
-- **Tela:** mostrar brevemente `docs/metricas.md` e os números no site HTTPS.
+- **Tela:** mostrar no site o erro e a correção na execução do Calc, a tabela com os 5 totais e as 69 execuções. Não mostrar os números do painel do Power BI ([limites](evidence/powerbi-claude-windows/README.md#limites)).
 - **Fala sugerida:**
-  > *"Não é protótipo de tela: temos **69 execuções reais versionadas** — **65 sucessos** e **4 falhas preservadas** com total transparência. Alcançamos **10/10** no Ubuntu e no Windows, **20/20** no benchmark desktop, automação multi-app de CSV para LibreOffice Calc, Power BI níveis L1 a L6 verificados via PBIR, grounding visual local em `0,73 s` por item e um worker nativo em Rust até **25 vezes mais rápido** que PowerShell."*
+  > *"Não é protótipo de tela: temos **69 execuções reais versionadas**, com **65 sucessos** e as **4 falhas mantidas no repositório**. No teste principal, com uma tela, foram **10 de 10** no Windows com Claude Code e **10 de 10** no Ubuntu com Codex. No Ubuntu com Antigravity, foram **9 de 10**. Nesta execução, o agente levou um CSV para o LibreOffice Calc, errou, corrigiu e acertou os **5 totais**, conferidos fora da IA. Nas operações medidas, nosso worker em Rust foi de **2,6 a 25 vezes** mais rápido que o PowerShell."*
 
 ### `2:45 – 3:00` | Encerramento e Chamada
 - **Tela:** voltar para `https://giuliagranado.github.io/EchoFlow/` + URL `github.com/giuliagranado/EchoFlow`.
 - **Fala sugerida:**
-  > *"O EchoFlow é 100% gratuito sob licença MIT, instala em menos de 3 minutos e já está pronto para testar agora mesmo no nosso link público. Obrigado!"*
+  > *"O EchoFlow é 100% gratuito sob licença MIT, levou menos de 3 minutos para instalar no nosso teste em Windows, e você pode testar a simulação agora no nosso link público. Obrigado!"*
 
 ---
 
@@ -72,7 +72,7 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 | Repetibilidade autônoma desktop | Windows 11 + Claude Code | **10/10 sucessos** | `298–311 ms` | Custo total US\$ 1,37 |
 | Navegador isolado | Windows 11 + Claude / Antigravity | **10/10** / **9/10** | `90–123 ms` | `playwright-browser` |
 
-**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), Power BI **L1–L6** PBIR (**6/6**, `13/13` checks, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.1` validado com `SHA-256` (`2,6–25×` mais rápido que PowerShell).
+**Provas complementares integradas:** benchmark de 20 tarefas desktop **20/20** ([benchmark.md](benchmark.md)), multi-app CSV → LibreOffice Calc (`48` ações, `5/5` totais, [multiapp.md](multiapp.md)), estrutura de relatório no Power BI **L1–L6** (PBIR, **6/6**, `13/13` checks, sem conferir valores, [powerbi-benchmark.md](powerbi-benchmark.md)), replay resiliente v3 com crop `128 px` (**10/10**, [evidência](evidence/task-replay-desktop-windows)), grounding local `LFM3-VL-2B` **50/50** em `0,73 s/item` + `25/25` hard ([grounding.md](grounding.md)) e worker nativo Rust `v0.3.1` validado com `SHA-256` (`2,6–25×` mais rápido que PowerShell).
 
 ---
 
@@ -80,7 +80,8 @@ Resumo consolidado a partir de `npm run metrics` ([docs/metricas.md](metricas.md
 
 1. **Escopo MVP formalizado ([docs/decisoes.md](decisoes.md)):** todos os 3 harnesses (**Codex**, **Claude Code** e **Antigravity**) estão validados em execução real; as 3 combinações cruzadas restantes da matriz 6×10 (**Codex + Windows**, **Claude Code + Ubuntu** e bateria 10× **Antigravity desktop + Windows**) foram formalmente movidas para backlog pós-Hack Brasil.
 2. **Acessibilidade no Linux:** UI Automation (`elements`/`marks`/`click_mark`) está disponível no Windows (Rust UIA3 / PowerShell); no Ubuntu Wayland o controle usa visão computacional (evolução futura: AT-SPI).
-3. **Limites de ambiente:** GDI `CopyFromScreen` / `BitBlt` exige sessão interativa de usuário no Windows; janelas elevadas (UAC) ficam fora de escopo por segurança; escala mista física entre 2 telas no Ubuntu segue registrada como limitação conhecida.
+3. **Power BI:** o `6/6` confirma a estrutura do `.pbix`, mas não os valores. Na execução registrada, eles saíram 100 vezes maiores por causa do separador decimal ([detalhes](evidence/powerbi-claude-windows/README.md#limites)).
+4. **Limites de ambiente:** GDI `CopyFromScreen` / `BitBlt` exige sessão interativa de usuário no Windows; janelas elevadas (UAC) ficam fora de escopo por segurança; escala mista física entre 2 telas no Ubuntu segue registrada como limitação conhecida.
 
 ---
 

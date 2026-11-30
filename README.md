@@ -10,7 +10,7 @@
 
 ## O problema
 
-Equipes de operações, logística, financeiro e análise de dados ainda dependem diariamente de softwares desktop legados, planilhas (LibreOffice Calc / Excel) e relatórios (como Power BI) que **não possuem API aberta**. Hoje existem dois extremos problemáticos para automatizar essas rotinas:
+Equipes de operações, logística, financeiro e análise de dados ainda dependem diariamente de softwares desktop legados, planilhas (LibreOffice Calc / Excel) e relatórios (como Power BI). Muitas dessas rotinas **só podem ser feitas pela tela**, porque o sistema não tem API ou a equipe não tem acesso a ela. Hoje existem dois extremos problemáticos para automatizar essas rotinas:
 
 1. **Macros tradicionais por coordenadas fixas (`x, y`):** quebram assim que uma janela muda de posição, monitor ou escala de tela.
 2. **Agentes visuais puros sem governança:** enviam capturas inteiras a cada clique (alto custo e latência) e operam o mouse/teclado sem limites claros, sem aviso visual e sem auditoria verificável do resultado.
@@ -21,7 +21,7 @@ O **EchoFlow** resolve esse gargalo fornecendo um **servidor MCP local** (`TypeS
 
 - **Rápido quando o alvo é conhecido (camada reativa):** executa operações diretas de arquivo/HTTP (`code`), clica por árvore de acessibilidade no Windows (`elements` / `click_mark` / `target_act`, sem gastar tokens de visão) e repete tarefas gravadas validando pré-condição visual de `128×128 px`.
 - **Inteligente quando há dúvida ou mudança de tela (camada deliberativa):** se o roteador (`scripts/executor/route.mjs`) detecta ambiguidade (`< 0.12`) ou baixa confiança (`< 0.70`), escala automaticamente para grounding visual local (ex.: Ollama `LFM3-VL-2B`) ou para o agente conectado via MCP.
-- **Controle humano e auditoria por padrão:** controle físico desligado por padrão (exige opt-in `ECHOFLOW_DESKTOP=1`), consentimento do sistema no Wayland, aviso visual nas bordas do monitor (DeskLens), limites rígidos (`5 min` / `100` chamadas / `55 s` por ação), parada imediata (`stop`) e trilha completa em `desktop.jsonl` + `report.json`.
+- **Controle humano e auditoria por padrão:** controle físico desligado por padrão (exige opt-in `ECHOFLOW_DESKTOP=1`), consentimento do sistema no Wayland, aviso visual nas bordas do monitor (DeskLens), limites por sessão (por padrão, `5 min`, `100` chamadas e `55 s` por ação), parada imediata (`stop`) e trilha completa em `desktop.jsonl` + `report.json`.
 
 **Para quem serve:** equipes de logística, operações e dados que precisam integrar sistemas sem API, além de desenvolvedores e pesquisadores que querem dar controle de desktop seguro e auditável a agentes MCP.
 
@@ -40,8 +40,8 @@ Todos os cenários abaixo foram executados e auditados no repositório ([docs/me
    # Windows 11 (Claude Code):
    npm.cmd run acceptance:claude:desktop
    ```
-2. **Automação multi-aplicativo (CSV → LibreOffice Calc):** 48 ações integrando captura de dados e preenchimento de planilha com `5/5` totais validados automaticamente ([docs/multiapp.md](docs/multiapp.md)).
-3. **Construção e verificação de Power BI (níveis L1–L6):** `6/6` cumulativo com `13/13` verificações estruturais PBIR ([docs/powerbi-benchmark.md](docs/powerbi-benchmark.md)).
+2. **Automação multi-aplicativo (CSV → LibreOffice Calc):** o agente baixou um CSV, importou 200 linhas, errou ao preencher a tabela, corrigiu e salvou a planilha. Foram 48 ações em 114,5 s, em uma única execução. Um verificador independente confirmou `5/5` totais ([passo a passo](docs/evidence/multiapp-claude-windows/README.md)).
+3. **Construção e verificação de Power BI (níveis L1–L6):** `6/6` cumulativo com `13/13` verificações **estruturais** PBIR ([docs/powerbi-benchmark.md](docs/powerbi-benchmark.md)). Os valores não são conferidos e, nesta execução, saíram 100 vezes maiores por causa do separador decimal ([limites](docs/evidence/powerbi-claude-windows/README.md#limites)).
 4. **Replay resiliente de tarefas gravadas (`npm run task:replay`):** repete fluxos salvos validando recorte visual `128×128 px` e âncoras UIA com autocorreção de 1 passo (`10/10`, zero cliques na tela errada — [docs/tarefa-formato.md](docs/tarefa-formato.md)).
 5. **Execução rápida com VLM local ou API (`npm run fast:run`):** loop direto em processo com janela deslizante de imagens (`ImageHistoryBuffer`) e suporte a modelos locais como Ollama `LFM3-VL-2B` (`50/50` em `0,73 s/item` — [docs/grounding.md](docs/grounding.md)).
 
@@ -62,7 +62,7 @@ git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
 npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.1
-npm test                   # valida 130 testes unitários e de protocolo MCP
+npm test                   # roda 135 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 12 testes E2E em navegador isolado
@@ -96,6 +96,15 @@ Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), 
 
 No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
 
+## Mudanças depois da v0.3.1
+
+Só mudam o site, o app e a documentação. O servidor MCP e os workers continuam iguais.
+
+- **Site:** abre com a reprodução de uma execução real (CSV → LibreOffice Calc), feita a partir do log e de recortes das capturas originais. Ela inclui o erro do agente, a correção e a conferência do resultado. A simulação com o botão de parar fica na seção Controle.
+- **App local:** três seções (Nova tarefa, Ao vivo e Tarefas salvas), exemplos prontos e opções técnicas recolhidas. O botão **Parar** aparece no topo de todas as telas durante a execução. Se o pedido para parar falhar, o botão e o `Esc` continuam funcionando.
+- **Logo:** um cursor cuja cauda vira uma rota, legível em 16 px e em uma só cor.
+- **Documentação:** [`docs/app.md`](docs/app.md) e [`DESIGN.md`](DESIGN.md) descrevem a interface atual. Os limites do teste com Power BI estão registrados.
+
 ## Novidades da v0.3.1
 
 - **Design system unificado (`site/` e `app/`, ver [`DESIGN.md`](DESIGN.md)):** paleta dark ink (`#0b0d11` / `#11141a`), hairline rules de 1 px, tipografia **Archivo** + **JetBrains Mono**, acento único azul (`#3d7bff`) e vermelho semântico para parada/falha.
@@ -105,7 +114,7 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 ## Novidades da v0.3.0
 
 - **Site público novo** ([`site/`](site/), publicado no GitHub Pages): estático e sem build, com demonstração interativa do cenário de aceitação (roteador `code`/`uia`/`vision`, trilha `desktop.jsonl`, limites e `stop`), simulador dos limiares do roteador (0,70 / 0,12), matriz das 69 execuções versionadas gerada de [docs/metricas.md](docs/metricas.md) e comparação Rust × PowerShell.
-- **Nova identidade visual** compartilhada por site, app e apresentação: paleta "eco iridescente" (ciano → pervinca → magenta sobre violeta-tinta) e logo SVG novo ([`site/assets/logo.svg`](site/assets/logo.svg)): o cursor do agente com dois ecos dentro de uma moldura DeskLens.
+- **Nova identidade visual (substituída na v0.3.1)**, compartilhada por site, app e apresentação: paleta "eco iridescente" (ciano → pervinca → magenta sobre violeta-tinta) e logo SVG novo ([`site/assets/logo.svg`](site/assets/logo.svg)): o cursor do agente com dois ecos dentro de uma moldura DeskLens.
 - **App local (`npm run app`)**: mesma paleta, fonte e logo; a borda DeskLens acende na janela do app enquanto uma execução no desktop está ativa e pisca em vermelho no `stop`; indicador deslizante entre as telas e correção da imagem quebrada na captura ao vivo antes da primeira captura.
 - O worker Rust não mudou; a release apenas o republica com a nova versão.
 
