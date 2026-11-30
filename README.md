@@ -51,6 +51,7 @@ Os cenários abaixo têm resultados registrados no repositório. As **69 execuç
 
 - **Índice da documentação (guias e registros antigos):** [docs/README.md](docs/README.md)
 - **Instalação e uso (<15 min, Ubuntu e Windows):** [docs/instalacao-e-uso.md](docs/instalacao-e-uso.md)
+- **Como gastar menos tempo e tokens:** [docs/desempenho.md](docs/desempenho.md)
 - **Segurança, limites e como relatar uma falha:** [SECURITY.md](SECURITY.md)
 - **Roteiro de demonstração e entrega:** [docs/roteiro-demonstracao.md](docs/roteiro-demonstracao.md)
 - **Memória do projeto no GitHub:** [AGENTS.md](AGENTS.md) e [docs/projeto/README.md](docs/projeto/README.md) (Issues `#10`–`#27`, Milestones 1–4 e [GitHub Project](https://github.com/users/GustavoGeminiano/projects/1))
@@ -64,7 +65,7 @@ git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
 npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.3
-npm test                   # roda 137 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
+npm test                   # roda 141 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 14 testes E2E em navegador isolado
@@ -102,6 +103,7 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 ## Mudanças na `main` depois da v0.3.3
 
 - **Registro de auditoria:** usar a mesma pasta em várias sessões, mesmo ao mesmo tempo, não apaga mais as capturas. `npm run harness:config -- --desktop` já inclui `ECHOFLOW_AUDIT_DIR`.
+- **Tempo e tokens (opcional):** `npm run audit:report` mostra para onde foi o tempo de uma execução gravada, `harness:config` aceita `--profile`, e há um [guia](docs/desempenho.md). O funcionamento padrão e as métricas publicadas não mudam.
 - **Segurança:** novo [`SECURITY.md`](SECURITY.md). No GitHub Actions, as ações estão fixadas em commits, e só a etapa que publica a release pode escrever no repositório.
 - **Documentação:** novo [índice](docs/README.md), avisos nos registros antigos e correções conferidas com o código e as evidências.
 

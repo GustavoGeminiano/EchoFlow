@@ -6,6 +6,7 @@ Comece pelo [README do projeto](../README.md). Quando um registro antigo não ba
 
 - [Instalação e uso](instalacao-e-uso.md) (guia principal)
 - [App local](app.md)
+- [Como gastar menos tempo e tokens](desempenho.md)
 - [Segurança e como relatar uma falha](../SECURITY.md)
 - [Formato das tarefas salvas](tarefa-formato.md)
 - [Roteiro da demonstração](roteiro-demonstracao.md)
