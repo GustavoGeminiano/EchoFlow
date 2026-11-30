@@ -32,6 +32,9 @@ $script:cursorCalls = New-Object System.Collections.Generic.List[object]
 $script:sendInputCalls = New-Object System.Collections.Generic.List[object]
 $script:cursorReturnQueue = New-Object System.Collections.Generic.Queue[bool]
 $script:sendInputReturn = $null
+$script:rightButtonDown = $false
+
+function Test-RightButtonDown { return $script:rightButtonDown }
 
 function Reset-Mocks {
   [void](Invoke-Action ([pscustomobject]@{ action = 'close' }))
@@ -166,8 +169,16 @@ $stopRes = Invoke-Action ([pscustomobject]@{ action = 'stop' })
 Assert-Equal $stopRes.stopped $true 'stop returns stopped=true'
 Assert-Equal $script:opened $false 'stop closes opened state'
 Assert-Equal $script:sendInputCalls.Count 1 'Release-HeldInputs called once on stop'
-Assert-Equal $script:sendInputCalls[0].count 11 'Release-HeldInputs releases all 11 modifier/mouse inputs'
+Assert-Equal $script:sendInputCalls[0].count 10 'Release-HeldInputs releases the 9 modifiers and the left button'
+$rightUps = @($script:sendInputCalls[0].events | Where-Object { $_.type -eq 0 -and $_.mouseFlags -eq 0x10 })
+Assert-Equal $rightUps.Count 0 'stop sends no right-up when the right button is up (it would open a context menu)'
 Assert-Throws { Invoke-Action ([pscustomobject]@{ action = 'screenshot' }) } 'Call open first' 'post-stop action rejected'
+$script:sendInputCalls.Clear()
+$script:rightButtonDown = $true
+Release-HeldInputs
+$script:rightButtonDown = $false
+Assert-Equal $script:sendInputCalls[0].count 11 'Release-HeldInputs also releases a held right button'
+Assert-Equal $script:sendInputCalls[0].events[-1].mouseFlags 0x10 'held right button gets its right-up'
 
 # 7. Downscaled capture: width/height = screenshot px, coordinate* = native, pointer mapped back
 Reset-Mocks
