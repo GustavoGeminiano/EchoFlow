@@ -60,7 +60,6 @@ const els = {
   outcomeError: document.getElementById('outcome-error'),
   stopRunBtn: document.getElementById('stop-run-btn'),
   stopRunLabel: document.getElementById('stop-run-label'),
-  liveStatusBadge: document.getElementById('live-status-badge'),
   liveModeBadge: document.getElementById('live-mode-badge'),
   liveStepsBadge: document.getElementById('live-steps-badge'),
   liveSseBadge: document.getElementById('live-sse-badge'),
@@ -236,7 +235,7 @@ function formatMode(mode) {
 function formatStatusPt(status) {
   const map = {
     running: 'Em execução',
-    completed: 'Concluída',
+    completed: 'Terminou',
     stopped: 'Parada pelo usuário',
     failed: 'Encerrada com erro',
   };
@@ -420,7 +419,6 @@ function renderRunHeader(run) {
   els.liveCriterionDisplay.textContent = run.criterion
     ? `Critério de pronto: ${run.criterion}`
     : 'Sem critério registrado.';
-  applyStatusPill(els.liveStatusBadge, run.status);
   applyStatusPill(els.globalStatus, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
   els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}`;
@@ -434,7 +432,6 @@ function renderRunHeader(run) {
   els.liveEmpty.hidden = true;
   els.liveRun.hidden = false;
   els.liveModeBadge.hidden = false;
-  els.liveStatusBadge.hidden = false;
   document.documentElement.classList.toggle('run-active', run.status === 'running');
   document.title = `${formatStatusPt(run.status)} · ${BASE_TITLE}`;
   renderOutcome(run);

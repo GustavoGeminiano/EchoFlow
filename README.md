@@ -4,7 +4,7 @@
 
 - **Página pública (HTTPS, com simulação interativa):** https://giuliagranado.github.io/EchoFlow/
 - **Repositório:** https://github.com/giuliagranado/EchoFlow
-- **Release Windows nativa (worker Rust `v0.3.1`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1
+- **Release Windows nativa (worker Rust `v0.3.2`):** https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2
 
 ---
 
@@ -61,14 +61,14 @@ Pré-requisitos: **Node.js 20+** e **Git**. Na raiz do projeto:
 git clone https://github.com/giuliagranado/EchoFlow.git
 cd EchoFlow
 npm ci                     # no PowerShell Windows, use npm.cmd ci
-npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.1
+npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .exe da Release v0.3.2
 npm test                   # roda 135 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
 npm run test:browser       # valida 12 testes E2E em navegador isolado
 ```
 
-> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.1](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.1) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
+> **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.2](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
 
 Para executar o servidor MCP manualmente (`stdio`, aguarda mensagens em `stdin`):
 
@@ -96,12 +96,12 @@ Para integrar a um cliente MCP (**Codex**, **Antigravity** ou **Claude Code**), 
 
 No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não estiver no `PATH` do harness, informe o caminho absoluto do executável. Sem `ECHOFLOW_DESKTOP=1`, apenas a ferramenta somente leitura `diagnostics` fica ativa.
 
-## Mudanças depois da v0.3.1
+## Novidades da v0.3.2
 
-Só mudam o site, o app e a documentação. O servidor MCP e os workers continuam iguais.
+Só mudam o site, o app e a documentação. No servidor MCP e no worker Rust, muda apenas o número da versão.
 
-- **Site:** abre com a reprodução de uma execução real (CSV → LibreOffice Calc), feita a partir do log e de recortes das capturas originais. Ela inclui o erro do agente, a correção e a conferência do resultado. A simulação com o botão de parar fica na seção Controle.
-- **App local:** três seções (Nova tarefa, Ao vivo e Tarefas salvas), exemplos prontos e opções técnicas recolhidas. O botão **Parar** aparece no topo de todas as telas durante a execução. Se o pedido para parar falhar, o botão e o `Esc` continuam funcionando.
+- **Site:** abre com a reprodução de uma execução real (CSV → LibreOffice Calc), feita a partir do log e de recortes das capturas originais. Ela inclui o erro do agente, a correção e a conferência do resultado. A simulação com o botão de parar fica na seção Controle. O efeito de clique só aparece em cliques registrados no log, e a linha mostra quanto falta para o próximo momento. As 69 execuções podem ser percorridas com as setas do teclado.
+- **App local:** três seções (Nova tarefa, Ao vivo e Tarefas salvas), exemplos prontos e opções técnicas recolhidas. O botão **Parar** aparece no topo de todas as telas durante a execução. Se o pedido para parar falhar, o botão e o `Esc` continuam funcionando. Em **Ao vivo**, a lista acompanha os passos, agora com nomes em português. No fim, o app mostra o que aconteceu, pede para conferir o resultado e permite salvar a tarefa.
 - **Logo:** um cursor cuja cauda vira uma rota, legível em 16 px e em uma só cor.
 - **Documentação:** [`docs/app.md`](docs/app.md) e [`DESIGN.md`](DESIGN.md) descrevem a interface atual. Os limites do teste com Power BI estão registrados.
 

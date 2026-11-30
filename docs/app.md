@@ -38,7 +38,9 @@ São **três seções**. Confirmar e revisar são etapas dentro delas, e não ab
 | **Ao vivo** | `Alt+2` | Acompanhar a execução |
 | **Tarefas salvas** | `Alt+3` | Escolher uma tarefa e revisar antes de repetir |
 
-Durante uma execução, o botão **Parar** fica na barra do topo em todas as telas. `Esc` faz o mesmo quando a janela do app está em foco. Se o pedido para parar falhar, o app mostra o erro e mantém o botão e o `Esc` ativos para uma nova tentativa.
+Durante uma execução, o botão **Parar** fica na barra do topo em todas as telas. `Esc` faz o mesmo quando a janela do app está em foco. Enquanto o pedido está em andamento, o botão mostra **Parando…**. Se o pedido falhar, o app mostra o erro e mantém o botão e o `Esc` ativos para uma nova tentativa.
+
+Um ponto azul em **Ao vivo** e o título da janela também mostram que há uma execução. Os avisos aparecem embaixo, longe do **Parar**, e não somem enquanto o cursor ou o foco está neles.
 
 ### Nova tarefa: descrever (PDF-38 / PDF-40)
 
@@ -58,6 +60,8 @@ Agente          Onde executar     Monitor
 Nada é executado antes da sua confirmação.  [Continuar]
 ```
 
+`Ctrl+Enter` abre a confirmação, mas não inicia o agente. Se um exemplo substituir um texto já escrito, o aviso oferece **Desfazer**.
+
 ### Nova tarefa: confirmar o critério de pronto (PDF-42)
 
 Mostra o objetivo, a configuração e, ao executar neste computador, os limites padrão da sessão. O critério de pronto pode ser editado. **Confirmar e executar** só é liberado depois que a autorização é marcada.
@@ -69,17 +73,26 @@ EchoFlow   Nova tarefa  [Ao vivo]  Tarefas salvas   (Em execução) [Parar Esc]
 
 Objetivo da tarefa
 Critério de pronto: ...
+Agente · onde roda · monitor · perfil
++--------------------------------------------------------------------------+
+| O agente terminou       (só depois da execução)            [Nova tarefa] |
+| Salvar para repetir depois                  [nome...]    [Salvar tarefa] |
++--------------------------------------------------------------------------+
 +--------------------------------------------------------------------------+
 | Rota                    Passos · Tempo · code · uia · vision · Erros      |
 | code / uia / vision     (cada estação seleciona um passo)                 |
 +--------------------------------------------------------------------------+
 +--------------------------------------+ +---------------------------------+
 | Captura ao vivo  [x] Seguir última   | | Passos                          |
-| [captura]                            | | #1 open  [code]          620 ms |
+| [captura]                            | | 1. Abrir  [code]         620 ms |
 |                                      | | > Saída do agente               |
 +--------------------------------------+ +---------------------------------+
-[ Salvar para repetir depois ]   (aparece quando a execução termina)
 ```
+
+- **Sem execução:** a tela só oferece começar uma tarefa ou ver as salvas.
+- **Passos:** a lista acompanha a execução, a menos que a pessoa role para cima ou escolha um passo. Marcar **Seguir última captura** volta ao passo mais recente. Cada passo tem um nome em português e, abaixo, a ação e os parâmetros do log.
+- **Fim:** o app diz se a execução terminou, foi parada ou teve erro. **Terminou** só significa que ela acabou sem erro. O resultado ainda precisa ser comparado com o critério de pronto.
+- **Conexão:** o aviso **Reconectando…** só aparece se a conexão cair.
 
 A linha de cada passo na **Rota** é inferida pela ação auditada (`laneOf` em `app/app.js`), já que a auditoria não registra a decisão do roteador: `code` = não toca a tela (`open`, `wait`, `stop`, `download`…); `uia` = teclado, seletor, `mark` ou elemento de acessibilidade (`type`, `key`, `click_mark`, `fill`…); `vision` = depende de pixels (`screenshot`, cliques por coordenada `x,y`, `wait_until` com `screen_*`). O contador de `vision` é o sinal de custo: são os passos que gastam captura/tokens de imagem.
 

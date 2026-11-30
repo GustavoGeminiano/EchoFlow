@@ -248,7 +248,7 @@ test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark th
     assert.equal(stopCalled, false);
     assert.equal(await page.isEnabled('#stop-run-btn'), true);
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.querySelector('#live-status-badge')?.textContent?.includes('Parada'));
+    await page.waitForFunction(() => document.querySelector('#global-status-pill')?.textContent?.includes('Parada'));
     assert.equal(stopCalled, true);
     assert.equal(await page.isVisible('#stop-run-btn'), false);
     assert.equal(await page.textContent('#stop-run-label'), 'Parar');
