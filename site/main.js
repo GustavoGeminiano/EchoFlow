@@ -19,6 +19,16 @@
     if (parent) parent.appendChild(el);
     return el;
   };
+  // Motion is optional: without this API (or pseudoElement support) the page works the same, just still.
+  const animate = (el, frames, options) => {
+    if (reduced || !el.animate) return null;
+    try {
+      const a = el.animate(frames, options);
+      if (!options.pseudoElement || a.effect?.pseudoElement === options.pseudoElement) return a;
+      a.cancel();
+    } catch { /* unsupported options */ }
+    return null;
+  };
   const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
   /* ------------------------------------------------------------------ */
@@ -97,8 +107,8 @@
       // Ring where the log has a click, once the cursor gets there.
       pulse?.cancel();
       pulse = null;
-      if (!reduced && !fresh && m.at && data.actions[m.idx][2] === "click") {
-        pulse = click.animate([{ opacity: 1, transform: "scale(0.4)" }, { opacity: 0, transform: "scale(1)" }],
+      if (!fresh && m.at && data.actions[m.idx][2] === "click") {
+        pulse = animate(click, [{ opacity: 1, transform: "scale(0.4)" }, { opacity: 0, transform: "scale(1)" }],
           { duration: 420, delay: 600, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
       }
       items.forEach((li, k) => {
@@ -128,10 +138,8 @@
       const dwell = MOMENTS[now].dwell || 2300;
       timer = setTimeout(next, dwell);
       leg?.cancel();
-      if (!reduced) {
-        leg = items[now].animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }],
-          { duration: dwell, easing: "linear", fill: "forwards", pseudoElement: "::after" });
-      }
+      leg = animate(items[now], [{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }],
+        { duration: dwell, easing: "linear", fill: "forwards", pseudoElement: "::after" });
     }
     function play() {
       clearTimeout(timer);
@@ -456,10 +464,10 @@
     // One-time track draw, held until the map is on screen.
     const draws = $$(".map-svg .track, .map-svg .route-ghost").map((p, i) => {
       const len = p.getTotalLength();
-      return p.animate([{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }],
+      return animate(p, [{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len }, { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 }],
         { duration: 900, delay: 120 + i * 90, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" });
-    });
-    if ("IntersectionObserver" in window) {
+    }).filter(Boolean);
+    if (draws.length && "IntersectionObserver" in window) {
       draws.forEach((a) => a.pause());
       const io = new IntersectionObserver((entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
@@ -632,7 +640,11 @@
     try { await navigator.clipboard.writeText(text); }
     catch {
       const ta = Object.assign(document.createElement("textarea"), { value: text });
-      document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); b.focus({ preventScroll: true });
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      ta.remove();
+      b.focus({ preventScroll: true });
     }
     b.textContent = ok ? "Copiado" : "Não copiou";
     b.classList.toggle("is-done", ok);
@@ -651,13 +663,15 @@
     const links = $$(".nav a");
     addEventListener("scroll", () => bar.classList.toggle("is-scrolled", scrollY > 8), { passive: true });
     if (!("IntersectionObserver" in window)) return;
+    const inView = new Set();
     const io = new IntersectionObserver((entries) => {
-      // Each link follows its own section, so nothing stays marked at the top or between sections.
-      for (const e of entries) {
-        const a = links.find((x) => x.getAttribute("href") === `#${e.target.id}`);
-        a.classList.toggle("is-current", e.isIntersecting);
-        if (e.isIntersecting) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
-      }
+      for (const e of entries) inView[e.isIntersecting ? "add" : "delete"](`#${e.target.id}`);
+      // At most one link is marked (the later section at a border), and none at the top or between sections.
+      const current = links.filter((a) => inView.has(a.getAttribute("href"))).pop();
+      links.forEach((a) => {
+        a.classList.toggle("is-current", a === current);
+        if (a === current) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+      });
     }, { rootMargin: "-45% 0px -50% 0px" });
     links.forEach((a) => { const s = $(a.getAttribute("href")); if (s) io.observe(s); });
   })();

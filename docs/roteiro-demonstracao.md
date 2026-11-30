@@ -42,7 +42,7 @@ Documento de referência (`MVP-17`) atualizado para a release **`v0.3.2`**, cont
 ## 2. Roteiro da demonstração ao vivo estendida (5–7 minutos — Final presencial)
 
 1. **0:00 – 1:00 | Problema e Arquitetura MCP (`v0.3.2`):** divisão Harness (modelo visual) ↔ Servidor MCP EchoFlow (`src/server.ts`, `src/desktop.ts`, `src/profiles.ts`) ↔ Backends nativos (`native/win-worker/` Rust DXGI/UIA3 + `windows.ps1` fallback; `scripts/desktop/portal.py` Ubuntu Wayland).
-2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`12/12`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
+2. **1:00 – 2:00 | Testes e Métricas:** rodar `npm test` / `npm run test:browser` (`13/13`) e mostrar [docs/metricas.md](metricas.md) (`69` execuções versionadas).
 3. **2:00 – 5:00 | Execução autônoma ao vivo:**
    ```sh
    # Ubuntu — 1 tela ou 2 telas:

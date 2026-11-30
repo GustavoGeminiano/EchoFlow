@@ -65,7 +65,7 @@ npm run build:win-worker   # opcional, só Windows (requer Rust); ou baixe o .ex
 npm test                   # roda 135 testes unitários e de protocolo MCP (alguns são pulados conforme o sistema)
 npm run diagnose           # testa o handshake MCP real (diagnostics)
 npx playwright install chromium
-npm run test:browser       # valida 12 testes E2E em navegador isolado
+npm run test:browser       # valida 13 testes E2E em navegador isolado
 ```
 
 > **Dica Windows sem compilar Rust:** baixe `echoflow-win-worker-windows-x64.exe` da [Release v0.3.2](https://github.com/giuliagranado/EchoFlow/releases/tag/v0.3.2) e salve como `dist/echoflow-win-worker.exe` (usado automaticamente, 1,2–25× mais rápido que PowerShell). Sem ele, o fallback `scripts/desktop/windows.ps1` funciona automaticamente.
@@ -98,11 +98,12 @@ No Windows, use por exemplo `C:/projetos/EchoFlow/dist/index.js`. Se `node` não
 
 ## Novidades da v0.3.2
 
-Só mudam o site, o app e a documentação. No servidor MCP e no worker Rust, muda apenas o número da versão.
+Reúne a nova interface e o trabalho do time feito depois da v0.3.1. No worker Rust, muda apenas o número da versão.
 
 - **Site:** abre com a reprodução de uma execução real (CSV → LibreOffice Calc), feita a partir do log e de recortes das capturas originais. Ela inclui o erro do agente, a correção e a conferência do resultado. A simulação com o botão de parar fica na seção Controle. O efeito de clique só aparece em cliques registrados no log, e a linha mostra quanto falta para o próximo momento. As 69 execuções podem ser percorridas com as setas do teclado.
 - **App local:** três seções (Nova tarefa, Ao vivo e Tarefas salvas), exemplos prontos e opções técnicas recolhidas. O botão **Parar** aparece no topo de todas as telas durante a execução. Se o pedido para parar falhar, o botão e o `Esc` continuam funcionando. Em **Ao vivo**, a lista acompanha os passos, agora com nomes em português. No fim, o app mostra o que aconteceu, pede para conferir o resultado e permite salvar a tarefa.
 - **Logo:** um cursor cuja cauda vira uma rota, legível em 16 px e em uma só cor.
+- **Windows:** o servidor MCP mostra uma borda azul (DeskLens) na tela durante a sessão. Defina `ECHOFLOW_OVERLAY=0` para desativá-la. O teste de aceitação no desktop também pode ser feito no modo interativo, e há evidência do [Antigravity IDE](docs/evidence/antigravity-desktop-windows/README.md).
 - **Documentação:** [`docs/app.md`](docs/app.md) e [`DESIGN.md`](DESIGN.md) descrevem a interface atual. Os limites do teste com Power BI estão registrados.
 
 ## Novidades da v0.3.1

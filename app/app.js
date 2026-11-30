@@ -329,6 +329,7 @@ function useExample(text) {
   showToast('O exemplo substituiu o seu texto.', false, {
     label: 'Desfazer',
     run: () => {
+      setScreen('new');
       els.goalInput.value = previous;
       els.goalInput.focus();
       syncGoalField();
@@ -756,6 +757,7 @@ function followLatestStep() {
 function attachToRun(run) {
   closeEventSource();
   state.currentRun = run;
+  els.stopRunLabel.textContent = 'Parar';
   state.steps = [];
   state.selectedStepIndex = -1;
   state.logs = [];
@@ -831,25 +833,35 @@ function attachToRun(run) {
 
 async function handleStopRun() {
   if (!state.currentRun) return;
+  const { id } = state.currentRun;
+  const isCurrent = () => state.currentRun?.id === id;
   const hadFocus = document.activeElement === els.stopRunBtn;
   els.stopRunBtn.disabled = true;
   els.stopRunLabel.textContent = 'Parando…';
   try {
-    const res = await apiRequest(`/api/runs/${encodeURIComponent(state.currentRun.id)}/stop`, {
+    const res = await apiRequest(`/api/runs/${encodeURIComponent(id)}/stop`, {
       method: 'POST',
     });
+    // A late answer about an older run must not touch the Stop button of the current one.
+    if (!isCurrent()) {
+      showToast('A execução anterior foi parada.');
+      return;
+    }
     state.currentRun = { ...state.currentRun, status: res.status };
     renderRunHeader(state.currentRun);
     flashHalt();
     showToast('Agente parado.');
     // Stop is gone now, so do not leave the keyboard focus nowhere.
-    if (hadFocus && state.screen === 'live') els.outcomeTitle.focus();
+    if (hadFocus) {
+      if (state.screen === 'live') els.outcomeTitle.focus();
+      else els.navTabs.find(tab => tab.classList.contains('is-active'))?.focus();
+    }
   } catch (error) {
     // Keep Stop (and Esc, which depends on it) usable so the user can try again.
     els.stopRunBtn.disabled = state.currentRun?.status !== 'running';
     showToast(`Não foi possível parar: ${error.message}. Tente de novo.`, true);
   } finally {
-    els.stopRunLabel.textContent = 'Parar';
+    if (isCurrent()) els.stopRunLabel.textContent = 'Parar';
   }
 }
 

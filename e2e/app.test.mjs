@@ -59,6 +59,61 @@ function makeTinyPng() {
   ]);
 }
 
+test('EchoFlow app: a late stop answer about an old run leaves Stop usable for the current run', { timeout: 60000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-e2e-stop-'));
+  const app = createAppServer({
+    port: 0,
+    runsDir: join(dir, 'runs'),
+    tasksDir: join(dir, 'tasks'),
+    listMonitors: async () => ({ monitors: [{ id: 0, primary: true, width: 1920, height: 1080 }], source: 'mock' }),
+    onDesktopStop: async () => ({ ok: true, called: true }),
+  });
+  let browser;
+  try {
+    await app.start();
+    browser = await chromium.launch({ headless: true });
+    const page = await (await browser.newContext()).newPage();
+    const run = id => ({ id, status: 'running', mode: 'desktop', harness: 'claude', monitor: 0, goal: id, criterion: 'ok', startedAt: new Date().toISOString() });
+    let answerOldStop;
+    const oldStopHeld = new Promise(resolve => { answerOldStop = resolve; });
+    // Every run request is mocked, so no agent starts.
+    await page.route('**/api/**', async route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/api/health') return route.fulfill({ json: { ok: true, activeRunId: 'run-a' } });
+      if (pathname === '/api/runs/run-a') return route.fulfill({ json: { run: run('run-a') } });
+      if (pathname === '/api/runs') return route.fulfill({ json: { run: run('run-b') } });
+      if (pathname.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: ': open\n\n' });
+      if (pathname === '/api/runs/run-a/stop') {
+        await oldStopHeld;
+        return route.fulfill({ json: { ok: true, id: 'run-a', status: 'stopped' } });
+      }
+      return route.continue();
+    });
+    await page.goto(app.url);
+    await page.waitForSelector('#stop-run-btn:not([hidden])');
+    await page.click('#stop-run-btn');
+    assert.equal(await page.textContent('#stop-run-label'), 'Parando…');
+
+    await page.fill('#goal-input', 'Segunda tarefa');
+    await page.click('#start-task-btn');
+    await page.check('#criterion-confirm-checkbox');
+    await page.click('#confirm-start-btn');
+    await page.waitForFunction(() => document.querySelector('#live-title')?.textContent === 'run-b');
+    assert.equal(await page.textContent('#stop-run-label'), 'Parar');
+
+    answerOldStop();
+    await page.waitForFunction(() => document.querySelector('#toast-banner')?.textContent?.includes('execução anterior'));
+    assert.equal(await page.isVisible('#stop-run-btn'), true);
+    assert.equal(await page.isEnabled('#stop-run-btn'), true);
+    assert.equal(await page.isVisible('#run-outcome'), false);
+    assert.match(await page.title(), /^Em execução/);
+  } finally {
+    await browser?.close().catch(() => {});
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('EchoFlow app UI smoke test (headless Chromium): loads, transit-map dark theme, DeskLens, 3 sections and their steps render', { timeout: 60000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'echoflow-e2e-app-'));
   const tasksDir = join(dir, 'tasks');
