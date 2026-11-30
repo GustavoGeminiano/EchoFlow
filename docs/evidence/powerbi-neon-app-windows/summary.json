@@ -1,0 +1,276 @@
+{
+  "date": "2026-11-30",
+  "os": "Windows 11 Pro 10.0.26300 (pt-BR)",
+  "powerBi": "2.160.1151.0",
+  "app": "EchoFlow app (node app/server.mjs)",
+  "harness": "agy via ACP",
+  "model": "gemini-4-neon-low",
+  "appRuns": 11,
+  "succeeded": 8,
+  "failed": 3,
+  "successfulAuditRecords": 122,
+  "successfulDurationMs": 1187763,
+  "pbixSha256": "fa58e2e2a53e2828ccef6045164d29fcf4551d26fc039ff167f285f16d364184",
+  "csvSha256": "dccc045346c48b8c0070a96f202d7d8de04b53f195d5384e3f2f93afecbbd078",
+  "values": {
+    "source": "CSV values calculated outside the AI; screen values read from the screenshots after each task",
+    "checks": [
+      {
+        "filter": "none",
+        "measure": "sum(valor), Norte",
+        "csv": 273169.28,
+        "screen": "about 273 mil (column)"
+      },
+      {
+        "filter": "Notebook",
+        "measure": "Ticket Medio",
+        "csv": 3462.89,
+        "screen": "3,46 Mil"
+      },
+      {
+        "filter": "Notebook + Nordeste, Sudeste, Sul",
+        "measure": "Ticket Medio",
+        "csv": 3548.32,
+        "screen": "3,55 Mil"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "id": "run-1796072051564-1",
+      "startedAt": "2026-11-30T20:54:15.048Z",
+      "task": "CSV e salvar (tarefa única)",
+      "result": "falhou",
+      "note": "antes das correções: limite de 5 min na tela de salvar; sem auditoria por causa do bug do nome do servidor",
+      "durationMs": 305005,
+      "auditRecords": 0,
+      "failedRecords": 0,
+      "exitCode": null,
+      "timedOut": true,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": null
+    },
+    {
+      "id": "run-1796072606090-1",
+      "startedAt": "2026-11-30T21:03:26.457Z",
+      "task": "1. Carregar o CSV",
+      "result": "ok",
+      "note": null,
+      "durationMs": 127749,
+      "auditRecords": 22,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 74593,
+        "output_tokens": 4210,
+        "thinking_tokens": 2446,
+        "cache_read_tokens": 599921,
+        "total_tokens": 678724
+      }
+    },
+    {
+      "id": "run-1796072760452-2",
+      "startedAt": "2026-11-30T21:06:00.764Z",
+      "task": "2. Salvar o .pbix",
+      "result": "ok",
+      "note": "2 esperas falharam enquanto o agente procurava o botão",
+      "durationMs": 127013,
+      "auditRecords": 21,
+      "failedRecords": 2,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 67979,
+        "output_tokens": 5396,
+        "thinking_tokens": 3800,
+        "cache_read_tokens": 498423,
+        "total_tokens": 571798
+      }
+    },
+    {
+      "id": "run-1796072961555-1",
+      "startedAt": "2026-11-30T21:09:21.936Z",
+      "task": "3. Criar o gráfico",
+      "result": "falhou",
+      "note": "o agente parou sem alterar o relatório",
+      "durationMs": 43560,
+      "auditRecords": 3,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 33296,
+        "output_tokens": 1912,
+        "thinking_tokens": 1409,
+        "cache_read_tokens": 71506,
+        "total_tokens": 106714
+      }
+    },
+    {
+      "id": "run-1796073034163-2",
+      "startedAt": "2026-11-30T21:10:34.417Z",
+      "task": "3. Criar o gráfico (2ª tentativa)",
+      "result": "ok",
+      "note": "instruções da tarefa ajustadas",
+      "durationMs": 121328,
+      "auditRecords": 13,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 59566,
+        "output_tokens": 3789,
+        "thinking_tokens": 2530,
+        "cache_read_tokens": 413383,
+        "total_tokens": 476738
+      }
+    },
+    {
+      "id": "run-1796073174262-3",
+      "startedAt": "2026-11-30T21:12:54.532Z",
+      "task": "4. Segmentação: Notebook",
+      "result": "ok",
+      "note": null,
+      "durationMs": 102495,
+      "auditRecords": 9,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 90693,
+        "output_tokens": 3418,
+        "thinking_tokens": 2319,
+        "cache_read_tokens": 296103,
+        "total_tokens": 390214
+      }
+    },
+    {
+      "id": "run-1796073306271-4",
+      "startedAt": "2026-11-30T21:15:06.548Z",
+      "task": "5. Criar a medida",
+      "result": "falhou",
+      "note": "o agente disse que não podia abrir as capturas salvas pelo agy e parou sem alterar o relatório",
+      "durationMs": 44048,
+      "auditRecords": 4,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 36461,
+        "output_tokens": 2111,
+        "thinking_tokens": 1571,
+        "cache_read_tokens": 100183,
+        "total_tokens": 138755
+      }
+    },
+    {
+      "id": "run-1796073421199-1",
+      "startedAt": "2026-11-30T21:17:01.553Z",
+      "task": "5. Criar a medida (2ª tentativa)",
+      "result": "ok",
+      "note": "com a correção do prompt do app",
+      "durationMs": 223153,
+      "auditRecords": 17,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 99276,
+        "output_tokens": 4823,
+        "thinking_tokens": 2879,
+        "cache_read_tokens": 1074783,
+        "total_tokens": 1178882
+      }
+    },
+    {
+      "id": "run-1796073666093-2",
+      "startedAt": "2026-11-30T21:21:06.365Z",
+      "task": "6. Cartão",
+      "result": "ok",
+      "note": null,
+      "durationMs": 223205,
+      "auditRecords": 17,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 97675,
+        "output_tokens": 5955,
+        "thinking_tokens": 3837,
+        "cache_read_tokens": 843952,
+        "total_tokens": 947582
+      }
+    },
+    {
+      "id": "run-1796073908126-3",
+      "startedAt": "2026-11-30T21:25:08.391Z",
+      "task": "7. Filtro da página",
+      "result": "ok",
+      "note": null,
+      "durationMs": 108750,
+      "auditRecords": 10,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 59178,
+        "output_tokens": 2911,
+        "thinking_tokens": 1755,
+        "cache_read_tokens": 368772,
+        "total_tokens": 430861
+      }
+    },
+    {
+      "id": "run-1796074037383-4",
+      "startedAt": "2026-11-30T21:27:17.648Z",
+      "task": "8. Ordenar e renomear",
+      "result": "ok",
+      "note": null,
+      "durationMs": 154070,
+      "auditRecords": 13,
+      "failedRecords": 0,
+      "exitCode": 0,
+      "timedOut": false,
+      "model": "gemini-4-neon-low",
+      "harnessVersion": "1.5.20",
+      "profile": "balanced",
+      "tokens": {
+        "input_tokens": 70518,
+        "output_tokens": 3863,
+        "thinking_tokens": 2200,
+        "cache_read_tokens": 507977,
+        "total_tokens": 582358
+      }
+    }
+  ]
+}

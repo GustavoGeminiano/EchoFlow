@@ -77,6 +77,10 @@ Os três `.pbix` existem; a primeira verificação reprovou por causa do formato
 após a correção do verificador. Evidência:
 [`docs/evidence/powerbi-claude-windows/`](evidence/powerbi-claude-windows/README.md).
 
+## Teste pelo app com Gemini 4 Neon low (30/11/2026)
+
+O agente montou o relatório pelo app do EchoFlow, em 8 etapas. As 8 foram concluídas em 11 execuções, com 3 falhas mantidas. O `.pbix` final passou nos 6 níveis, e os valores conferidos batem com o CSV. Este teste usou uma cópia do CSV com vírgula decimal e não passou pelo `run.mjs`. Detalhes e limites: [`docs/evidence/powerbi-neon-app-windows/`](evidence/powerbi-neon-app-windows/README.md).
+
 ## Como funciona o verificador (`scripts/powerbi/verify.mjs`)
 
 O arquivo `.pbix` é um pacote ZIP. Sem dependências externas de npm, [`scripts/powerbi/zip.mjs`](../scripts/powerbi/zip.mjs) lê o **Central Directory** do ZIP e descomprime entradas (`STORE` e `DEFLATE` via `node:zlib`). Em seguida, [`scripts/powerbi/verify.mjs`](../scripts/powerbi/verify.mjs) decodifica a definição do relatório (PBIR ou `Report/Layout`, JSON UTF-16LE com ou sem BOM) e analisa:

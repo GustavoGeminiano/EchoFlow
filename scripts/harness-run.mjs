@@ -14,6 +14,9 @@ import { resolveProfile } from '../dist/profiles.js';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 300000;
 const NAME = 'echoflow';
+// agy loads a global "echoflow" MCP server instead of a session one with the same name,
+// which would drop this run's audit folder and settings.
+export const ACP_SERVER_NAME = 'echoflow-app';
 
 export function resolveBinInvocation(bin, args) {
   if (/\.(mjs|cjs|js)$/i.test(bin)) {
@@ -59,17 +62,20 @@ export const PROFILE_HINTS = {
   max: ' High-precision profile: screenshots are native PNG. For tiny or dense icons call screenshot with crop {x, y, width, height} around the area to see it 1:1 before clicking, then click at crop.x + px * crop.width / imageWidth (and likewise for y); the crop does not change the coordinate space.',
 };
 
-export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps = false, profile, executor = false }) {
+// agy saves MCP images and long results to disk instead of showing them inline, so the agent must read those files to see the screen.
+const AGY_READABLE = "the only files you may read are the echoflow tool schema and the results agy saves from this session's echoflow calls (.system_generated/steps/<n>/media_<k>.jpg or .png, and output.txt). Read the saved image when a screenshot is not shown inline.";
+
+export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps = false, profile, executor = false, serverName = NAME }) {
   const os = process.platform === 'win32' ? 'Windows' : 'Ubuntu';
   const normalizedGoal = String(goal ?? '').trim();
   const normalizedCriterion = String(criterion ?? '').trim();
 
   if (mode === 'browser') {
     const tool = harness === 'agy'
-      ? 'the echoflow MCP server\'s browser tool (call_mcp_tool with ServerName echoflow and ToolName browser)'
+      ? `the ${serverName} MCP server's browser tool (call_mcp_tool with ServerName ${serverName} and ToolName browser)`
       : 'the echoflow browser MCP tool (mcp__echoflow__browser)';
     const forbidden = harness === 'agy'
-      ? 'Do not use built-in browser_* tools, shell, other MCP servers or subagents; the only file you may read is the echoflow tool schema.'
+      ? 'Do not use built-in browser_* tools, shell, other MCP servers or subagents; ' + AGY_READABLE
       : 'Do not use shell, file tools, other MCP servers or subagents.';
     const donePart = normalizedCriterion ? ` Confirmed done criterion: ${normalizedCriterion}.` : '';
     return `This is an EchoFlow live task run in the isolated local browser fixture, not a coding task. Use ONLY ${tool}. ${forbidden} User goal: ${normalizedGoal}.${donePart} Choose your own actions and selectors from the page observations and screenshots. Once the done criterion is met (or if you cannot proceed safely), verify the final state, close the browser session, and finish with a concise truthful summary of what you observed.`;
@@ -77,13 +83,13 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, monitor, a
 
   const toolRef = harness === 'agy'
     ? (executor
-        ? 'the echoflow MCP server desktop and target_act tools (call_mcp_tool ServerName echoflow, ToolName desktop or target_act)'
-        : 'the echoflow MCP server desktop tool (call_mcp_tool ServerName echoflow, ToolName desktop)')
+        ? `the ${serverName} MCP server desktop and target_act tools (call_mcp_tool ServerName ${serverName}, ToolName desktop or target_act)`
+        : `the ${serverName} MCP server desktop tool (call_mcp_tool ServerName ${serverName}, ToolName desktop)`)
     : (executor
         ? 'the echoflow desktop and target_act MCP tools (mcp__echoflow__desktop, mcp__echoflow__target_act)'
         : 'the echoflow desktop MCP tool (mcp__echoflow__desktop)');
   const forbidden = harness === 'agy'
-    ? 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents; the only file you may read is the echoflow tool schema.'
+    ? 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents; ' + AGY_READABLE
     : 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents.';
   const consent = process.platform === 'win32'
     ? 'On Windows open starts control immediately (no dialog).'
@@ -314,10 +320,13 @@ export async function runHarnessGoal(options) {
   }
 
   const server = { command: process.execPath, args: [resolve(ROOT, 'dist/index.js')] };
-  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps, profile: profile?.name, executor });
+  const { command: bin } = resolveHarnessBinary(harness);
+  const agyBin = harness === 'agy' ? bin : null;
+  const useAcp = harness === 'agy' && (Boolean(options.acpHost)
+    || ((options.acp ?? process.env.ECHOFLOW_AGY_ACP === '1') && supportsAgyAcp(agyBin)));
+  const prompt = buildFreeformPrompt({ harness, mode, goal, criterion, monitor, allowSteps, profile: profile?.name, executor, ...(useAcp ? { serverName: ACP_SERVER_NAME } : {}) });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
-  const { command: bin } = resolveHarnessBinary(harness);
   let harnessVersion = null;
   const vStart = Date.now();
   try {
@@ -361,9 +370,6 @@ export async function runHarnessGoal(options) {
   let errors = '';
   const marks = { runStartMs, versionCheckMs, mcpSetupMs: 0, childSpawnMs: null, childExitMs: null, runEndMs: null };
 
-  const agyBin = harness === 'agy' ? bin : null;
-  const useAcp = harness === 'agy' && (Boolean(options.acpHost)
-    || ((options.acp ?? process.env.ECHOFLOW_AGY_ACP === '1') && supportsAgyAcp(agyBin)));
   const ownAcpHost = useAcp && !options.acpHost;
   const acpHost = useAcp ? (options.acpHost ?? new AgyAcpSessionHost({ bin: agyBin })) : null;
 
@@ -432,7 +438,7 @@ export async function runHarnessGoal(options) {
       try {
         const r = await acpHost.runTask({
           cwd: workDir,
-          mcpServers: [{ name: NAME, ...server, env }],
+          mcpServers: [{ name: ACP_SERVER_NAME, ...server, env }],
           model: report.model,
           effort,
           prompt,

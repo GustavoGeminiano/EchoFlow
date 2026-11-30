@@ -4,7 +4,7 @@ import { watch } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { basename, join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -17,6 +17,7 @@ import { recordTask, replayTask, slugify, validateTask } from '../scripts/task.m
 
 const APP_DIR = fileURLToPath(new URL('./', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
+const SCREENSHOT_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 const HARNESS_RUN_SCRIPT = resolve(REPO_ROOT, 'scripts/harness-run.mjs');
 const MCP_SERVER_ENTRY = resolve(REPO_ROOT, 'dist/index.js');
 
@@ -891,7 +892,9 @@ export function createAppServer(options = {}) {
       const shotMatch = sub.match(/^screenshots\/([^/]+)$/);
       if (req.method === 'GET' && shotMatch) {
         const file = decodeURIComponent(shotMatch[1]);
-        if (basename(file) !== file || !file.toLowerCase().endsWith('.png')) {
+        // The eco and balanced profiles save JPEG captures.
+        const type = SCREENSHOT_TYPES[extname(file).toLowerCase()];
+        if (basename(file) !== file || !type) {
           return sendText(res, 400, 'Invalid screenshot filename');
         }
         const imgPath = resolve(run.auditDir, file);
@@ -901,7 +904,7 @@ export function createAppServer(options = {}) {
         });
         if (!bytes) return sendText(res, 404, 'Screenshot not found');
         res.writeHead(200, {
-          'Content-Type': 'image/png',
+          'Content-Type': type,
           'Content-Length': bytes.length,
           'X-Content-Type-Options': 'nosniff',
           'X-Frame-Options': 'DENY',

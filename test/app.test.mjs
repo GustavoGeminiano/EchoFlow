@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion } from '../app/server.mjs';
-import { buildFreeformPrompt, parseCliArgs } from '../scripts/harness-run.mjs';
+import { ACP_SERVER_NAME, buildFreeformPrompt, parseCliArgs, runHarnessGoal } from '../scripts/harness-run.mjs';
 import { computePngAhash, validateTask } from '../scripts/task.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -127,6 +127,38 @@ test('helper checks: loopback Host validation, criterion proposal, step mutation
   assert.match(prompt, /Abrir relatório/);
   assert.match(prompt, /Relatório aberto/);
   assert.match(prompt, /monitor 1/);
+});
+
+test('agy ACP runs use their own MCP server name so a global "echoflow" cannot replace the audited one', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'echoflow-acp-name-'));
+  const fakeAgy = join(dir, 'fake-agy.mjs');
+  await writeFile(fakeAgy, "console.log('fake');", 'utf8');
+  const previous = process.env.ECHOFLOW_AGY_BIN;
+  process.env.ECHOFLOW_AGY_BIN = fakeAgy;
+  let task;
+  const acpHost = { running: true, stderr: '', initializeCount: 1,
+    runTask: async t => { task = t; return { sessionId: 's', stopReason: 'end_turn', eventsOutput: '', mcpSetupMs: 0, modelId: 'm' }; } };
+  try {
+    const auditDir = join(dir, 'run', 'desktop');
+    const report = await runHarnessGoal({ harness: 'agy', goal: 'Abrir', outDir: join(dir, 'run'), auditDir, acpHost });
+    assert.equal(report.error, null);
+    assert.notEqual(ACP_SERVER_NAME, 'echoflow');
+    assert.deepEqual(task.mcpServers.map(s => s.name), [ACP_SERVER_NAME]);
+    assert.equal(task.mcpServers[0].env.ECHOFLOW_AUDIT_DIR, auditDir);
+    assert.ok(task.prompt.includes(`ServerName ${ACP_SERVER_NAME}, ToolName desktop`));
+  } finally {
+    if (previous === undefined) delete process.env.ECHOFLOW_AGY_BIN; else process.env.ECHOFLOW_AGY_BIN = previous;
+    await rm(dir, { recursive: true, force: true });
+  }
+  // agy stores screenshots on disk: both modes must allow reading only this session's results.
+  for (const mode of ['desktop', 'browser']) {
+    const agyPrompt = buildFreeformPrompt({ harness: 'agy', mode, goal: 'x' });
+    assert.match(agyPrompt, /only files you may read are the echoflow tool schema and the results agy saves from this session's echoflow calls/);
+    assert.match(agyPrompt, /Do not use[^;]*shell/);
+    assert.doesNotMatch(buildFreeformPrompt({ harness: 'claude', mode, goal: 'x' }), /files you may read/);
+  }
+  // The other agy path still registers "echoflow".
+  assert.ok(buildFreeformPrompt({ harness: 'agy', mode: 'desktop', goal: 'x' }).includes('ServerName echoflow, ToolName desktop'));
 });
 
 test('server rejects missing/wrong token and non-loopback Host on HTTP and SSE', async () => {
@@ -271,6 +303,15 @@ test('SSE streams newly appended audit lines from a temp dir', async () => {
     const shotOk = await rawHttp({ port: app.port, path: `${receivedSteps[0].screenshotUrl}?token=${app.token}` });
     assert.equal(shotOk.statusCode, 200);
     assert.equal(shotOk.headers['content-type'], 'image/png');
+    // eco/balanced captures are JPEG; other files stay blocked.
+    await writeFile(join(auditDir, '003-wait.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const shotUrl = name => `${receivedSteps[0].screenshotUrl.replace('001-open.png', name)}?token=${app.token}`;
+    const jpg = await rawHttp({ port: app.port, path: shotUrl('003-wait.jpg') });
+    assert.equal(jpg.statusCode, 200);
+    assert.equal(jpg.headers['content-type'], 'image/jpeg');
+    for (const name of ['desktop.jsonl', '..%2Freport.json', '..%2F003-wait.jpg', '003-wait.jpg.txt']) {
+      assert.equal((await rawHttp({ port: app.port, path: shotUrl(name) })).statusCode, 400, name);
+    }
 
     sseRes.destroy();
     sseReq.destroy();
