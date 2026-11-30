@@ -24,7 +24,6 @@ const state = {
 
 const els = {
   toast: document.getElementById('toast-banner'),
-  globalStatus: document.getElementById('global-status-pill'),
   navTabs: [...document.querySelectorAll('.nav-tab')],
   screens: [...document.querySelectorAll('[data-screen-panel]')],
 
@@ -322,9 +321,7 @@ function togglePreflightDrawer(open, { restoreFocus = true, focusPanel = false }
   if (els.preflightCard) els.preflightCard.hidden = !isOpen;
   if (els.preflightDrawer) els.preflightDrawer.hidden = false;
   els.preflightToggleBtn.setAttribute('aria-expanded', String(isOpen));
-  els.preflightToggleBtn.textContent = isOpen
-    ? 'Fechar configurações'
-    : (state.preflight?.ready === false ? 'Configurar IA' : 'Configurações');
+  els.preflightToggleBtn.textContent = state.preflight?.ready === false ? 'Configurar IA' : 'Configurações';
   if (isOpen && focusPanel && els.preflightCard) {
     els.preflightCard.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     els.preflightCloseBtn?.focus();
@@ -1083,7 +1080,6 @@ function renderRunHeader(run) {
     ? `Critério de pronto: ${run.criterion}`
     : 'Sem critério registrado.';
   applyStatusPill(els.liveStatusBadge, run.status);
-  applyStatusPill(els.globalStatus, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
   const vmPart = run.virtualMemories ? ' · Memórias virtuais' : '';
   els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}${vmPart}`;
