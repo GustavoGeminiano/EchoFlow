@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgyAcpSessionHost, acpUpdatesToAgyEvents, resolveAcpModelId, supportsAgyAcp } from '../scripts/acp-client.mjs';
+import { runTextJsonTurn } from '../app/ai-helper.mjs';
 import { normalizeEvents } from '../scripts/grade-autonomous.mjs';
 
 // Fake `agy acp`: counts initialize calls in a file so the test can prove a single warm process.
@@ -114,4 +115,31 @@ test('AgyAcpSessionHost: 1 initialize on one warm process for 2+ runTask calls, 
   assert.equal(host.initializeCount, 2);
   await host.close();
   await rm(dir, { recursive: true, force: true });
+});
+
+test('runTextJsonTurn extracts agy ACP JSON plans from both eventsOutput.result.text and finalText', async () => {
+  const payload = { stepsPlan: ['Abrir Chrome', 'Abrir Maps', 'Pesquisar origem', 'Pesquisar destino'] };
+  const fromEventsHost = {
+    runTask: async () => ({
+      modelId: 'gemini-4-neon-low',
+      eventsOutput: JSON.stringify({
+        type: 'result',
+        event: 'result',
+        stopReason: 'end_turn',
+        result: { status: 'SUCCESS', text: JSON.stringify(payload) },
+      }) + '\n',
+    }),
+  };
+  const r1 = await runTextJsonTurn({ engine: 'agy', system: 's', prompt: 'p', acpHost: fromEventsHost });
+  assert.deepEqual(r1.data.stepsPlan, payload.stepsPlan);
+
+  const fromFinalTextHost = {
+    runTask: async () => ({
+      modelId: 'gemini-4-neon-low',
+      eventsOutput: '{"type":"result","event":"result","result":{"status":"SUCCESS"}}\n',
+      finalText: `\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``,
+    }),
+  };
+  const r2 = await runTextJsonTurn({ engine: 'agy', system: 's', prompt: 'p', acpHost: fromFinalTextHost });
+  assert.deepEqual(r2.data.stepsPlan, payload.stepsPlan);
 });

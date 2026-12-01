@@ -48,7 +48,7 @@ function runProcessText(command, args, { cwd, env, shell = false, stdinText, tim
   });
 }
 
-function extractTextFromJsonl(eventsOutput) {
+export function extractTextFromJsonl(eventsOutput) {
   const events = parseJsonlSafe(eventsOutput);
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i];
@@ -57,6 +57,9 @@ function extractTextFromJsonl(eventsOutput) {
     }
     if (ev?.type === 'result' && typeof ev?.result === 'string') {
       return ev.result;
+    }
+    if (ev?.type === 'result' && typeof ev?.result?.text === 'string') {
+      return ev.result.text;
     }
     if (ev?.type === 'assistant' && Array.isArray(ev?.message?.content)) {
       const txt = ev.message.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n');
@@ -148,7 +151,9 @@ export async function runTextJsonTurn({
           prompt: combinedPrompt,
           timeoutMs,
         });
-        const text = extractTextFromJsonl(r.eventsOutput);
+        const text = (typeof r.finalText === 'string' && r.finalText.trim())
+          ? r.finalText
+          : extractTextFromJsonl(r.eventsOutput);
         const data = parseDecision(text);
         return { ok: true, engine, model: r.modelId ?? env.ECHOFLOW_AGY_MODEL ?? null, data, rawText: text };
       }
