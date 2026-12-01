@@ -35,7 +35,7 @@ export const PROFILES: Readonly<Record<ProfileName, Readonly<ExecutionProfile>>>
   balanced: Object.freeze({
     name: 'balanced', accessibilityFirst: false, includeImageDefault: true,
     maxWidth: 1280, format: 'jpeg', quality: 75,
-    claudeModel: 'sonnet', agyEffort: 'medium', localVlm: 'lfm3-vl',
+    claudeModel: 'sonnet', agyEffort: 'low', localVlm: 'lfm3-vl',
     imageBuffer: Object.freeze({ keep: 4, compactAt: 6 }),
     mouseGlideMs: 320,
   }),

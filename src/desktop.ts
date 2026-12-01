@@ -8,7 +8,39 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolveProfile } from './profiles.js';
 
-const keyName = z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || ['Enter','Tab','Escape','Backspace','Delete','Left','Up','Right','Down','Home','End','PageUp','PageDown','Control','Shift','Alt','Super','Space'].includes(k), 'Unsupported key');
+const KEY_ALIASES: Readonly<Record<string, string>> = {
+  return: 'Enter', enter: 'Enter', kp_enter: 'Enter',
+  esc: 'Escape', escape: 'Escape',
+  tab: 'Tab',
+  backspace: 'Backspace',
+  del: 'Delete', delete: 'Delete',
+  left: 'Left', arrowleft: 'Left',
+  right: 'Right', arrowright: 'Right',
+  up: 'Up', arrowup: 'Up',
+  down: 'Down', arrowdown: 'Down',
+  home: 'Home',
+  end: 'End',
+  pageup: 'PageUp', pgup: 'PageUp', prior: 'PageUp',
+  pagedown: 'PageDown', pgdn: 'PageDown', next: 'PageDown',
+  ctrl: 'Control', control: 'Control', control_l: 'Control', control_r: 'Control',
+  shift: 'Shift', shift_l: 'Shift', shift_r: 'Shift',
+  alt: 'Alt', alt_l: 'Alt', alt_r: 'Alt',
+  super: 'Super', super_l: 'Super', super_r: 'Super', meta: 'Super', win: 'Super', command: 'Super',
+  space: 'Space', ' ': 'Space',
+};
+
+function normalizeKeyName(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (value === ' ') return 'Space';
+  const trimmed = value.trim();
+  return KEY_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+const VALID_SPECIAL_KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'Left', 'Up', 'Right', 'Down', 'Home', 'End', 'PageUp', 'PageDown', 'Control', 'Shift', 'Alt', 'Super', 'Space']);
+const keyName = z.preprocess(
+  normalizeKeyName,
+  z.string().refine(k => /^[a-zA-Z0-9]$/.test(k) || VALID_SPECIAL_KEYS.has(k), 'Unsupported key'),
+);
 const stepActionEnum = z.enum(['move','click','double_click','right_click','click_mark','type','key','scroll','drag','wait','wait_until']);
 const waitConditionEnum = z.enum(['window_title_contains', 'element_appears', 'screen_changed', 'screen_stable', 'region_changed', 'region_stable']);
 

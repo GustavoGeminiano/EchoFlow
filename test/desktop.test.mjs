@@ -533,7 +533,11 @@ test('profiles: resolveProfile, ECHOFLOW_PROFILE capture defaults, precedence an
   assert.equal(resolveProfile('ECO').name, 'eco');
   assert.throws(() => resolveProfile('turbo'), /Unknown profile/);
   assert.deepEqual([PROFILES.eco.maxWidth, PROFILES.balanced.maxWidth, PROFILES.max.maxWidth], [1024, 1280, undefined]);
+  assert.equal(PROFILES.balanced.agyEffort, 'low');
   assert.deepEqual([PROFILES.eco.imageBuffer, PROFILES.balanced.imageBuffer], [{ keep: 2, compactAt: 4 }, { keep: 4, compactAt: 6 }]);
+  const normalized = desktopSchema.parse({ action: 'key', keys: ['Return', 'Esc', 'Ctrl', 'ArrowRight'] });
+  assert.deepEqual(normalized.keys, ['Enter', 'Escape', 'Control', 'Right']);
+  assert.equal(desktopSchema.safeParse({ action: 'key', keys: ['NotAKey'] }).success, false);
   const keys = ['ECHOFLOW_PROFILE', 'ECHOFLOW_CAPTURE_FORMAT', 'ECHOFLOW_CAPTURE_QUALITY', 'ECHOFLOW_CAPTURE_MAX_WIDTH'];
   const prev = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   for (const k of keys) delete process.env[k];
