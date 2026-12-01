@@ -1,5 +1,7 @@
 # Instalação e primeiro teste (MVP-16)
 
+> **Guia antigo.** O guia atual é [instalacao-e-uso.md](instalacao-e-uso.md).
+
 Meta: outra pessoa instala e conclui o teste guiado em menos de 15 minutos por sistema. Ainda não medido com uma pessoa de fora; registre o tempo real em `docs/planejamento.md` quando fizer.
 
 ## 1. Pré-requisitos (≈5 min)

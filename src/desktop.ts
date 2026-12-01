@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -315,7 +315,8 @@ export class DesktopSession {
   private steps = 0;
   private stopped = true;
   private stopReason = 'Not started';
-  private auditSeq = 0;
+  /** Number of the last audit screenshot; undefined until the folder has been read. */
+  private auditSeq: number | undefined;
   private auditDirReady = false;
   private lastScreenshot: string | null = null;
   private abortedByUser = false;
@@ -513,9 +514,27 @@ export class DesktopSession {
     if (this.auditDir) {
       const dir = resolve(this.auditDir);
       await this.ensureAuditDir();
+      // A reused folder keeps counting, so the log never points to a screenshot from another session.
+      if (this.auditSeq === undefined) {
+        let last = 0;
+        for (const name of await readdir(dir)) {
+          last = Math.max(last, Number(/^(\d{3,})-.+\.(?:png|jpg)$/.exec(name)?.[1] ?? 0));
+        }
+        this.auditSeq = last;
+      }
       const ext = format === 'jpeg' ? 'jpg' : 'png';
-      const file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
-      await this.writeScreenshot(resolve(dir, file), buf);
+      let file = '';
+      for (;;) {
+        ensureActive();
+        file = `${String(++this.auditSeq).padStart(3, '0')}-${actionName}.${ext}`;
+        try {
+          // wx never overwrites: if another session has just used this name, try the next number.
+          await this.writeScreenshot(resolve(dir, file), buf, { flag: 'wx' });
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+      }
       ensureActive();
       after = file;
       this.lastScreenshot = file;

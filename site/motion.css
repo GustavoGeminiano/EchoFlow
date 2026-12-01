@@ -1,0 +1,234 @@
+/* EchoFlow site motion. One idea: the agent's cursor travels the page and draws its route.
+   Colors come only from tokens. Hidden starting states need html.motion, which motion.js sets,
+   so without JavaScript (or with reduced motion) everything is simply there. */
+:root {
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --in: 720ms;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1); }
+}
+
+/* The page route ------------------------------------------------------------ */
+body { position: relative; }
+main, .foot { position: relative; z-index: 1; }
+.journey-layer { position: absolute; inset: 0; z-index: 0; overflow: hidden; overflow: clip; pointer-events: none; }
+.journey { position: absolute; left: 0; top: 0; display: block; }
+.journey path { fill: none; stroke-width: var(--jw, 4); stroke-linejoin: round; }
+.journey .jr-idle { stroke: var(--line); }
+.journey .jr-go { stroke: var(--blue); }
+.journey .jr-stop { fill: var(--bg); stroke: var(--line-2); stroke-width: 3; transform-box: fill-box; transform-origin: center; transition: fill 200ms ease, stroke 200ms ease, transform 620ms var(--spring); }
+.journey .is-on .jr-stop { fill: var(--blue); stroke: var(--blue); transform: scale(1.3); }
+.journey .jr-ring { fill: none; stroke: var(--blue); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.journey .is-on .jr-ring { animation: ring 900ms var(--ease-out); }
+.journey-head { --s: 34px; position: absolute; left: 0; top: 0; width: var(--s); height: var(--s); margin: calc(var(--s) * -0.39) 0 0 calc(var(--s) * -0.39); transform-origin: 39% 39%; will-change: transform; }
+.journey-head path { fill: var(--text); stroke: var(--blue); stroke-width: 5; stroke-linejoin: round; }
+@media (max-width: 1040px) { .journey-head { --s: 24px; } }
+
+@keyframes ring { from { opacity: 1; transform: scale(0.5); } to { opacity: 0; transform: scale(2.6); } }
+@keyframes rise { from { opacity: 0; transform: translateY(28px); } }
+@keyframes word { from { transform: translateY(120%) rotate(4deg); } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes frame { from { opacity: 0; transform: translateY(56px) scale(0.965); } }
+@keyframes pop { from { opacity: 0; transform: scale(0.2); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes route-draw { from { stroke-dasharray: 1 1.2; stroke-dashoffset: 1.1; } to { stroke-dasharray: 1 1.2; stroke-dashoffset: 0; } }
+@keyframes head-land { from { opacity: 0; transform: translate(-16px, -16px); } }
+@keyframes answer { from { opacity: 0; transform: translateY(-10px); } }
+
+/* Words rise out of their own line, in the hero and in every section title. */
+.w { display: inline-block; clip-path: inset(-0.12em -0.12em -0.16em); }
+.w > span { display: inline-block; transform-origin: left bottom; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* First load */
+  .hero h1 .w > span { animation: word 900ms var(--ease-out) calc(80ms + var(--i, 0) * 45ms) backwards; }
+  .hero .lede { animation: rise 800ms var(--ease-out) 420ms backwards; }
+  .hero .actions .btn { animation: rise 800ms var(--ease-out) 540ms backwards; }
+  .hero .actions .btn + .btn { animation-delay: 620ms; }
+  .hero .replay { animation: frame 1000ms var(--ease-out) 560ms backwards; }
+  .bar .mark-head { animation: head-land 700ms var(--ease-out) backwards; }
+  .bar .mark-route { animation: route-draw 800ms var(--ease-in-out) 260ms backwards; }
+
+  /* Entrances, each with its own gesture */
+  .motion [data-in]:not(.is-in) { opacity: 0; }
+  .motion [data-in="rise"].is-in { animation: rise var(--in) var(--ease-out) var(--d, 0ms) backwards; }
+  .motion [data-in="frame"].is-in { animation: frame 900ms var(--ease-out) var(--d, 0ms) backwards; }
+  .motion [data-in="wipe"].is-in { animation: wipe 900ms var(--ease-in-out) var(--d, 0ms) backwards; }
+  .motion [data-in="words"].is-in .w > span { animation: word 800ms var(--ease-out) calc(var(--i, 0) * 38ms) backwards; }
+
+  /* Protections: each node pops and its track runs to the next one */
+  .motion .line [data-in].is-in::before { animation: pop 620ms var(--spring) calc(var(--d, 0ms) + 120ms) backwards; }
+  .motion .line [data-in].is-in::after { transform-origin: top; animation: grow-y 800ms var(--ease-in-out) calc(var(--d, 0ms) + 260ms) backwards; }
+
+  /* 69 runs arrive in a wave, and the failures come last */
+  .motion .tt-row.is-in .run::before { animation: pop 560ms var(--spring) calc(var(--d, 0ms) + 160ms + var(--i, 0) * 22ms) backwards; }
+  .motion .tt-row.is-in .run.is-fail::before { animation: pop 900ms var(--spring) calc(var(--d, 0ms) + 420ms + var(--n, 0) * 22ms) backwards; }
+
+  /* Benchmark: Rust gets there first */
+  .motion .bench-table tr.is-in .bars i { transform-origin: left; animation: grow-x var(--t, 420ms) cubic-bezier(0.3, 0, 0.2, 1) calc(var(--d, 0ms) + 200ms) backwards; }
+
+  /* Router: the junction is laid before the first train leaves */
+  .motion .junction.is-in .j-ends g { transform-box: fill-box; transform-origin: left center; animation: pop 520ms var(--spring) 320ms backwards; }
+
+  /* Arrival */
+  .foot.is-arrived .mark-head { animation: head-land 600ms var(--ease-out); }
+  .foot.is-arrived .mark-route { animation: route-draw 900ms var(--ease-in-out) 160ms backwards; }
+
+  /* Report rows, shown at the end of the replay */
+  .stage-report tbody tr { animation: rise 520ms var(--ease-out) calc(180ms + var(--i, 0) * 90ms) backwards; }
+  .stage-report tbody tr:nth-child(2) { --i: 1; }
+  .stage-report tbody tr:nth-child(3) { --i: 2; }
+  .stage-report tbody tr:nth-child(4) { --i: 3; }
+  .stage-report tbody tr:nth-child(5) { --i: 4; }
+
+  .faq details[open] > p { animation: answer 360ms var(--ease-out); }
+}
+
+/* Click: the same ring the agent leaves on the screen ------------------------ */
+.tap { position: fixed; z-index: 90; width: 56px; height: 56px; margin: -28px 0 0 -28px; border: 2px solid var(--blue-ink); border-radius: 50%; pointer-events: none; }
+.tap.is-stop { border-color: var(--red); }
+
+/* Buttons -------------------------------------------------------------------- */
+.btn { position: relative; isolation: isolate; overflow: hidden; transition: transform 560ms var(--spring), translate 560ms var(--spring), background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease; }
+.btn::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: var(--bg-3); transform: scaleX(0); transform-origin: right; transition: transform 420ms var(--ease-out); }
+/* Darker, not lighter, so the white label keeps its contrast. */
+.btn-primary::before { background: rgba(0, 0, 0, 0.22); }
+.btn-stop::before { background: var(--red); opacity: 0.1; }
+.btn:active:not(:disabled) { transform: scale(0.94); transition-duration: 90ms; }
+.btn.is-near { transition-duration: 560ms, 140ms, 160ms, 160ms, 160ms, 160ms; transition-timing-function: var(--spring), ease-out, ease, ease, ease, ease; }
+.btn svg { transition: transform 420ms var(--spring); }
+.copy { transition: color 160ms ease, border-color 160ms ease, transform 420ms var(--spring); }
+.copy:active { transform: scale(0.92); transition-duration: 90ms; }
+
+/* Underlines ------------------------------------------------------------------ */
+.has-glide { position: relative; }
+.glide { position: absolute; left: 0; bottom: 0; width: 1px; height: 2px; background: var(--blue); transform-origin: left; opacity: 0; pointer-events: none; transition: transform 420ms var(--ease-out), opacity 160ms ease; }
+.tabs .glide { bottom: -1px; }
+.section p a, .replay figcaption a, .foot p a { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat, linear-gradient(var(--line-2), var(--line-2)) 0 100% / 100% 1px no-repeat; padding-bottom: 2px; transition: background-size 360ms var(--ease-out), color 160ms ease; }
+
+/* Replay ----------------------------------------------------------------------- */
+.stage { cursor: pointer; }
+.stage-report { cursor: auto; }
+.stage-flash { position: absolute; z-index: 4; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-strong); color: #fff; opacity: 0; pointer-events: none; }
+.stage-flash .i-pause, .stage-flash.is-pause .i-play { display: none; }
+.stage-flash.is-pause .i-pause { display: inline; }
+.ticks { height: 32px; cursor: ew-resize; touch-action: pan-y; }
+.ticks::before, .ticks::after { top: 15px; }
+.ticks i { top: 11px; }
+.ticks b { position: absolute; z-index: 3; left: calc(var(--p, 1) * 100%); top: 9px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--text); border: 3px solid var(--blue); transition: left 620ms var(--ease-in-out), transform 420ms var(--spring); }
+.ticks.is-drag::after { transition-duration: 160ms; }
+.ticks.is-drag b { transform: scale(1.45); transition-duration: 160ms, 160ms; }
+.moments button > span { transition: transform 320ms var(--ease-out); }
+.moments button::before { transition: background-color 200ms ease, border-color 200ms ease, transform 520ms var(--spring); }
+.moments .is-now button::before { transform: scale(1.25); }
+
+/* Simulation -------------------------------------------------------------------- */
+.lens span { transform: translate(-50%, -110%); transition: transform 420ms var(--ease-out), background-color 160ms ease; }
+.lens.is-on span, .lens.is-halt span { transform: translate(-50%, 0); }
+.map-svg .st-hit { fill: transparent; stroke: none; }
+.map-svg .terminal rect.st-hit, .map-svg .terminal.is-visited rect.st-hit { fill: transparent; stroke: none; }
+.map-svg g.station, .map-svg g.terminal { transform-box: fill-box; transform-origin: center; }
+.map-svg .station circle, .map-svg .terminal rect:not(.st-hit) { transform-box: fill-box; transform-origin: center; transition: fill 200ms ease, stroke 200ms ease, transform 520ms var(--spring); }
+.map-svg .ping { fill: none; stroke: var(--blue); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; pointer-events: none; }
+.map-svg .ping.is-bad { stroke: var(--red); }
+.map-svg .train { pointer-events: none; }
+.meters dd span { display: inline-block; }
+
+/* Router -------------------------------------------------------------------------- */
+.cases { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.cases button { position: relative; overflow: hidden; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 6px; background: none; color: var(--text-2); font: 500 14px/1.3 var(--font); cursor: pointer; transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease, transform 420ms var(--spring); }
+.cases button:active { transform: scale(0.95); transition-duration: 90ms; }
+.cases button[aria-pressed="true"] { color: var(--text); border-color: var(--blue); background: var(--blue-wash); }
+.cases i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--blue); transform: scaleX(0); transform-origin: left; }
+.j-live { fill: none; stroke: var(--blue); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.j-train { fill: var(--text); stroke: var(--blue); stroke-width: 3; opacity: 0; }
+.j-ring { fill: none; stroke: var(--blue); stroke-width: 2; opacity: 0; }
+.j-ends circle { transform-box: fill-box; transform-origin: center; transition: fill 220ms ease 620ms, stroke 220ms ease 620ms, transform 620ms var(--spring) 620ms; }
+.j-ends .is-on circle { transform: scale(1.25); }
+.junction .j-ends text { transition: fill 220ms ease 620ms; }
+.limit { grid-column: 1 / -1; justify-self: start; position: relative; width: 0; margin: -12px 0 0 calc(9px + (100% - 18px) * var(--at)); padding-top: 8px; font: 400 12px/1 var(--mono); color: var(--text-3); white-space: nowrap; pointer-events: none; }
+.limit::before { content: ""; position: absolute; left: -1px; top: -9px; width: 2px; height: 14px; background: var(--text-3); }
+.field output { display: inline-block; transition: color 200ms ease; }
+.field output[data-ok="true"] { color: var(--blue-ink); }
+input[type="range"]::-webkit-slider-thumb { transition: transform 420ms var(--spring), box-shadow 160ms ease; }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.3); box-shadow: 0 0 0 2px var(--blue); }
+
+/* Pinned while its three examples play, only where it fits on screen. */
+.pin-on { min-height: var(--pin-h); }
+.pin-on .pin { position: sticky; top: var(--pin-top); }
+
+/* Tables, runs, install, questions ------------------------------------------------- */
+.compare tbody tr, .bench-table tbody tr { background: linear-gradient(var(--blue-wash), var(--blue-wash)) 0 0 / 0 100% no-repeat; transition: background-size 480ms var(--ease-out), opacity 240ms ease; }
+.compare tbody th, .bench-table tbody th, .bench-table .num { transition: color 200ms ease; }
+.bars i { transition: height 320ms var(--ease-out); }
+.bars { align-content: center; min-height: 18px; }
+.run::before { transition: transform 420ms var(--spring); }
+.run.is-sel::before { transform: scale(1.55); }
+.steps li { position: relative; }
+.steps li::before { z-index: 1; background: var(--bg); transition: background-color 320ms ease, border-color 320ms ease, color 320ms ease, transform 620ms var(--spring); }
+.steps li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 34px; bottom: -22px; width: 2px; background: linear-gradient(var(--blue), var(--blue)) 0 0 / 100% 0 no-repeat, var(--line); transition: background-size 720ms var(--ease-in-out); }
+.steps li.is-visited::before { background: var(--blue-strong); border-color: var(--blue-strong); color: #fff; transform: scale(1.12); }
+.steps li.is-visited::after { background-size: 100% 100%, auto; }
+.profiles div { transition: background-color 200ms ease; }
+.faq summary > span { transition: transform 320ms var(--ease-out); }
+.faq summary::after { transition: transform 520ms var(--spring); }
+.theme-icon { transition: transform 560ms var(--spring); }
+.brand .mark { overflow: visible; }
+.brand .mark-head { transition: transform 420ms var(--spring); }
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) { background: var(--blue-strong); }
+  .btn-stop:hover:not(:disabled) { background: transparent; }
+  .btn:hover:not(:disabled)::before { transform: scaleX(1); transform-origin: left; }
+  .theme-toggle:hover .theme-icon { transform: rotate(40deg) scale(1.1); }
+  .btn:hover:not(:disabled) .btn-go { transform: translateY(4px); }
+  .btn:hover:not(:disabled) svg:not(.btn-go) { transform: scale(1.2); }
+  .section p a:hover, .replay figcaption a:hover, .foot p a:hover { background-size: 100% 1px, 100% 1px; }
+  .bar-gh:hover svg { transform: translate(3px, -3px); }
+  .brand:hover .mark-head { transform: translate(-5px, -5px); }
+
+  .moments button:hover > span { transform: translateX(6px); }
+  .moments button:hover::before { transform: scale(1.4); }
+  .ticks:hover b { transform: scale(1.25); }
+  .map-svg .station:hover circle, .map-svg .terminal:hover rect:not(.st-hit) { transform: scale(1.5); stroke: var(--blue); }
+  .map-svg g:hover > .st-action { fill: var(--text); }
+  .cases button:hover { color: var(--text); border-color: var(--text-3); }
+  .cases button[aria-pressed="true"]:hover { border-color: var(--blue); }
+  input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--blue); }
+  .check:hover input { border-color: var(--blue); }
+
+  /* The row you point at lights up from the left and the others step back. */
+  .compare tbody:hover tr:not(:hover), .bench-table tbody:hover tr:not(:hover) { opacity: 0.85; }
+  .compare tbody tr:hover, .bench-table tbody tr:hover { background-size: 100% 100%; }
+  .compare tbody tr:hover th, .bench-table tbody tr:hover th { color: var(--text); }
+  .bench-table tbody tr:hover .gain { color: var(--blue-ink); }
+  .bench-table tbody tr:hover .bars i { height: 7px; }
+
+  /* Runs swell under the pointer, with their neighbours. */
+  .run:hover::before { transform: scale(1.7); }
+  .run:hover + .run::before, .run:has(+ .run:hover)::before { transform: scale(1.35); }
+  .run:hover + .run + .run::before, .run:has(+ .run + .run:hover)::before { transform: scale(1.15); }
+
+  .line li:hover::before { background: var(--blue); }
+  .line li.is-stop:hover::before { background: var(--red); }
+  .steps li:hover::before { border-color: var(--blue); }
+  .profiles div:hover { background-color: var(--blue-wash); }
+  .faq summary:hover > span { transform: translateX(8px); }
+  .faq summary:hover::after { transform: rotate(90deg); }
+  .faq details[open] summary:hover::after { transform: rotate(135deg); }
+}
+.line li::before { transition: background-color 240ms ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .copy:active, .cases button:active { transform: none; }
+  .j-ends circle, .junction .j-ends text { transition-delay: 0s; }
+}
+@media print {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .journey-layer { display: none; }
+  .pin-on { min-height: 0; }
+  .pin-on .pin { position: static; }
+  .motion [data-in]:not(.is-in) { opacity: 1; }
+}

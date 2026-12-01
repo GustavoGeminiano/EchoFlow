@@ -1,6 +1,6 @@
 use windows::Win32::Foundation::{GetLastError, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY, VK_RBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
 
@@ -39,8 +39,9 @@ pub fn send(inputs: &[INPUT], ignore_failure: bool) -> Result<(), String> {
 }
 
 /// Key-ups for every modifier plus mouse-button ups, so an interrupted action never leaves input held.
-pub fn release_held_inputs() {
-    let inputs = [
+/// A right-up with no button held opens a context menu under the cursor, so it is sent only when needed.
+fn release_inputs(right_down: bool) -> Vec<INPUT> {
+    let mut inputs = vec![
         key(0x11, 0, KEYUP),
         key(0xA2, 0, KEYUP),
         key(0xA3, 0, KEYUP | EXTENDED),
@@ -51,10 +52,17 @@ pub fn release_held_inputs() {
         key(0xA4, 0, KEYUP),
         key(0xA5, 0, KEYUP | EXTENDED),
         mouse(LEFTUP, 0),
-        mouse(RIGHTUP, 0),
         mouse(MIDDLEUP, 0),
     ];
-    let _ = send(&inputs, true);
+    if right_down {
+        inputs.push(mouse(RIGHTUP, 0));
+    }
+    inputs
+}
+
+pub fn release_held_inputs() {
+    let right_down = unsafe { GetAsyncKeyState(VK_RBUTTON.0 as i32) } < 0;
+    let _ = send(&release_inputs(right_down), true);
 }
 
 pub fn set_cursor(x: i32, y: i32) -> Result<(), String> {
@@ -156,4 +164,23 @@ pub fn send_chord_hold(vks: &[u16], hold_ms: u64) -> Result<(), String> {
 /// Presses keys in order and always releases the pressed ones in reverse.
 pub fn send_chord(vks: &[u16]) -> Result<(), String> {
     send_chord_hold(vks, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mouse_flags(inputs: &[INPUT]) -> Vec<u32> {
+        inputs.iter().filter(|i| i.r#type == INPUT_MOUSE).map(|i| unsafe { i.Anonymous.mi.dwFlags.0 }).collect()
+    }
+
+    #[test]
+    fn right_up_is_sent_only_when_the_button_is_down() {
+        let idle = release_inputs(false);
+        assert_eq!(idle.len(), 11);
+        assert_eq!(mouse_flags(&idle), [LEFTUP, MIDDLEUP]);
+        let held = release_inputs(true);
+        assert_eq!(held.len(), 12);
+        assert_eq!(mouse_flags(&held), [LEFTUP, MIDDLEUP, RIGHTUP]);
+    }
 }

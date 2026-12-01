@@ -1,5 +1,7 @@
 # 🌊 EchoFlow
 
+> **Registro histórico.** Esta é a proposta inicial. O que foi implementado está no [README](../README.md) e em [decisões](decisoes.md).
+
 > **Agente de Automação Híbrido e 100% Local para Desktop**  
 > *Projeto desenvolvido para o Hackathon Hack Brasil 2026*
 

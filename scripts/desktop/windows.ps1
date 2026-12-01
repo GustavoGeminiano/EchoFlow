@@ -120,6 +120,7 @@ namespace EchoFlowWin {
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out POINT lpPoint);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
     // Built in C#: PowerShell assigns nested struct fields on a copy, which silently sends empty INPUTs.
     public static INPUT Mouse(uint flags, int data) { INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags; i.u.mi.mouseData = data; return i; }
     public static INPUT Key(ushort vk, ushort scan, uint flags) { INPUT i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; return i; }
@@ -161,6 +162,10 @@ function Get-CursorPoint {
   return $null
 }
 
+function Test-RightButtonDown {
+  return ([EchoFlowWin.Native]::GetAsyncKeyState(0x02) -band 0x8000) -ne 0 # VK_RBUTTON
+}
+
 function Invoke-Sleep([int]$ms) {
   Start-Sleep -Milliseconds $ms
 }
@@ -185,9 +190,10 @@ function Release-HeldInputs {
     (New-KeyInput 0x12 0 0x0002), # VK_MENU (Alt)
     (New-KeyInput 0xA4 0 0x0002), # VK_LMENU
     (New-KeyInput 0xA5 0 0x0003), # VK_RMENU (extended)
-    (New-MouseInput 0x0004),      # MOUSEEVENTF_LEFTUP
-    (New-MouseInput 0x0010)       # MOUSEEVENTF_RIGHTUP
+    (New-MouseInput 0x0004)       # MOUSEEVENTF_LEFTUP
   )
+  # A right-up with no button held opens a context menu under the cursor.
+  if (Test-RightButtonDown) { $inputs += New-MouseInput 0x0010 } # MOUSEEVENTF_RIGHTUP
   Send-Inputs $inputs $true
 }
 

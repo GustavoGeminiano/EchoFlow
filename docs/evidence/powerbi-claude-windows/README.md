@@ -45,6 +45,7 @@ node scripts/powerbi/verify.mjs --pbix artifacts\powerbi-claude-1795218612\level
 
 ## Limites
 
+- **Os valores do painel estão 100 vezes maiores** (verificado em 30/11/2026). As capturas locais do L5 mostram `Ticket Medio` de 346,29 mil para Notebook. O valor calculado a partir do `vendas.csv` é 3.462,89. O resultado da tela é o que se obtém ao ler `16990.91` com o ponto como separador de milhar (346.288,78), por causa do formato numérico em português. **O 6/6 confirma só a estrutura do relatório.** Para corrigir em uma nova execução, importe o CSV com a localidade Inglês (EUA) e compare o total de `valor` (966.721,43) com o CSV.
 - A rodada de 20/11 parou no meio do L4 por limite de 5 h da API (`rateLimitType: five_hour`); a retomada de 21/11 partiu do arquivo do L3, não de uma sessão contínua L1→L6.
 - Nada aqui vale para outra versão do Power BI, outro idioma de UI ou outra escala de tela.
 - O `DataModel` do `.pbix` é binário (ABF/XPress9), então a expressão DAX de `Ticket Medio` não é

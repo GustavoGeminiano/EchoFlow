@@ -5,8 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0b0d11">
   <meta name="color-scheme" content="dark">
+  <script>
+    // Apply the saved theme before first paint. Dark is the default; light only when picked.
+    (function () {
+      var light = false;
+      try { light = localStorage.getItem('echoflow-theme') === 'light'; } catch (e) {}
+      if (!light) return;
+      document.documentElement.setAttribute('data-theme', 'light');
+      var tc = document.querySelector('meta[name="theme-color"]');
+      var cs = document.querySelector('meta[name="color-scheme"]');
+      if (tc) tc.setAttribute('content', '#f3f6f4');
+      if (cs) cs.setAttribute('content', 'light');
+    })();
+  </script>
   <title>EchoFlow — Controle Local</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3Cpath id='c' d='M0 0V21L5.4 15.7L9.2 23.8L13 22L9.2 14.1L16.5 13.7Z'/%3E%3C/defs%3E%3Crect x='3.5' y='3.5' width='57' height='57' rx='14' fill='%230b0d11' stroke='%233d7bff' stroke-width='3'/%3E%3Cg stroke='%230b0d11' stroke-width='2.2' stroke-linejoin='round'%3E%3Cuse href='%23c' transform='translate(12 16)' fill='%233d7bff' opacity='.38'/%3E%3Cuse href='%23c' transform='translate(23 20)' fill='%233d7bff' opacity='.72'/%3E%3Cuse href='%23c' transform='translate(34 24)' fill='%23e9ebef'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg transform='translate(0 6)' stroke='%233d7bff' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 5L17 43L25 25L43 17Z' fill='%233d7bff' stroke-width='4'/%3E%3Cpath d='M28 28L45 45H58' fill='none' stroke-width='8'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -24,14 +37,9 @@
     <div class="top-bar-inner">
       <div class="brand">
         <svg class="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
-          <defs>
-            <path id="app-cur" d="M0 0 V21 L5.4 15.7 L9.2 23.8 L13 22 L9.2 14.1 L16.5 13.7 Z"/>
-          </defs>
-          <rect x="3.5" y="3.5" width="57" height="57" rx="14" fill="#0b0d11" stroke="#3d7bff" stroke-width="3"/>
-          <g stroke="#0b0d11" stroke-width="2.2" stroke-linejoin="round">
-            <use href="#app-cur" transform="translate(12 16)" fill="#3d7bff" opacity=".38"/>
-            <use href="#app-cur" transform="translate(23 20)" fill="#3d7bff" opacity=".72"/>
-            <use href="#app-cur" transform="translate(34 24)" fill="#e9ebef"/>
+          <g transform="translate(0 6)">
+            <path class="mark-route" d="M28 28 L45 45 H58"/>
+            <path class="mark-head" d="M5 5 L17 43 L25 25 L43 17 Z"/>
           </g>
         </svg>
         <div class="brand-text">
@@ -40,21 +48,20 @@
         </div>
       </div>
 
-      <nav class="screen-nav" role="tablist" aria-label="Navegação principal do EchoFlow">
-        <button type="button" role="tab" class="nav-tab is-active" id="tab-new" data-screen="new" aria-selected="true" aria-controls="screen-new" tabindex="0">
-          Executar
-        </button>
-        <button type="button" role="tab" class="nav-tab" id="tab-live" data-screen="live" aria-selected="false" aria-controls="screen-live" tabindex="-1">
-          Ao vivo
-        </button>
-        <button type="button" role="tab" class="nav-tab" id="tab-saved" data-screen="saved" aria-selected="false" aria-controls="screen-saved" tabindex="-1">
-          <span class="tab-full">Tarefas salvas</span><span class="tab-short">Salvas</span>
-        </button>
+      <nav class="screen-nav" role="tablist" aria-label="Seções do EchoFlow">
+        <button type="button" role="tab" class="nav-tab is-active" id="tab-new" data-screen="new" aria-selected="true" aria-controls="screen-new" tabindex="0">Nova tarefa</button>
+        <button type="button" role="tab" class="nav-tab" id="tab-live" data-screen="live" aria-selected="false" aria-controls="screen-live" tabindex="-1">Ao vivo<span class="live-dot" aria-hidden="true"></span></button>
+        <button type="button" role="tab" class="nav-tab" id="tab-saved" data-screen="saved" aria-selected="false" aria-controls="screen-saved" tabindex="-1">Tarefas salvas</button>
       </nav>
 
       <div class="status-cluster">
+        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Usar tema claro">
+          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+        </button>
         <button type="button" class="btn btn-ghost btn-sm" id="memories-toggle-btn">Memórias (.md)</button>
         <button type="button" class="btn btn-ghost btn-sm" id="preflight-toggle-btn" aria-expanded="false" aria-controls="preflight-card">Configurações</button>
+        <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar o agente agora" aria-keyshortcuts="Escape" hidden disabled><span id="stop-run-label">Parar</span> <kbd>Esc</kbd></button>
       </div>
     </div>
   </header>
@@ -158,130 +165,149 @@
     </section>
 
     <main id="main-content" class="screens-container">
-      <!-- TELA 1: EXECUTAR TAREFA -->
+      <!-- NOVA TAREFA: descrever -->
       <section id="screen-new" class="screen is-active" role="tabpanel" aria-labelledby="tab-new" data-screen-panel="new">
-        <div class="screen-header">
-          <div>
-            <h2>O que você quer que o EchoFlow faça?</h2>
-            <p class="muted">Descreva em português. Você revisa e confirma antes de qualquer clique ou digitação.</p>
-          </div>
-        </div>
-
-        <form id="new-task-form" class="simple-task-form" novalidate>
-          <div class="field">
-            <label for="goal-input">Descreva a tarefa</label>
+        <ol class="flow" aria-label="Etapas da tarefa">
+          <li class="is-now" aria-current="step">Descrever</li>
+          <li>Confirmar</li>
+          <li>Acompanhar</li>
+        </ol>
+        <form id="new-task-form" class="composer" novalidate>
+          <div class="composer-main">
+            <h2><label for="goal-input">O que o agente deve fazer?</label></h2>
             <textarea
               id="goal-input"
               name="goal"
-              rows="4"
+              rows="5"
               required
-              placeholder="Ex.: Abra o portal do ERP/CRM, filtre os pedidos pendentes de hoje e exporte o relatório em CSV."
+              aria-describedby="goal-error"
+              placeholder="Diga o que fazer, em quais programas e como deve ficar no final."
             ></textarea>
-            <div class="quick-prompts" aria-label="Exemplos rápidos">
-              <button type="button" class="chip" data-example="Abra o sistema web da empresa, acesse o painel financeiro e exporte o relatório de pendências do dia em CSV ou PDF.">Exportar relatório diário</button>
-              <button type="button" class="chip" data-example="Preencha o formulário aberto com os dados da planilha de faturamento e aguarde revisão antes de confirmar o envio.">Preencher formulário corporativo</button>
-              <button type="button" class="chip" data-example="Verifique a janela visível na tela atual e resuma os dados, métricas ou alertas exibidos sem alterar nada.">Auditar tela sem alterar nada</button>
-            </div>
-          </div>
+            <p class="field-error" id="goal-error" hidden>Escreva o que o agente deve fazer.</p>
 
-          <label class="inline-toggle" for="virtual-memories-checkbox">
-            <input type="checkbox" id="virtual-memories-checkbox" name="virtualMemories" checked>
-            <span>
-              <strong>Memórias virtuais</strong>
-              <small class="field-hint">Pesquisa dicas na internet só quando a execução iniciar. Nunca salva em disco.</small>
-            </span>
-          </label>
-
-          <div class="primary-action-bar">
-            <div class="field">
-              <label for="harness-select">Assistente (IA)</label>
-              <select id="harness-select" name="harness">
-                <option value="orchestrator">Automático — Equipe EchoFlow (experimental)</option>
-                <option value="codex" selected>Codex CLI</option>
-                <option value="claude">Claude Code</option>
-                <option value="agy">Antigravity (agy)</option>
-                <option value="openai">OpenAI / Compatível API</option>
-                <option value="anthropic">Anthropic API direta</option>
-                <option value="local">Ollama local (offline)</option>
-              </select>
-            </div>
-
-            <button type="submit" class="btn btn-primary btn-lg" id="start-task-btn">
-              Continuar →
-            </button>
-          </div>
-
-          <details id="advanced-options-drawer" class="advanced-options">
-            <summary>Opções avançadas (qualidade, modo e monitor)</summary>
-            <div class="form-grid">
+            <div class="composer-options">
               <div class="field">
-                <label for="profile-select">Velocidade e qualidade</label>
-                <select id="profile-select" name="profile" aria-describedby="profile-hint">
-                  <option value="auto" selected>Automático — escolhe o melhor perfil por tarefa</option>
-                  <option value="eco">Eco — mais econômico (usa acessibilidade)</option>
-                  <option value="balanced">Equilibrado — recomendado</option>
-                  <option value="max">Alta precisão — tela cheia sem compressão</option>
+                <label for="harness-select">Agente (IA)</label>
+                <select id="harness-select" name="harness">
+                  <option value="orchestrator">Automático — Equipe EchoFlow (experimental)</option>
+                  <option value="codex" selected>Codex CLI</option>
+                  <option value="claude">Claude Code</option>
+                  <option value="agy">Antigravity</option>
+                  <option value="openai">OpenAI / Compatível API</option>
+                  <option value="anthropic">Anthropic API direta</option>
+                  <option value="local">Ollama local (offline)</option>
                 </select>
-                <small id="profile-hint" class="field-hint">O modo equilibrado funciona bem para quase tudo.</small>
               </div>
 
               <div class="field">
                 <label for="mode-select">Onde executar</label>
                 <select id="mode-select" name="mode">
-                  <option value="desktop">Computador real (tela toda)</option>
-                  <option value="browser">Ambiente isolado de teste</option>
+                  <option value="desktop">Neste computador</option>
+                  <option value="browser">Navegador de teste</option>
                 </select>
               </div>
 
               <div class="field field-monitor" id="monitor-field">
                 <div class="label-row">
                   <label for="monitor-select">Monitor</label>
-                  <button type="button" class="btn-link" id="refresh-monitors-btn">Detectar monitores</button>
+                  <button type="button" class="btn-link" id="refresh-monitors-btn">Detectar</button>
                 </div>
-                <select id="monitor-select" name="monitor">
+                <select id="monitor-select" name="monitor" aria-describedby="monitor-hint">
                   <option value="0">Monitor 0 (padrão)</option>
                 </select>
-                <p class="field-hint" id="monitor-hint">Carregando monitores disponíveis…</p>
-              </div>
-
-              <div class="field">
-                <label for="timeout-select">Tempo máximo</label>
-                <select id="timeout-select" name="timeoutMs">
-                  <option value="300000">5 minutos (100 passos)</option>
-                  <option value="900000">15 minutos (300 passos)</option>
-                  <option value="1800000" selected>30 minutos (padrão · 600 passos)</option>
-                  <option value="3600000">60 minutos (1200 passos)</option>
-                  <option value="0">Sem tempo máximo (passos ilimitados)</option>
-                </select>
-                <small class="field-hint">Aumente para tarefas ou jogos longos.</small>
               </div>
             </div>
-          </details>
+            <p class="field-hint" id="monitor-hint">Carregando monitores…</p>
+
+            <label class="inline-toggle" for="virtual-memories-checkbox">
+              <input type="checkbox" id="virtual-memories-checkbox" name="virtualMemories" checked>
+              <span>
+                <strong>Memórias virtuais</strong>
+                <small class="field-hint">Pesquisa dicas na internet só quando a execução iniciar. Nunca salva em disco.</small>
+              </span>
+            </label>
+
+            <details id="advanced-options-drawer" class="advanced">
+              <summary>Opções avançadas</summary>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="profile-select">Uso de imagens</label>
+                  <select id="profile-select" name="profile" aria-describedby="profile-hint">
+                    <option value="auto" selected>Automático — escolhe o melhor perfil por tarefa</option>
+                    <option value="eco">Econômico (eco)</option>
+                    <option value="balanced">Equilibrado (balanced), recomendado</option>
+                    <option value="max">Máxima precisão (max)</option>
+                  </select>
+                  <small id="profile-hint" class="field-hint"><code>eco</code> só devolve imagem quando pedida, <code>balanced</code> usa JPEG de 1280 px e <code>max</code> usa PNG na resolução original.</small>
+                </div>
+
+                <div class="field">
+                  <label for="timeout-select">Tempo máximo</label>
+                  <select id="timeout-select" name="timeoutMs">
+                    <option value="300000">5 minutos (100 passos)</option>
+                    <option value="900000">15 minutos (300 passos)</option>
+                    <option value="1800000" selected>30 minutos (padrão · 600 passos)</option>
+                    <option value="3600000">60 minutos (1200 passos)</option>
+                    <option value="0">Sem tempo máximo (passos ilimitados)</option>
+                  </select>
+                  <small class="field-hint">Aumente para tarefas ou jogos longos.</small>
+                </div>
+              </div>
+            </details>
+
+            <div class="form-actions">
+              <p class="field-hint">Nada é executado antes da sua confirmação. <span class="key-hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> continua.</span></p>
+              <button type="submit" class="btn btn-primary btn-lg" id="start-task-btn">Continuar</button>
+            </div>
+          </div>
+
+          <aside class="examples" aria-labelledby="examples-title">
+            <h3 id="examples-title">Comece por um exemplo</h3>
+            <button type="button" class="example" data-example="No navegador já aberto, baixar o arquivo vendas.csv. Abrir o arquivo no LibreOffice Calc, conferindo se os decimais foram lidos corretamente. Criar uma aba chamada Resumo com o total de valor por região e salvar como vendas-resumo.ods.">
+              <b>Consolidar um CSV na planilha</b>
+              <span>Precisa do LibreOffice e da página com o CSV aberta.</span>
+            </button>
+            <button type="button" class="example" data-example="Preencher o campo de confirmação com EchoFlow OK, confirmar, baixar o CSV de teste e reiniciar o formulário.">
+              <b>Preencher e baixar um arquivo</b>
+              <span>Precisa da página de teste aberta, com <code>npm run fixture</code>.</span>
+            </button>
+            <button type="button" class="example" data-example="Abrir a janela visível no monitor selecionado, verificar os dados exibidos e encerrar a sessão sem alterar arquivos.">
+              <b>Só olhar, sem alterar arquivos</b>
+              <span>Bom para um primeiro teste.</span>
+            </button>
+          </aside>
         </form>
       </section>
 
-      <!-- ETAPA 2: CONFIRMAR ANTES DE INICIAR -->
-      <section id="screen-confirm" class="screen" role="region" aria-label="Confirmar antes de iniciar" data-screen-panel="confirm" hidden>
+      <!-- NOVA TAREFA: confirmar plano -->
+      <section id="screen-confirm" class="screen" role="tabpanel" aria-labelledby="tab-new" data-screen-panel="confirm" hidden>
+        <ol class="flow" aria-label="Etapas da tarefa">
+          <li class="is-done">Descrever</li>
+          <li class="is-now" aria-current="step">Confirmar</li>
+          <li>Acompanhar</li>
+        </ol>
         <div class="screen-header">
           <div>
-            <span class="eyebrow">Confirmação rápida</span>
             <h2>Revise o plano adaptado antes de iniciar</h2>
-            <p class="muted">O assistente escolhido pré-adaptou o prompt com suas memórias. Edite à vontade antes de autorizar.</p>
+            <p class="muted">O agente só começa depois que você confirmar. Edite as etapas se quiser.</p>
           </div>
           <div class="status-cluster">
             <span class="pill pill-subtle" id="confirm-plan-source">—</span>
-            <button type="button" class="btn btn-ghost" id="confirm-back-btn">← Voltar</button>
           </div>
         </div>
 
         <dl class="summary-list">
           <div class="summary-row">
             <dt>Objetivo</dt>
-            <dd id="confirm-goal-text">Nenhum objetivo selecionado.</dd>
+            <dd id="confirm-goal-text">Descreva a tarefa na etapa anterior.</dd>
           </div>
           <div class="summary-row">
             <dt>Configuração</dt>
-            <dd id="confirm-config-text">—</dd>
+            <dd id="confirm-config-text">Codex CLI · Neste computador · Monitor 0</dd>
+          </div>
+          <div class="summary-row" id="confirm-limits">
+            <dt>Limites</dt>
+            <dd>Por padrão, até 30 minutos por sessão (ajustável em Opções avançadas) e 55 s por ação. O botão Parar fica no topo do app durante toda a execução.</dd>
           </div>
         </dl>
 
@@ -328,26 +354,62 @@
         </label>
 
         <div class="form-actions">
-          <button type="button" class="btn btn-primary btn-lg" id="confirm-start-btn" disabled>Iniciar agora</button>
+          <button type="button" class="btn btn-ghost" id="confirm-back-btn">Voltar</button>
+          <button type="button" class="btn btn-primary btn-lg" id="confirm-start-btn" disabled>Confirmar e executar</button>
         </div>
       </section>
 
-      <!-- TELA AO VIVO -->
+      <!-- AO VIVO -->
       <section id="screen-live" class="screen" role="tabpanel" aria-labelledby="tab-live" data-screen-panel="live" hidden>
         <div class="live-topbar">
           <div>
-            <h2 id="live-title">Acompanhamento ao vivo</h2>
-            <p class="muted" id="live-criterion-display">Nenhuma execução ativa no momento.</p>
+            <h2 id="live-title">Nenhuma tarefa em andamento</h2>
+            <p class="muted" id="live-criterion-display">Comece uma tarefa nova ou repita uma tarefa salva.</p>
+            <p class="live-meta" id="live-mode-badge" hidden></p>
           </div>
-          <button type="button" class="btn btn-stop" id="stop-run-btn" aria-label="Parar agente e encerrar controle do desktop imediatamente" aria-keyshortcuts="Space Escape" disabled>
-            Parar <kbd>Espaço</kbd>
-          </button>
+          <div class="live-meta-bar">
+            <span class="pill pill-neutral" id="live-status-badge" hidden>Aguardando</span>
+            <span class="pill pill-subtle" id="live-actor-badge" hidden>—</span>
+            <span class="pill pill-warning" id="live-sse-badge" role="status" hidden></span>
+          </div>
         </div>
 
-        <div class="live-status-row">
-          <span class="pill pill-neutral" id="live-status-badge">Aguardando</span>
-          <span class="pill pill-subtle" id="live-mode-badge">—</span>
-          <span class="pill pill-subtle" id="live-actor-badge" hidden>—</span>
+        <div class="live-empty" id="live-empty">
+          <button type="button" class="btn btn-primary" data-jump-screen="new">Nova tarefa</button>
+          <button type="button" class="btn btn-ghost" data-jump-screen="saved">Ver tarefas salvas</button>
+        </div>
+
+        <div class="live-run" id="live-run" hidden>
+        <p class="sr-only" id="live-step-announce" role="status"></p>
+
+        <div class="panel run-outcome" id="run-outcome" hidden>
+          <div class="run-outcome-head">
+            <div>
+              <h3 id="outcome-title" tabindex="-1"></h3>
+              <p id="outcome-text"></p>
+              <p class="outcome-error" id="outcome-error" hidden></p>
+            </div>
+            <button type="button" class="btn btn-ghost" data-jump-screen="new">Nova tarefa</button>
+          </div>
+
+          <div class="save-run-bar" id="save-run-bar" hidden>
+            <div class="save-run-copy">
+              <h4>Salvar para repetir depois</h4>
+              <p class="muted small">Grava os passos registrados em um <code>task.json</code>. Você revisa tudo antes de repetir.</p>
+            </div>
+            <div class="save-run-controls">
+              <label class="sr-only" for="save-task-name">Nome da tarefa salva</label>
+              <input type="text" id="save-task-name" placeholder="Nome curto da tarefa (opcional)">
+              <button type="button" class="btn btn-ghost" id="learn-memories-btn">Extrair memórias (.md)</button>
+              <button type="button" class="btn btn-ghost" id="save-playbook-memory-btn" hidden>Salvar playbook como memória (.md)</button>
+              <button type="button" class="btn btn-primary" id="save-run-btn">Salvar tarefa</button>
+            </div>
+          </div>
+
+          <div class="save-run-bar" id="save-run-done" hidden>
+            <p id="save-run-done-text" tabindex="-1"></p>
+            <button type="button" class="btn btn-ghost" data-jump-screen="saved">Ver tarefas salvas</button>
+          </div>
         </div>
 
         <div class="panel route-card">
@@ -372,7 +434,10 @@
               <svg class="route-svg" id="route-svg" role="group" aria-label="Rota dos passos por linha: code, uia e vision"></svg>
             </div>
           </div>
-          <p class="route-legend">Linha inferida pela ação de cada passo. <b>code</b> não toca a tela. <b>uia</b> usa teclado, seletor ou árvore de acessibilidade. <b>vision</b> depende de coordenadas da captura e gasta tokens de imagem.</p>
+          <details class="route-legend">
+            <summary>O que é cada linha?</summary>
+            <p>A linha é inferida pela ação de cada passo. <b>code</b> não toca a tela. <b>uia</b> usa teclado, seletor ou árvore de acessibilidade. <b>vision</b> depende de coordenadas da captura e gasta tokens de imagem.</p>
+          </details>
         </div>
 
         <details id="live-playbook-card" class="glass-card logs-drawer" hidden>
@@ -407,25 +472,26 @@
             <div class="screenshot-stage" id="screenshot-stage">
               <img id="live-screenshot-img" alt="Captura mais recente da execução" hidden>
               <div id="screenshot-placeholder" class="screenshot-placeholder">
-                <span>Aguardando a primeira imagem…</span>
-                <span class="muted small">Se aparecer um pedido de permissão do sistema na primeira vez, aceite para continuar. Durante o uso, pressione Espaço a qualquer momento para parar o agente.</span>
+                <span>A tela do agente aparece aqui quando a tarefa começa.</span>
               </div>
             </div>
-            <p class="screenshot-caption" id="screenshot-caption">Nenhuma captura recebida ainda.</p>
+            <div class="screenshot-foot">
+              <p class="screenshot-caption" id="screenshot-caption">Nenhuma captura recebida ainda.</p>
+              <a class="screenshot-open" id="screenshot-open" target="_blank" rel="noopener noreferrer" hidden>Abrir em tamanho real</a>
+            </div>
           </div>
 
           <div class="panel steps-card">
             <div class="card-head">
               <h3>Passos</h3>
             </div>
-            <ol id="live-steps-list" class="steps-list" aria-live="polite">
-              <li class="empty-item">Os passos aparecerão aqui conforme acontecem.</li>
+            <ol id="live-steps-list" class="steps-list">
+              <li class="empty-item">Os passos do agente aparecerão aqui em tempo real.</li>
             </ol>
 
             <details class="logs-drawer">
-              <summary>Detalhes técnicos e logs</summary>
+              <summary>Saída do agente (stdout / stderr)</summary>
               <div class="live-tech-meta">
-                <span class="pill pill-subtle" id="live-sse-badge">Conexão inativa</span>
                 <span class="muted small" id="live-run-id-label"></span>
               </div>
               <pre id="live-logs-pre" class="logs-pre">Sem saída ainda.</pre>
@@ -433,27 +499,15 @@
           </div>
         </div>
 
-        <div class="panel save-run-bar" id="save-run-bar" hidden>
-          <div class="save-run-copy">
-            <h3>Salvar esta automação</h3>
-            <p class="muted small">Guarde estes passos para repetir com 1 clique depois.</p>
-          </div>
-          <div class="save-run-controls">
-            <label class="sr-only" for="save-task-name">Nome da automação</label>
-            <input type="text" id="save-task-name" placeholder="Nome curto (opcional)">
-            <button type="button" class="btn btn-ghost" id="learn-memories-btn">Extrair memórias (.md)</button>
-            <button type="button" class="btn btn-ghost" id="save-playbook-memory-btn" hidden>Salvar playbook como memória (.md)</button>
-            <button type="button" class="btn btn-primary" id="save-run-btn">Salvar automação</button>
-          </div>
         </div>
       </section>
 
-      <!-- TELA SALVAS -->
+      <!-- TAREFAS SALVAS: lista -->
       <section id="screen-saved" class="screen" role="tabpanel" aria-labelledby="tab-saved" data-screen-panel="saved" hidden>
         <div class="screen-header">
           <div>
-            <h2>Automações salvas</h2>
-            <p class="muted">Escolha uma automação para revisar os passos antes de rodar novamente.</p>
+            <h2>Tarefas salvas</h2>
+            <p class="muted">Escolha uma tarefa e revise os passos antes de repetir.</p>
           </div>
           <button type="button" class="btn btn-ghost" id="refresh-tasks-btn">Atualizar</button>
         </div>
@@ -466,13 +520,12 @@
         </div>
       </section>
 
-      <!-- SUB-TELA PREVIEW DA AUTOMAÇÃO -->
-      <section id="screen-preview" class="screen" role="region" aria-label="Revisar automação antes de executar" data-screen-panel="preview" hidden>
+      <!-- TAREFAS SALVAS: revisar antes de repetir -->
+      <section id="screen-preview" class="screen" role="tabpanel" aria-labelledby="tab-saved" data-screen-panel="preview" hidden>
         <div class="screen-header">
           <div>
-            <span class="eyebrow">Revisar automação</span>
-            <h2 id="preview-title">Selecione uma automação salva</h2>
-            <p class="muted" id="preview-goal">Confira os passos gravados antes de iniciar.</p>
+            <h2 id="preview-title">Revisar tarefa</h2>
+            <p class="muted" id="preview-goal">Passos que digitam texto ou pressionam Enter/Delete aparecem destacados como "altera conteúdo".</p>
           </div>
           <div class="preview-badges" id="preview-badges"></div>
         </div>
@@ -493,17 +546,17 @@
         </div>
 
         <ol id="preview-steps-list" class="preview-steps">
-          <li class="panel empty-card">Abra uma automação em "Salvas" para revisar os passos gravados.</li>
+          <li class="panel empty-card">Escolha uma tarefa salva para ver os passos gravados.</li>
         </ol>
 
         <div class="panel preview-controls" id="preview-controls" hidden>
           <div class="field">
-            <label for="replay-fallback-select">Se a tela mudar no meio, usar IA reserva:</label>
+            <label for="replay-fallback-select">Se a tela estiver diferente</label>
             <select id="replay-fallback-select">
-              <option value="">Sem IA reserva (parar se mudar)</option>
-              <option value="codex">Codex CLI</option>
-              <option value="claude">Claude Code</option>
-              <option value="agy">Antigravity (agy)</option>
+              <option value="">Parar (usar só os passos gravados)</option>
+              <option value="codex">Continuar com o Codex CLI</option>
+              <option value="claude">Continuar com o Claude Code</option>
+              <option value="agy">Continuar com o Antigravity</option>
             </select>
           </div>
 
@@ -514,12 +567,12 @@
 
           <label class="confirm-check" for="preview-confirm-checkbox">
             <input type="checkbox" id="preview-confirm-checkbox">
-            <span>Revisei os passos acima — incluindo ações que digitam ou confirmam — e quero executar.</span>
+            <span>Revisei todos os passos acima — incluindo os marcados como <strong>altera conteúdo</strong> — e quero repetir a tarefa.</span>
           </label>
 
           <div class="form-actions">
-            <button type="button" class="btn btn-ghost" id="preview-back-btn">← Voltar às salvas</button>
-            <button type="button" class="btn btn-primary btn-lg" id="preview-replay-btn" disabled>Executar automação</button>
+            <button type="button" class="btn btn-ghost" id="preview-back-btn">Voltar às tarefas salvas</button>
+            <button type="button" class="btn btn-primary btn-lg" id="preview-replay-btn" disabled>Confirmar e repetir</button>
           </div>
         </div>
       </section>

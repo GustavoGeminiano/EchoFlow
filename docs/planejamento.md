@@ -1,5 +1,7 @@
 # Planejamento e estado do EchoFlow
 
+> **Registro histórico.** Este arquivo mostra o planejamento e o estado em 20 e 21/11/2026, e alguns trechos já mudaram. Para o estado atual, veja as [decisões](decisoes.md), as [métricas](metricas.md) e as Issues do GitHub, conforme o [AGENTS.md](../AGENTS.md).
+
 Memória compartilhada do projeto. O Notion está em transição (provável descontinuação) e fica como fonte de leitura; este arquivo passa a ser a referência. Atualizar no mesmo PR de cada avanço; ver [AGENTS.md](../AGENTS.md). Harnesses alvo: **Claude Code e Antigravity**; Codex é legado.
 
 ## Estado atual (20/11/2026)

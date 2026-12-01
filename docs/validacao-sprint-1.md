@@ -1,5 +1,7 @@
 # Validação da sprint 1
 
+> **Registro histórico da sprint 1.** Para os resultados mais recentes, veja [metricas.md](metricas.md).
+
 ## Ambiente observado
 Windows (20/11/2026): Windows 11 Pro 10.0.26300, Node 26.13.0, npm 11.20.0, dois monitores (1920x1080 principal + secundário). `npm test`: 18/18.
 

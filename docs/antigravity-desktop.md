@@ -12,8 +12,9 @@ Este fluxo prepara a validação de desktop real no **Antigravity** (`MVP-12`) s
 - **Evidências registradas:**
   - **Ubuntu (2 telas, timeout):** duas tentativas físicas no Ubuntu estão preservadas em [evidências diagnósticas em 2 telas](evidence/antigravity-dual-monitor-ubuntu/README.md) (`success: false`, `timedOut: true`). Embora o servidor MCP responda em `~245–255 ms` após `open`, cada turno no harness interativo leva `~19–21 s` (além de até `~39,5 s` no diálogo de consentimento do portal). Recomenda-se validar **1 tela primeiro** (`~140 s`, cabe com folga nos `240–300 s`) antes de rodar em **2 telas** com `ECHOFLOW_TIMEOUT_MS=420000` e `ECHOFLOW_SESSION_MS=420000`.
   - **Windows 11 (navegador via Antigravity CLI, PR #31/#32):** bateria `agy` em navegador isolado atingiu **9/10 sucessos** (`90–112 ms`, tentativa 8 preservada; detalhes em [harness-autonomous.md](harness-autonomous.md) e [metricas.md](metricas.md)); backend `win32-user32` e UIA validados ao vivo em duas máquinas Windows (Arthur Galvão e Giulia Granado).
-- **Configurado (aguardando validação em sessão):** entrada `echoflow` adicionada em `%USERPROFILE%\.gemini\config\mcp_config.json` no Windows com `ECHOFLOW_DESKTOP="0"` por segurança.
-- **Pendente:** recarregar o servidor MCP no Antigravity IDE no Windows e confirmar chamada a `diagnostics`, habilitar `ECHOFLOW_DESKTOP="1"` apenas durante o ensaio controlado ao vivo, concluir validação física no desktop real (Ubuntu 1 e 2 telas; Windows) e revisão independente de outro integrante.
+- **Configuração inicial no Windows (antes da validação):** entrada `echoflow` adicionada em `%USERPROFILE%\.gemini\config\mcp_config.json` no Windows com `ECHOFLOW_DESKTOP="0"` por segurança.
+- **Validado depois no desktop real:** Ubuntu com 1 tela, [9/10](evidence/agy-desktop-ubuntu/README.md), e Antigravity IDE no Windows, [uma execução](evidence/antigravity-desktop-windows/README.md).
+- **Pendente:** Ubuntu com 2 telas, bateria de 10 rodadas no Windows e revisão independente de outro integrante.
 
 ## Configuração opt-in no Antigravity
 

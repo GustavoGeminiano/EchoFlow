@@ -2,6 +2,8 @@
 
 Este documento descreve o fluxo e a verificação automática do item **PDF-35**: baixar um arquivo CSV (`vendas.csv`) a partir de uma página web local e tratá-lo em uma planilha no **LibreOffice Calc**, salvando o resultado em `.ods` ou `.xlsx`.
 
+**Execução real registrada:** [log, relatório e passo a passo](evidence/multiapp-claude-windows/README.md), com 48 registros e 5/5 totais corretos. Ela aparece na abertura do site.
+
 ## Componentes
 
 - **Página fixture local:** [`fixtures/multiapp/index.html`](../fixtures/multiapp/index.html)

@@ -21,126 +21,86 @@ Motivos:
 
 | Alternativa | Por que foi rejeitada |
 | --- | --- |
-| **React + Vite** | Exigiria adicionar múltiplas dependências (`react`, `react-dom`, `vite`, plugins) e uma etapa extra de build/watch no `package.json`, CI e instaladores. Para 5 telas lineares com estado local simples, o custo de manutenção e build não traz ganho proporcional. |
+| **React + Vite** | Exigiria adicionar múltiplas dependências (`react`, `react-dom`, `vite`, plugins) e uma etapa extra de build/watch no `package.json`, CI e instaladores. Para poucas telas lineares com estado local simples, o custo de manutenção e build não traz ganho proporcional. |
 | **Tauri** | Exigiria toolchain Rust (`cargo`/`rustc`) e dependências nativas por sistema (WebView2 no Windows, WebKitGTK no Ubuntu), além de empacotamento binário por plataforma. Como o EchoFlow já requer Node.js ≥ 20 para o servidor MCP e Playwright, Tauri duplicaria complexidade sem eliminar o requisito de Node. |
 
 ---
 
-## PDF-38 — Wireframes das 5 telas
+## PDF-38 — Telas
 
-O visual adota tema escuro **liquid glass** (painéis translúcidos com `backdrop-filter: blur(...)`, bordas especulares suaves e gradientes frios) sobre fundo animado sutil (orbes em deriva lenta + textura ASCII discreta), respeitando `prefers-reduced-motion` e navegação completa por teclado (`Tab`, setas nas abas, `Alt+1..5`).
+O app segue o [`DESIGN.md`](../DESIGN.md): fundo escuro, linhas finas, azul como único destaque, vermelho só para parada e falha e âmbar só para avisos. Ele respeita `prefers-reduced-motion` e funciona pelo teclado (`Tab`, setas nas abas e `Alt+1` a `Alt+3`).
 
-### Tela 1 — Nova tarefa (PDF-38 / PDF-40)
+São **três seções**. Confirmar e revisar são etapas dentro delas, e não abas:
 
-```text
-+-------------------------------------------------------------------------+
-| [EF] EchoFlow (127.0.0.1)   [1 Nova][2 Critério][3 Ao vivo][4 Salvas][5]|
-+-------------------------------------------------------------------------+
-| TELA 1 · NOVA TAREFA                                                    |
-|                                                                         |
-| Objetivo da tarefa                                                      |
-| +---------------------------------------------------------------------+ |
-| | Ex.: Preencher EchoFlow OK, confirmar e baixar o CSV...             | |
-| +---------------------------------------------------------------------+ |
-| [Exemplo: Fixture EchoFlow] [Exemplo: Inspeção somente leitura]         |
-|                                                                         |
-| Harness de IA        Modo de execução        Monitor (list_monitors)    |
-| [ Claude Code   v ]  [ Desktop real    v ]   [ Monitor 0 (1920x1080) v] |
-|                                               (Detectar monitores)      |
-|                                                                         |
-|                                  [ Iniciar — revisar critério de pronto]|
-+-------------------------------------------------------------------------+
-```
+| Seção | Atalho | Etapas |
+| --- | --- | --- |
+| **Nova tarefa** | `Alt+1` | Descrever e confirmar o critério de pronto |
+| **Ao vivo** | `Alt+2` | Acompanhar a execução |
+| **Tarefas salvas** | `Alt+3` | Escolher uma tarefa e revisar antes de repetir |
 
-### Tela 2 — Confirmar critério de pronto (PDF-42)
+Durante uma execução, o botão **Parar** fica na barra do topo em todas as telas. `Esc` faz o mesmo quando a janela do app está em foco. Enquanto o pedido está em andamento, o botão mostra **Parando…**. Se o pedido falhar, o app mostra o erro e mantém o botão e o `Esc` ativos para uma nova tentativa.
+
+Um ponto azul em **Ao vivo** e o título da janela também mostram que há uma execução. Os avisos aparecem embaixo, longe do **Parar**, e não somem enquanto o cursor ou o foco está neles.
+
+**Tema claro.** O botão de sol e lua na barra do topo, à esquerda do status, troca para o tema claro (branco e verde) e de volta. O escuro é o padrão para todos, mesmo com o sistema em modo claro. A escolha fica salva no navegador (`localStorage`, chave `echoflow-theme`) e é aplicada antes do primeiro desenho da página, por um script curto no `<head>`. Como o navegador guarda isso por endereço, ela vale para `http://127.0.0.1:4320` e continua depois de reiniciar o app na mesma porta, mesmo com um token novo. Abrir por outra porta (`--port`, `ECHOFLOW_APP_PORT`) ou por `localhost` começa no escuro de novo. Se o navegador bloquear o armazenamento, o botão funciona só até fechar a página. O botão nunca cobre nem desloca o **Parar**.
+
+### Nova tarefa: descrever (PDF-38 / PDF-40)
 
 ```text
-+-------------------------------------------------------------------------+
-| TELA 2 · CRITÉRIO DE PRONTO                                             |
-|                                                                         |
-| [ Objetivo informado ]             [ Claude Code · Desktop · Monitor 0 ]|
-|                                                                         |
-| Critério de pronto proposto (editável)                                  |
-| +---------------------------------------------------------------------+ |
-| | Concluído quando a captura final no desktop real (monitor 0)...     | |
-| +---------------------------------------------------------------------+ |
-|                                                                         |
-| Verificações sugeridas:                                                 |
-|  - Texto inserido no campo correto e confirmação visível na tela        |
-|  - Sessão do desktop real encerrada com stop ao concluir                |
-|                                                                         |
-| [x] Confirmo este critério de pronto e autorizo iniciar a execução      |
-|                                                                         |
-|                           [ Voltar e editar ]  [ Confirmar e executar ] |
-+-------------------------------------------------------------------------+
+EchoFlow   [Nova tarefa]  Ao vivo  Tarefas salvas                  (Pronto)
+
+●──────────○──────────○
+Descrever  Confirmar  Acompanhar
+
+O que o agente deve fazer?                     Comece por um exemplo
++------------------------------------------+   Consolidar um CSV na planilha
+| Diga o que fazer, em quais programas...  |   Preencher e baixar um arquivo
++------------------------------------------+   Só olhar, sem alterar arquivos
+Agente          Onde executar     Monitor
+[Claude Code v] [Neste comput. v] [Monitor 0 v]
+> Opções avançadas (uso de imagens: eco, balanced ou max)
+Nada é executado antes da sua confirmação.  [Continuar]
 ```
 
-### Tela 3 — Execução ao vivo (PDF-40)
+`Ctrl+Enter` abre a confirmação, mas não inicia o agente. Se um exemplo substituir um texto já escrito, o aviso oferece **Desfazer**.
+
+### Nova tarefa: confirmar o critério de pronto (PDF-42)
+
+Mostra o objetivo, a configuração e, ao executar neste computador, os limites padrão da sessão. O critério de pronto pode ser editado. **Confirmar e executar** só é liberado depois que a autorização é marcada.
+
+### Ao vivo (PDF-40)
 
 ```text
-+-------------------------------------------------------------------------+
-| TELA 3 · EXECUÇÃO AO VIVO                       [ ■ PARAR AGORA (Esc) ] |
-| (Em execução) (Claude Code · Desktop · Monitor 0) (Conectado)           |
-|                                                                         |
-| +---------------------------------------------------------------------+ |
-| | Rota          Passos 4 · Tempo 0:12 · code 1 · uia 1 · vision 2 · 0 | |
-| |   code  ●──╮                                                        | |
-| |   uia      │     ●                                                  | |
-| |   vision   ╰──●─╯ ╲─●     (estação clicável = seleciona o passo)    | |
-| +---------------------------------------------------------------------+ |
-| +------------------------------------+ +------------------------------+ |
-| | Captura ao vivo  [x] Seguir último | | Passos                       | |
-| |                                    | | #1 open [code]        620 ms | |
-| |        [ PNG da auditoria ]        | | #2 click [vision]     310 ms | |
-| |                                    | | #3 type [uia]         280 ms | |
-| | Passo 3: type · 280 ms             | | #4 click [vision]     295 ms | |
-| +------------------------------------+ | > Saída do harness (logs)    | |
-|                                        +------------------------------+ |
-| [ Salvar trajetória como task.json ]  [ Nome (opcional) ] [Salvar tarefa]|
-+-------------------------------------------------------------------------+
+EchoFlow   Nova tarefa  [Ao vivo]  Tarefas salvas   (Em execução) [Parar Esc]
+
+Objetivo da tarefa
+Critério de pronto: ...
+Agente · onde roda · monitor · perfil
++--------------------------------------------------------------------------+
+| O agente terminou       (só depois da execução)            [Nova tarefa] |
+| Salvar para repetir depois                  [nome...]    [Salvar tarefa] |
++--------------------------------------------------------------------------+
++--------------------------------------------------------------------------+
+| Rota                    Passos · Tempo · code · uia · vision · Erros      |
+| code / uia / vision     (cada estação seleciona um passo)                 |
++--------------------------------------------------------------------------+
++--------------------------------------+ +---------------------------------+
+| Captura ao vivo  [x] Seguir última   | | Passos                          |
+| [captura]                            | | 1. Abrir  [code]         620 ms |
+|                                      | | > Saída do agente               |
++--------------------------------------+ +---------------------------------+
 ```
+
+- **Sem execução:** a tela só oferece começar uma tarefa ou ver as salvas.
+- **Passos:** a lista acompanha a execução, a menos que a pessoa role para cima ou escolha um passo. Marcar **Seguir última captura** volta ao passo mais recente. Cada passo tem um nome em português e, abaixo, a ação e os parâmetros do log.
+- **Fim:** o app diz se a execução terminou, foi parada ou teve erro. **Terminou** só significa que ela acabou sem erro. O resultado ainda precisa ser comparado com o critério de pronto.
+- **Conexão:** o aviso **Reconectando…** só aparece se a conexão cair.
 
 A linha de cada passo na **Rota** é inferida pela ação auditada (`laneOf` em `app/app.js`), já que a auditoria não registra a decisão do roteador: `code` = não toca a tela (`open`, `wait`, `stop`, `download`…); `uia` = teclado, seletor, `mark` ou elemento de acessibilidade (`type`, `key`, `click_mark`, `fill`…); `vision` = depende de pixels (`screenshot`, cliques por coordenada `x,y`, `wait_until` com `screen_*`). O contador de `vision` é o sinal de custo: são os passos que gastam captura/tokens de imagem.
 
-### Tela 4 — Tarefas salvas (PDF-41)
+### Tarefas salvas: escolher e revisar (PDF-41 / PDF-43)
 
-```text
-+-------------------------------------------------------------------------+
-| TELA 4 · TAREFAS SALVAS (task.json)                 [ Atualizar lista ] |
-|                                                                         |
-| +---------------------------------+ +---------------------------------+ |
-| | [Desktop real] [6 passos]       | | [Navegador fixture] [5 passos]  | |
-| | [2 altera conteúdo]             | | [1 altera conteúdo]             | |
-| | confirmar-echoflow              | | baixar-csv-fixture              | |
-| | Critério: ...                   | | Critério: ...                   | |
-| | [Visualizar preview e reexecutar] | [Visualizar preview e reexecutar]|
-| +---------------------------------+ +---------------------------------+ |
-+-------------------------------------------------------------------------+
-```
-
-### Tela 5 — Preview antes de alterar (PDF-43)
-
-```text
-+-------------------------------------------------------------------------+
-| TELA 5 · PREVIEW ANTES DE ALTERAR     [Desktop real][4 passos][2 altera]|
-| Critério registrado: ...                                                |
-|                                                                         |
-| +-----------+---------------------------------------------------------+ |
-| | [Thumb 1] | Passo 1 · open                                          | |
-| |           | Expectativa: Hash visual PNG a1b2c3... (limiar <= 16)   | |
-| +-----------+---------------------------------------------------------+ |
-| +-----------+---------------------------------------------------------+ |
-| | [Thumb 2] | Passo 2 · type   [ altera conteúdo · Digita texto... ]  | |
-| |  (destaque| Parâmetros: text="EchoFlow OK"                          | |
-| |   âmbar)  | Expectativa: Hash visual PNG d4e5f6... (limiar <= 16)   | |
-| +-----------+---------------------------------------------------------+ |
-|                                                                         |
-| Fallback em caso de desvio: [ Sem fallback / Claude Code / Antigravity ]|
-| [x] Revisei todos os passos — incluindo "altera conteúdo" — e confirmo  |
-|                                                                         |
-|                       [ Voltar às tarefas ] [ Confirmar e reexecutar ]  |
-+-------------------------------------------------------------------------+
-```
+Cada tarefa mostra onde roda, quantos passos tem e quantos alteram conteúdo. **Revisar e repetir** abre todos os passos gravados. Os que digitam texto ou pressionam teclas como Enter e Delete aparecem em âmbar, com o aviso **altera conteúdo**. Antes de repetir, é preciso escolher o que fazer se a tela estiver diferente (parar ou continuar com um agente) e confirmar a revisão.
 
 ---
 

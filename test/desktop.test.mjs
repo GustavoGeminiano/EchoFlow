@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DesktopSession, desktopSchema, registerDesktop, targetActSchema } from '../dist/desktop.js';
@@ -77,6 +77,42 @@ test('records latency, trajectory jsonl, screenshots and stop/limit reasons', as
   s.stop();
   await rm(dir, { recursive: true, force: true });
  }
+});
+test('a new server process reusing the audit folder never overwrites earlier screenshots', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-audit-reuse-'));
+ const limits = { steps: 10, sessionMs: 5000, requestMs: 1000 };
+ const first = make(limits, dir, 'first', imgWorker);
+ const second = make(limits, dir, 'second', imgWorker);
+ try {
+  assert.equal((await first.execute({ action: 'open' })).screenshot, '001-open.png');
+  await first.execute({ action: 'stop' });
+  await writeFile(join(dir, '001-open.png'), 'first session');
+  await writeFile(join(dir, '900-notes.txt'), 'not a screenshot');
+  assert.equal((await second.execute({ action: 'open' })).screenshot, '002-open.png');
+  assert.equal((await second.execute({ action: 'click', x: 1, y: 2 })).screenshot, '003-click.png');
+  assert.equal(await readFile(join(dir, '001-open.png'), 'utf8'), 'first session');
+  const lines = (await readFile(join(dir, 'desktop.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  const shots = lines.filter(l => ['open', 'click'].includes(l.action)).map(l => l.after);
+  assert.deepEqual(shots, ['001-open.png', '002-open.png', '003-click.png']);
+ } finally { first.stop(); second.stop(); await rm(dir, { recursive: true, force: true }); }
+});
+test('two sessions using the same audit folder at once never overwrite each other', async () => {
+ const dir = await mkdtemp(join(tmpdir(), 'echoflow-audit-shared-'));
+ const limits = { steps: 20, sessionMs: 5000, requestMs: 1000 };
+ const a = make(limits, dir, 'a', imgWorker);
+ const b = make(limits, dir, 'b', imgWorker);
+ try {
+  const names = [];
+  for (const s of [a, b]) names.push((await s.execute({ action: 'open' })).screenshot);
+  for (let i = 0; i < 3; i++) {
+   const both = await Promise.all([a, b].map(s => s.execute({ action: 'screenshot' })));
+   names.push(...both.map(r => r.screenshot));
+  }
+  assert.equal(new Set(names).size, 8, names.join(' '));
+  for (const name of names) await access(join(dir, name));
+  const lines = (await readFile(join(dir, 'desktop.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(lines.map(l => l.after).sort(), [...names].sort());
+ } finally { a.stop(); b.stop(); await rm(dir, { recursive: true, force: true }); }
 });
 test('gradeDesktopAcceptance requires permission, all actions, 20 targets, download, reset and stop', () => {
  const actions = ['open','move','click','double_click','right_click','type','key','scroll','drag','wait','screenshot'];
