@@ -61,7 +61,8 @@ test('acpUpdatesToAgyEvents feeds the existing agy grader (mcp_<server>_<tool> n
     up('tool_call', 'in_progress'), up('tool_call_update', 'completed'),
     up('tool_call', 'in_progress', 'mcp_echoflow_target_act', { instruction: 'OK' }), up('tool_call_update', 'completed', 'mcp_echoflow_target_act', { instruction: 'OK' }),
     up('tool_call', 'completed', 'run_command', { command: 'dir' }),
-    { params: { update: { sessionUpdate: 'agent_message_chunk' } } },
+    { params: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Resposta ' } } } },
+    { params: { update: { sessionUpdate: 'agent_message_chunk', text: 'final.' } } },
   ], { stopReason: 'end_turn', usage: { total_tokens: 3 } });
   const norm = normalizeEvents(events, 'agy', 'desktop');
   assert.equal(norm.echoflowCalls, 2, 'desktop + target_act (same session) both count');
@@ -69,6 +70,7 @@ test('acpUpdatesToAgyEvents feeds the existing agy grader (mcp_<server>_<tool> n
   assert.equal(norm.turnCompleted, true);
   assert.deepEqual(norm.foreignTools, ['run_command']);
   assert.equal(events.at(-1).type, 'result');
+  assert.equal(events.at(-1).result.text, 'Resposta final.');
   assert.equal(normalizeEvents(acpUpdatesToAgyEvents([], { stopReason: 'cancelled' }), 'agy', 'desktop').turnCompleted, false);
 });
 

@@ -162,19 +162,30 @@ export function registerBrowser(server: McpServer) {
   let busy = false;
   let auditSequence = 0;
   const close = async () => { await browser?.close(); browser = undefined; page = undefined; };
+  const browserInputSchema = z.object({
+    action: z.enum(['open', 'fill', 'click', 'download', 'observe', 'elements', 'verified_steps', 'close']),
+    selector: z.string().max(200).optional(),
+    text: z.string().max(2000).optional(),
+    url: z.string().max(500).optional(),
+    steps: z.array(verifiedStepSchema).min(1).max(5).optional(),
+    includeImage: z.boolean().optional(),
+    format: z.enum(['png', 'jpeg']).optional(),
+    quality: z.number().int().min(1).max(100).optional(),
+  });
+  const compactSchema = process.env.ECHOFLOW_COMPACT_SCHEMA === '1';
   server.registerTool('browser', {
-    description: 'Operate an isolated local fixture browser. Actions: open, fill, click, download, observe, elements, verified_steps, close. Use elements to list interactive DOM controls with unique selectors; use verified_steps for 1..5 click/fill steps with postconditions (preserves session and returns screenshot on mismatch). Browser automation only, not OS input.',
-    inputSchema: {
-      action: z.enum(['open', 'fill', 'click', 'download', 'observe', 'elements', 'verified_steps', 'close']),
-      selector: z.string().max(200).optional(),
-      text: z.string().max(2000).optional(),
-      url: z.string().max(500).optional(),
-      steps: z.array(verifiedStepSchema).min(1).max(5).optional(),
-      includeImage: z.boolean().optional(),
-      format: z.enum(['png', 'jpeg']).optional(),
-      quality: z.number().int().min(1).max(100).optional(),
-    },
-  }, async ({ action, selector, text, url, steps, includeImage = true, format = 'png', quality = 75 }) => {
+    description: compactSchema
+      ? 'Operate isolated local fixture browser. Actions: open, fill, click, download, observe, elements, verified_steps (1..5), close.'
+      : 'Operate an isolated local fixture browser. Actions: open, fill, click, download, observe, elements, verified_steps, close. Use elements to list interactive DOM controls with unique selectors; use verified_steps for 1..5 click/fill steps with postconditions (preserves session and returns screenshot on mismatch). Browser automation only, not OS input.',
+    inputSchema: (compactSchema ? z.object({ action: z.string() }).passthrough() : browserInputSchema) as typeof browserInputSchema,
+  }, async rawInput => {
+    let parsedInput: z.infer<typeof browserInputSchema>;
+    try {
+      parsedInput = browserInputSchema.parse(rawInput);
+    } catch (error) {
+      return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
+    }
+    const { action, selector, text, url, steps, includeImage = true, format = 'png', quality = 75 } = parsedInput;
     if (busy) return { isError: true, content: [{ type: 'text', text: 'Browser is busy' }] };
     busy = true;
     const started = Date.now();

@@ -38,9 +38,16 @@ const MCP_NAME = /^mcp_([a-z0-9-]+?)_(.+)$/i;
 export function acpUpdatesToAgyEvents(updates, { stopReason, usage } = {}) {
   const events = [];
   const index = new Map();
+  const chunks = [];
   for (const msg of updates) {
     const u = msg?.params?.update;
-    if (!u || (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update')) continue;
+    if (!u) continue;
+    if (u.sessionUpdate === 'agent_message_chunk') {
+      const text = typeof u.content?.text === 'string' ? u.content.text : (typeof u.text === 'string' ? u.text : '');
+      if (text) chunks.push(text);
+      continue;
+    }
+    if (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update') continue;
     let step = index.get(u.toolCallId);
     if (!step) {
       step = { step_index: index.size, tool_name: null, state: 'ACTIVE', tool_info: { parameters: {} } };
@@ -58,7 +65,8 @@ export function acpUpdatesToAgyEvents(updates, { stopReason, usage } = {}) {
     events.push({ event: 'step_update', step_update: structuredClone(step) });
   }
   const status = stopReason === 'end_turn' ? 'SUCCESS' : String(stopReason ?? 'UNKNOWN').toUpperCase();
-  events.push({ type: 'result', event: 'result', stopReason, result: { status }, usage });
+  const finalText = chunks.join('').trim();
+  events.push({ type: 'result', event: 'result', stopReason, result: { status, ...(finalText ? { text: finalText } : {}) }, usage });
   return events;
 }
 
@@ -237,6 +245,7 @@ export class AgyAcpSessionHost {
         updates,
         events,
         eventsOutput: events.map(e => JSON.stringify(e)).join('\n') + '\n',
+        finalText: events.at(-1)?.result?.text ?? null,
       };
     } finally {
       this.sessions.delete(sessionId);

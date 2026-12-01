@@ -182,7 +182,7 @@ export function buildCodexExecSpec({ server, env, enabledTools, workDir, model =
 // agy saves MCP images and long results to disk instead of showing them inline, so the agent must read those files to see the screen.
 const AGY_READABLE = "the only files you may read are the echoflow tool schema and the results agy saves from this session's echoflow calls (.system_generated/steps/<n>/media_<k>.jpg or .png, and output.txt). Read the saved image when a screenshot is not shown inline.";
 
-export function buildFreeformPrompt({ harness, mode, goal, criterion, adaptedPrompt, memoriesContext, monitor, allowSteps = false, profile, executor = false, serverName = NAME }) {
+export function buildFreeformPrompt({ harness, mode, goal, criterion, adaptedPrompt, memoriesContext, monitor, allowSteps = false, profile, executor = false, serverName = NAME, compactSchema = false }) {
   const os = process.platform === 'win32' ? 'Windows' : 'Ubuntu';
   const normalizedGoal = String(goal ?? '').trim().replace(/[.]+$/g, '');
   const normalizedCriterion = String(criterion ?? '').trim().replace(/[.]+$/g, '');
@@ -196,21 +196,24 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, adaptedPro
 
   if (mode === 'browser') {
     const tool = harness === 'agy'
-      ? `the ${serverName} MCP server's browser tool (call_mcp_tool with ServerName ${serverName} and ToolName browser)`
+      ? `the ${serverName} MCP server's browser tool (call_mcp_tool with ServerName ${serverName} and ToolName browser)${compactSchema ? ` (or call the native eager tool mcp_${serverName}_browser directly when listed)` : ''}`
       : (harness === 'codex'
           ? 'the echoflow browser MCP tool'
           : 'the echoflow browser MCP tool (mcp__echoflow__browser)');
     const forbidden = harness === 'agy'
       ? 'Do not use built-in browser_* tools, shell, other MCP servers or subagents; ' + AGY_READABLE
       : 'Do not use shell, file tools, other MCP servers or subagents.';
+    const compactBrowserRef = harness === 'agy' && compactSchema
+      ? ' Browser actions: open {url?}, fill {selector,text}, click {selector}, download {selector}, observe {includeImage?}, elements, verified_steps {steps:[1..5]}, close.'
+      : '';
     const donePart = normalizedCriterion ? ` Confirmed done criterion: ${normalizedCriterion}.` : '';
-    return `This is an EchoFlow live task run in the isolated local browser fixture, not a coding task. Use ONLY ${tool}. ${forbidden} User goal: ${normalizedGoal}.${donePart}${adaptedBlock}${memoriesBlock} Execute every step required by the goal in sequence. Choose your own actions and selectors from the page observations and screenshots. Once a fresh final observation confirms the done criterion is met (or if you cannot proceed safely), verify the final state, close the browser session, and finish with a concise truthful summary of what you observed.`;
+    return `This is an EchoFlow live task run in the isolated local browser fixture, not a coding task. Use ONLY ${tool}. ${forbidden} User goal: ${normalizedGoal}.${donePart}${adaptedBlock}${memoriesBlock}${compactBrowserRef} Execute every step required by the goal in sequence. Choose your own actions and selectors from the page observations and screenshots. Once a fresh final observation confirms the done criterion is met (or if you cannot proceed safely), verify the final state, close the browser session, and finish with a concise truthful summary of what you observed.`;
   }
 
   const toolRef = harness === 'agy'
     ? (executor
-        ? `the ${serverName} MCP server desktop and target_act tools (call_mcp_tool ServerName ${serverName}, ToolName desktop or target_act)`
-        : `the ${serverName} MCP server desktop tool (call_mcp_tool ServerName ${serverName}, ToolName desktop)`)
+        ? `the ${serverName} MCP server desktop and target_act tools (call_mcp_tool ServerName ${serverName}, ToolName desktop or target_act)${compactSchema ? ` (or call the native eager tool mcp_${serverName}_desktop / mcp_${serverName}_target_act directly when listed)` : ''}`
+        : `the ${serverName} MCP server desktop tool (call_mcp_tool ServerName ${serverName}, ToolName desktop)${compactSchema ? ` (or call the native eager tool mcp_${serverName}_desktop directly when listed)` : ''}`)
     : (harness === 'codex'
         ? (executor
             ? 'the echoflow desktop and target_act MCP tools'
@@ -218,6 +221,9 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, adaptedPro
         : (executor
             ? 'the echoflow desktop and target_act MCP tools (mcp__echoflow__desktop, mcp__echoflow__target_act)'
             : 'the echoflow desktop MCP tool (mcp__echoflow__desktop)'));
+  const compactDesktopRef = harness === 'agy' && compactSchema
+    ? ` Desktop actions: open {monitor?}, list_monitors, select_monitor {monitor}, screenshot {crop?,marks?,includeImage?,maxWidth?}, elements {window?,marks?,includeImage?}, click_mark {mark}, move/click/double_click/right_click {x,y,monitor?}, drag {x,y,toX,toY,toMonitor?}, scroll {x,y,dx?,dy?}, type {text,clearFirst?}, key {keys[],repeat?,holdMs?,until?}, wait {ms}, wait_until {condition,text?,roi?,timeoutMs?,stableMs?}, steps {steps:[1..5]}, note {note}, stop.${executor ? ' target_act: {instruction, op?: "click"|"double_click"|"right_click"|"fill"|"select", text?, clearFirst?, window?, monitor?}.' : ''}`
+    : '';
   const forbidden = harness === 'agy'
     ? 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents; ' + AGY_READABLE
     : 'Do not use shell, file tools, built-in browser tools, web search, other MCP servers or subagents.';
@@ -236,7 +242,7 @@ export function buildFreeformPrompt({ harness, mode, goal, criterion, adaptedPro
     ? ' target_act (after open) locates a target from a natural-language instruction via UI Automation first and visual grounding only as fallback; use op fill with text to click a field and type in one call.'
     : '';
 
-  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart}${adaptedBlock}${memoriesBlock} Execute every clause of the goal in sequence before stopping: if the goal asks to search and then open a result, advance, or complete a level/stage, do not stop on the initial search results list or merely upon entering stage 1—act until the confirmed done criterion is visibly satisfied in a fresh screenshot before calling stop. Tactical rules: (1) If perception.stalled=true, changedPct < 1%, or a platform/door does not move after 1 try, NEVER repeat the same action—first check window/canvas focus (click the canvas), then check self-obstruction (is a character standing underneath or in the path of the platform? Back away to clear the zone!) and remote trigger (does the other character need to step on/off a matching-color button or lever?). (2) Use action="note" (or the note field on any action) to log causal rules and blocks in working-memory.md (e.g. "BLQ: purple platform won't lower | HIPO: Fireboy underneath or Watergirl needs purple button -> PROX: move Fireboy away, Watergirl to button"). (3) In 2-character games, move both characters together with simultaneous chords (e.g. keys: ["d","Right"] or ["a","Left"] with until or holdMs 250-500) on open, safe ground; switch to one character at a time ONLY near opposite-element hazards, tight jumps/ledges, or when one must hold a button/lever for the other. (4) For games or continuous movement, prefer closed-loop key with until (e.g. {"action":"key","keys":["d"],"until":{"condition":"region_changed","roi":{"x":100,"y":200,"width":80,"height":80},"mode":"pulse","maxMs":8000}} — holds or pulses and releases automatically when the condition or maxMs triggers, avoiding fixed duration guesses; supports region_changed, region_stable, screen_changed, screen_stable, element_appears, window_title_contains); fixed holdMs (0-3000 ms) also remains available when calibrated. Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint}${stepsHint}${profileHint}${executorHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If a requirement is genuinely impossible or blocked after trying, stop and report honestly what succeeded and what remains incomplete. Always stop the desktop session when finished and summarize only what you observed.`;
+  return `This is a real-desktop EchoFlow task run on ${os}, not a coding task. Use ONLY ${toolRef}. ${forbidden} User goal: ${normalizedGoal}.${donePart}${adaptedBlock}${memoriesBlock}${compactDesktopRef} Execute every clause of the goal in sequence before stopping: if the goal asks to search and then open a result, advance, or complete a level/stage, do not stop on the initial search results list or merely upon entering stage 1—act until the confirmed done criterion is visibly satisfied in a fresh screenshot before calling stop. Tactical rules: (1) If perception.stalled=true, changedPct < 1%, or a platform/door does not move after 1 try, NEVER repeat the same action—first check window/canvas focus (click the canvas), then check self-obstruction (is a character standing underneath or in the path of the platform? Back away to clear the zone!) and remote trigger (does the other character need to step on/off a matching-color button or lever?). (2) Use action="note" (or the note field on any action) to log causal rules and blocks in working-memory.md (e.g. "BLQ: purple platform won't lower | HIPO: Fireboy underneath or Watergirl needs purple button -> PROX: move Fireboy away, Watergirl to button"). (3) In 2-character games, move both characters together with simultaneous chords (e.g. keys: ["d","Right"] or ["a","Left"] with until or holdMs 250-500) on open, safe ground; switch to one character at a time ONLY near opposite-element hazards, tight jumps/ledges, or when one must hold a button/lever for the other. (4) For games or continuous movement, prefer closed-loop key with until (e.g. {"action":"key","keys":["d"],"until":{"condition":"region_changed","roi":{"x":100,"y":200,"width":80,"height":80},"mode":"pulse","maxMs":8000}} — holds or pulses and releases automatically when the condition or maxMs triggers, avoiding fixed duration guesses; supports region_changed, region_stable, screen_changed, screen_stable, element_appears, window_title_contains); fixed holdMs (0-3000 ms) also remains available when calibrated. Choose coordinates and actions from the screenshots you receive; no predetermined coordinates are supplied. ${consent}${monitorHint}${stepsHint}${profileHint}${executorHint} Click the intended field before typing. Do not interact with unrelated personal desktop content or perform destructive actions outside the stated goal. If a requirement is genuinely impossible or blocked after trying, stop and report honestly what succeeded and what remains incomplete. Always stop the desktop session when finished and summarize only what you observed.`;
 }
 
 export function parseCliArgs(argv) {
@@ -480,6 +486,13 @@ export async function runHarnessGoal(options) {
   const agyBin = harness === 'agy' ? bin : null;
   const useAcp = harness === 'agy' && (Boolean(options.acpHost)
     || ((options.acp ?? process.env.ECHOFLOW_AGY_ACP === '1') && supportsAgyAcp(agyBin)));
+  const acpServerName = (typeof options.acpServerName === 'string' && options.acpServerName.trim())
+    ? options.acpServerName.trim()
+    : ACP_SERVER_NAME;
+  if (useAcp && env.ECHOFLOW_COMPACT_SCHEMA === undefined) {
+    env.ECHOFLOW_COMPACT_SCHEMA = process.env.ECHOFLOW_COMPACT_SCHEMA ?? '1';
+  }
+  const compactSchema = useAcp && env.ECHOFLOW_COMPACT_SCHEMA === '1';
   const prompt = buildFreeformPrompt({
     harness,
     mode,
@@ -491,7 +504,7 @@ export async function runHarnessGoal(options) {
     allowSteps,
     profile: profile?.name,
     executor,
-    ...(useAcp ? { serverName: ACP_SERVER_NAME } : {}),
+    ...(useAcp ? { serverName: acpServerName, compactSchema } : {}),
   });
   await writeFile(resolve(outDir, 'prompt.txt'), prompt, 'utf8');
 
@@ -700,7 +713,7 @@ export async function runHarnessGoal(options) {
       try {
         const r = await acpHost.runTask({
           cwd: workDir,
-          mcpServers: [{ name: ACP_SERVER_NAME, ...server, env }],
+          mcpServers: [{ name: acpServerName, ...server, env }],
           model: report.model,
           effort,
           prompt: runtimePrompt,
@@ -765,10 +778,24 @@ export async function runHarnessGoal(options) {
       let txt = '';
       if (ev?.type === 'item.completed' && ev?.item?.type === 'agent_message') txt = ev.item.text;
       else if (ev?.type === 'result' && typeof ev?.result === 'string') txt = ev.result;
+      else if (ev?.type === 'result' && typeof ev?.result?.text === 'string') txt = ev.result.text;
       else if (ev?.type === 'assistant' && Array.isArray(ev?.message?.content)) {
         txt = ev.message.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ');
       }
       if (txt && txt.trim().length >= 12) agentNotes.push(txt.replace(/\s+/g, ' ').trim().slice(0, 320));
+    }
+    if (
+      useAcp
+      && !report.error
+      && !report.timedOut
+      && !report.stoppedBySignal
+      && auditRecords.length === 0
+      && eventRecords.some(ev => ev?.event === 'step_update' && ev?.step_update?.tool_name === 'call_mcp_tool' && ev?.step_update?.error)
+    ) {
+      report.exitCode = 1;
+      report.error = agentNotes[0]
+        ? `Antigravity não conseguiu executar a ferramenta MCP (0 passos): ${agentNotes[0]}`
+        : 'Antigravity não conseguiu executar a ferramenta MCP do EchoFlow (0 passos registrados). Verifique se o agy está atualizado (agy update).';
     }
     const episodes = [];
     for (let i = 0; i < auditRecords.length && episodes.length < 20; i++) {

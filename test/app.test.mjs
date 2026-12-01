@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createAppServer, classifyStepMutation, isLoopbackHost, proposeGoalCriterion, splitGoalStages } from '../app/server.mjs';
 import { ACP_SERVER_NAME, buildFreeformPrompt, parseCliArgs, runHarnessGoal } from '../scripts/harness-run.mjs';
 import { computePngAhash, validateTask } from '../scripts/task.mjs';
@@ -153,7 +155,31 @@ test('agy ACP runs use their own MCP server name so a global "echoflow" cannot r
     assert.notEqual(ACP_SERVER_NAME, 'echoflow');
     assert.deepEqual(task.mcpServers.map(s => s.name), [ACP_SERVER_NAME]);
     assert.equal(task.mcpServers[0].env.ECHOFLOW_AUDIT_DIR, auditDir);
+    assert.equal(task.mcpServers[0].env.ECHOFLOW_COMPACT_SCHEMA, '1');
     assert.ok(task.prompt.includes(`ServerName ${ACP_SERVER_NAME}, ToolName desktop`));
+    assert.ok(task.prompt.includes(`mcp_${ACP_SERVER_NAME}_desktop`));
+    assert.match(task.prompt, /Desktop actions: open \{monitor\?\}/);
+
+    // Custom acpServerName avoids collisions across warm ACP runs, and 0-step call_mcp_tool failure is surfaced.
+    const eventsOutput = [
+      JSON.stringify({ event: 'step_update', step_update: { step_index: 0, tool_name: 'call_mcp_tool', state: 'DONE', error: 'failed' } }),
+      JSON.stringify({ type: 'result', event: 'result', stopReason: 'end_turn', result: { status: 'SUCCESS', text: 'tool desktop is not enabled for server echoflow-app-2' } }),
+    ].join('\n') + '\n';
+    const acpFailHost = {
+      running: true,
+      stderr: '',
+      initializeCount: 1,
+      runTask: async t => {
+        task = t;
+        return { sessionId: 's2', stopReason: 'end_turn', eventsOutput, mcpSetupMs: 0, modelId: 'm' };
+      },
+    };
+    const failAudit = join(dir, 'run-2', 'desktop');
+    const failReport = await runHarnessGoal({ harness: 'agy', goal: 'Abrir', outDir: join(dir, 'run-2'), auditDir: failAudit, acpHost: acpFailHost, acpServerName: 'echoflow-app-2' });
+    assert.deepEqual(task.mcpServers.map(s => s.name), ['echoflow-app-2']);
+    assert.ok(task.prompt.includes('ServerName echoflow-app-2, ToolName desktop'));
+    assert.equal(failReport.exitCode, 1);
+    assert.match(failReport.error ?? '', /tool desktop is not enabled for server echoflow-app-2/);
   } finally {
     if (previous === undefined) delete process.env.ECHOFLOW_AGY_BIN; else process.env.ECHOFLOW_AGY_BIN = previous;
     await rm(dir, { recursive: true, force: true });
@@ -167,6 +193,31 @@ test('agy ACP runs use their own MCP server name so a global "echoflow" cannot r
   }
   // The other agy path still registers "echoflow".
   assert.ok(buildFreeformPrompt({ harness: 'agy', mode: 'desktop', goal: 'x' }).includes('ServerName echoflow, ToolName desktop'));
+});
+
+test('ECHOFLOW_COMPACT_SCHEMA=1 keeps desktop and target_act schemas under 700 bytes while enforcing full validation', async () => {
+  const client = new Client({ name: 'echoflow-compact-schema-test', version: '0.1.0' });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [resolve(REPO_ROOT, 'dist/index.js')],
+    env: { ...process.env, ECHOFLOW_DESKTOP: '1', ECHOFLOW_EXECUTOR: '1', ECHOFLOW_COMPACT_SCHEMA: '1' },
+    stderr: 'pipe',
+  });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    const desktop = tools.find(t => t.name === 'desktop');
+    const targetAct = tools.find(t => t.name === 'target_act');
+    assert.ok(desktop && targetAct);
+    assert.ok(JSON.stringify(desktop).length < 700, `desktop compact schema too large: ${JSON.stringify(desktop).length}`);
+    assert.ok(JSON.stringify(targetAct).length < 700, `target_act compact schema too large: ${JSON.stringify(targetAct).length}`);
+    const invalidDesktop = await client.callTool({ name: 'desktop', arguments: { action: 'not_a_real_action' } });
+    assert.equal(invalidDesktop.isError, true);
+    const invalidTargetAct = await client.callTool({ name: 'target_act', arguments: { instruction: '   ', op: 'bad_op' } });
+    assert.equal(invalidTargetAct.isError, true);
+  } finally {
+    await client.close();
+  }
 });
 
 test('server rejects missing/wrong token and non-loopback Host on HTTP and SSE', async () => {
@@ -659,6 +710,8 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
     assert.equal(hosts.length, 1, 'one shared host');
     assert.equal(calls.length, 2);
     assert.equal(calls[0].acpHost, calls[1].acpHost);
+    assert.equal(calls[0].acpServerName, ACP_SERVER_NAME);
+    assert.equal(calls[1].acpServerName, `${ACP_SERVER_NAME}-2`);
     assert.equal(calls[1].profile, 'balanced');
     const hangId = JSON.parse((await post({ goal: 'hang', harness: 'agy' })).body).run.id;
     assert.equal((await getRun(hangId)).status, 'running');

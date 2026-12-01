@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createAcceptanceServer } from '../scripts/acceptance-server.mjs';
-import { killProcessTree, runHarnessGoal } from '../scripts/harness-run.mjs';
+import { ACP_SERVER_NAME, killProcessTree, runHarnessGoal } from '../scripts/harness-run.mjs';
 import { AgyAcpSessionHost, supportsAgyAcp } from '../scripts/acp-client.mjs';
 import { resolveAgyBinary, resolveClaudeBinary, resolveCodexBinary, resolveHarnessBinary } from '../scripts/claude-desktop-autonomous.mjs';
 import { runFast } from '../scripts/fast-run.mjs';
@@ -573,6 +573,7 @@ export function createAppServer(options = {}) {
   // One warm agy ACP host per app instance, created on the first agy run and reused by every later one.
   let runStartPending = false;
   let acpHost = null;
+  let acpRunSeq = 0;
   function sharedAcpHost() {
     if (acpHost) return acpHost;
     const env = effectiveEnv();
@@ -580,6 +581,7 @@ export function createAppServer(options = {}) {
     const bin = options.agyBin ?? env.ECHOFLOW_AGY_BIN ?? resolveHarnessBinary('agy', { env, toolsDir }).command;
     if (!supportsAgyAcp(bin, env)) return null;
     const HostClass = options.AcpHostClass ?? AgyAcpSessionHost;
+    acpRunSeq = 0;
     acpHost = new HostClass({ bin, env });
     return acpHost;
   }
@@ -1599,7 +1601,9 @@ export function createAppServer(options = {}) {
       if (host) {
         // In-process so the ACP process stays warm across runs (same args as the CLI path).
         const warm = host.running;
-        run.acp = { warm };
+        acpRunSeq += 1;
+        const acpServerName = acpRunSeq === 1 ? ACP_SERVER_NAME : `${ACP_SERVER_NAME}-${acpRunSeq}`;
+        run.acp = { warm, serverName: acpServerName };
         ensureAuditWatcher(run);
         run.acpPromise = runHarnessGoalFn({
           harness, mode, goal, criterion, adaptedPrompt, memoriesContext, timeoutMs, outDir, auditDir,
@@ -1614,6 +1618,7 @@ export function createAppServer(options = {}) {
           ...(virtualMemories ? { virtualMemories: true } : {}),
           onPlaybook: pb => applyRunPlaybook(run, pb),
           acpHost: host,
+          acpServerName,
         }).then(async report => {
           run.acp = { warm, ...(report.acp ?? {}) };
           pushRunLog('stdout', JSON.stringify(report) + '\n');
