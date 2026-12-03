@@ -37,6 +37,7 @@ const RUNTIME_APP_FILES = [
   'app/env-setup.mjs',
   'app/ai-helper.mjs',
   'app/memory-store.mjs',
+  'app/document-parser.mjs',
   'app/prompt-adapter.mjs',
   'app/setup-assistant.mjs',
   'app/server.mjs',

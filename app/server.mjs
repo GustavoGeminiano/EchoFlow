@@ -57,6 +57,13 @@ import {
   readMemory,
   saveMemory,
 } from './memory-store.mjs';
+import {
+  MAX_ATTACHED_DOCS,
+  MAX_TOTAL_CONTEXT_CHARS,
+  MAX_UPLOAD_BYTES,
+  formatReferenceDocumentsForPrompt,
+  parseReferenceDocument,
+} from './document-parser.mjs';
 import { extractRunMemories, prepareTaskPlan } from './prompt-adapter.mjs';
 import { applySetupAction, diagnoseSetupWithAi } from './setup-assistant.mjs';
 
@@ -447,12 +454,12 @@ async function defaultDesktopStop(run, baseEnv = process.env) {
   }
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw Object.assign(new Error('Payload too large'), { statusCode: 413 });
+    if (size > maxBytes) throw Object.assign(new Error('Payload too large'), { statusCode: 413 });
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
@@ -462,6 +469,19 @@ async function readJsonBody(req) {
   } catch {
     throw Object.assign(new Error('Invalid JSON body'), { statusCode: 400 });
   }
+}
+
+async function readRawBody(req, maxBytes = MAX_UPLOAD_BYTES) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      throw Object.assign(new Error(`Arquivo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB.`), { statusCode: 413 });
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function sendJson(res, statusCode, payload) {
@@ -587,8 +607,45 @@ export function createAppServer(options = {}) {
   }
 
   const runs = new Map();
+  const contextFiles = new Map();
   let runSeq = 0;
   let activeInstall = null;
+
+  function serializeContextFile(doc, { includeText = false } = {}) {
+    return {
+      id: doc.id,
+      filename: doc.filename,
+      ext: doc.ext,
+      kind: doc.kind,
+      sizeBytes: doc.sizeBytes,
+      originalChars: doc.originalChars,
+      extractedChars: doc.extractedChars,
+      truncated: Boolean(doc.truncated),
+      pageCount: doc.pageCount ?? null,
+      extractor: doc.extractor,
+      suggestedTitle: doc.suggestedTitle,
+      preview: doc.preview,
+      uploadedAt: doc.uploadedAt,
+      ...(includeText ? { text: doc.text } : {}),
+    };
+  }
+
+  function resolveContextFiles(rawIds) {
+    if (!Array.isArray(rawIds) || rawIds.length === 0) return [];
+    const seen = new Set();
+    const docs = [];
+    for (const rawId of rawIds) {
+      const id = String(rawId ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const doc = contextFiles.get(id);
+      if (doc) {
+        docs.push(doc);
+        if (docs.length >= MAX_ATTACHED_DOCS) break;
+      }
+    }
+    return docs;
+  }
 
   function serializeRun(run) {
     return {
@@ -614,6 +671,7 @@ export function createAppServer(options = {}) {
       replayResult: run.replayResult ?? null,
       virtualMemories: Boolean(run.virtualMemories),
       virtualPlaybook: run.virtualPlaybook ?? null,
+      referenceFiles: run.referenceFiles ?? [],
       activeRole: run.activeRole ?? null,
       team: run.team ?? null,
     };
@@ -775,6 +833,7 @@ export function createAppServer(options = {}) {
       replayResult: meta.replayResult ?? null,
       virtualMemories: Boolean(meta.virtualMemories),
       virtualPlaybook: null,
+      referenceFiles: Array.isArray(meta.referenceFiles) ? meta.referenceFiles : [],
       activeRole: null,
       team: meta.team ?? null,
       steps: [],
@@ -1302,6 +1361,7 @@ export function createAppServer(options = {}) {
         ? resolveAutoProfile(body.goal, mode)
         : (PROFILE_NAMES.includes(requestedProfile) ? requestedProfile : 'balanced');
       const heuristicProposal = proposeGoalCriterion({ goal: body.goal, mode, monitor });
+      const referenceDocs = resolveContextFiles(body.contextFileIds);
       const plan = await prepareTaskPlan({
         goal: heuristicProposal.goal,
         harness,
@@ -1310,6 +1370,7 @@ export function createAppServer(options = {}) {
         profile,
         heuristicProposal,
         memoriesDir,
+        referenceDocs,
         env: effectiveEnv(),
         toolsDir,
         acpHost: harness === 'agy' ? sharedAcpHost() : null,
@@ -1406,6 +1467,16 @@ export function createAppServer(options = {}) {
         if (binErr) return sendJson(res, 400, { error: binErr });
       }
 
+      const rawContextIds = Array.isArray(body.contextFileIds)
+        ? body.contextFileIds.map(x => String(x ?? '').trim()).filter(Boolean)
+        : [];
+      const referenceDocs = resolveContextFiles(rawContextIds);
+      if (rawContextIds.length > 0 && referenceDocs.length === 0) {
+        return sendJson(res, 400, {
+          error: 'Os arquivos anexados expiraram após reiniciar o EchoFlow. Anexe-os novamente na tela Nova tarefa.',
+        });
+      }
+
       const baseAdaptedPrompt = typeof body.adaptedPrompt === 'string' ? body.adaptedPrompt.trim() : '';
       const stepsBlock = stepsPlan.length > 0
         ? `Etapas confirmadas pelo usuário:\n${stepsPlan.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
@@ -1419,6 +1490,22 @@ export function createAppServer(options = {}) {
         const loadedMems = await Promise.all(selectedMemoryIds.map(mid => readMemory(memoriesDir, mid).catch(() => null)));
         memoriesContext = formatMemoriesForPrompt(loadedMems.filter(Boolean));
       }
+
+      const host = harness === 'agy' ? sharedAcpHost() : null;
+      const maxContextChars = process.platform === 'win32' && (harness === 'claude' || (harness === 'agy' && !host))
+        ? 20_000
+        : MAX_TOTAL_CONTEXT_CHARS;
+      const referenceContext = referenceDocs.length > 0
+        ? formatReferenceDocumentsForPrompt(referenceDocs, { maxChars: maxContextChars })
+        : '';
+      const referenceFiles = referenceDocs.map(d => ({
+        id: d.id,
+        filename: d.filename,
+        kind: d.kind,
+        extractedChars: d.extractedChars,
+        pageCount: d.pageCount ?? null,
+        truncated: Boolean(d.truncated),
+      }));
 
       const id = `run-${Date.now()}-${++runSeq}`;
       const outDir = resolve(runsDir, id);
@@ -1440,6 +1527,7 @@ export function createAppServer(options = {}) {
           profile,
           team: orchestratorTeam,
           virtualMemories,
+          referenceFiles,
           outDir,
           auditDir,
           abortFile,
@@ -1475,6 +1563,11 @@ export function createAppServer(options = {}) {
         const memoriesFile = resolve(outDir, 'memories.txt');
         await writeFile(memoriesFile, memoriesContext, 'utf8');
         cliArgs.push('--memories-file', memoriesFile);
+      }
+      if (referenceContext) {
+        const contextFile = resolve(outDir, 'reference-context.txt');
+        await writeFile(contextFile, referenceContext, 'utf8');
+        cliArgs.push('--context-file', contextFile);
       }
       if (mode === 'desktop') cliArgs.push('--monitor', String(run.monitor));
       if (typeof body.fixtureUrl === 'string' && body.fixtureUrl.trim()) {
@@ -1558,6 +1651,7 @@ export function createAppServer(options = {}) {
           adaptedPrompt,
           stepsPlan: Array.isArray(body.stepsPlan) ? body.stepsPlan : [],
           memoriesContext,
+          referenceContext,
           virtualMemories,
           ...(isOrchestratedInProcess ? {
             team: orchestratorTeam,
@@ -1597,7 +1691,6 @@ export function createAppServer(options = {}) {
         return sendJson(res, 201, { run: serializeRun(run) });
       }
 
-      const host = harness === 'agy' ? sharedAcpHost() : null;
       if (host) {
         // In-process so the ACP process stays warm across runs (same args as the CLI path).
         const warm = host.running;
@@ -1606,7 +1699,7 @@ export function createAppServer(options = {}) {
         run.acp = { warm, serverName: acpServerName };
         ensureAuditWatcher(run);
         run.acpPromise = runHarnessGoalFn({
-          harness, mode, goal, criterion, adaptedPrompt, memoriesContext, timeoutMs, outDir, auditDir,
+          harness, mode, goal, criterion, adaptedPrompt, memoriesContext, referenceContext, timeoutMs, outDir, auditDir,
           env: {
             ECHOFLOW_OWNER_PIDS: childRuntimeEnv.ECHOFLOW_OWNER_PIDS,
             ECHOFLOW_ABORT_FILE: abortFile,
@@ -2108,6 +2201,87 @@ export function createAppServer(options = {}) {
       }
     }
 
+    // Ephemeral session reference documents (.md, .pdf, .txt)
+    if (req.method === 'GET' && pathname === '/api/context-files') {
+      return sendJson(res, 200, {
+        files: [...contextFiles.values()].map(doc => serializeContextFile(doc)),
+      });
+    }
+    if (req.method === 'POST' && pathname === '/api/context-files') {
+      const parseOnly = urlObj.searchParams.get('parseOnly') === '1';
+      const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+      let filename = '';
+      let buffer = null;
+      let text = undefined;
+
+      if (contentType.includes('application/json')) {
+        const body = await readJsonBody(req, Math.ceil(MAX_UPLOAD_BYTES * 1.4) + 65536);
+        filename = typeof body.filename === 'string' ? body.filename : '';
+        if (typeof body.contentBase64 === 'string') {
+          buffer = Buffer.from(body.contentBase64, 'base64');
+        } else if (typeof body.text === 'string') {
+          text = body.text;
+        }
+      } else {
+        const headerName = typeof req.headers['x-echoflow-filename'] === 'string'
+          ? req.headers['x-echoflow-filename']
+          : '';
+        const queryName = urlObj.searchParams.get('filename') ?? '';
+        const rawName = headerName || queryName;
+        if (rawName) {
+          try {
+            filename = decodeURIComponent(rawName);
+          } catch {
+            filename = rawName;
+          }
+        }
+        buffer = await readRawBody(req, MAX_UPLOAD_BYTES);
+      }
+
+      const parsed = await parseReferenceDocument({
+        filename,
+        buffer,
+        text,
+        env: effectiveEnv(),
+        ...(options.pdfExecFile ? { execFileFn: options.pdfExecFile } : {}),
+      });
+
+      if (parseOnly) {
+        const transient = {
+          id: null,
+          ...parsed,
+          uploadedAt: new Date().toISOString(),
+        };
+        return sendJson(res, 200, { file: serializeContextFile(transient, { includeText: true }) });
+      }
+
+      const doc = {
+        id: `ctx-${Date.now()}-${randomBytes(4).toString('hex')}`,
+        ...parsed,
+        uploadedAt: new Date().toISOString(),
+      };
+      while (contextFiles.size >= 40) {
+        const oldestKey = contextFiles.keys().next().value;
+        if (oldestKey === undefined) break;
+        contextFiles.delete(oldestKey);
+      }
+      contextFiles.set(doc.id, doc);
+      return sendJson(res, 201, { file: serializeContextFile(doc) });
+    }
+    const contextFileMatch = pathname.match(/^\/api\/context-files\/([^/]+)$/);
+    if (contextFileMatch) {
+      const fileId = decodeURIComponent(contextFileMatch[1]);
+      if (req.method === 'GET') {
+        const doc = contextFiles.get(fileId);
+        if (!doc) return sendJson(res, 404, { error: 'Arquivo de referência não encontrado.' });
+        return sendJson(res, 200, { file: serializeContextFile(doc, { includeText: true }) });
+      }
+      if (req.method === 'DELETE') {
+        contextFiles.delete(fileId);
+        return sendJson(res, 200, { ok: true, id: fileId });
+      }
+    }
+
     // Memories endpoints (memories/*.md)
     if (req.method === 'GET' && pathname === '/api/memories') {
       const memories = await listMemories(memoriesDir);
@@ -2199,6 +2373,7 @@ export function createAppServer(options = {}) {
         }
         run.clients.clear();
       }
+      contextFiles.clear();
       if (acpHost) {
         acpHost.cancelAll();
         const host = acpHost;

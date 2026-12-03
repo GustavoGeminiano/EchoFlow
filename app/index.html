@@ -185,6 +185,24 @@
             ></textarea>
             <p class="field-error" id="goal-error" hidden>Escreva o que o agente deve fazer.</p>
 
+            <div class="context-files-box" aria-label="Arquivos de referência">
+              <div id="context-dropzone" class="context-dropzone">
+                <input
+                  type="file"
+                  id="context-file-input"
+                  accept=".md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf"
+                  multiple
+                  hidden
+                >
+                <div class="context-dropzone-copy">
+                  <button type="button" class="btn btn-ghost btn-sm" id="context-file-pick-btn">Anexar .md, .pdf ou .txt</button>
+                  <span class="field-hint">Ou arraste arquivos aqui. Usados como base para o agente preencher campos e concluir a tarefa (apenas nesta sessão local).</span>
+                </div>
+                <span class="field-hint context-files-status" id="context-files-status" aria-live="polite" hidden></span>
+              </div>
+              <ul id="context-files-list" class="context-files-list" hidden></ul>
+            </div>
+
             <div class="composer-options">
               <div class="field">
                 <label for="harness-select">Agente (IA)</label>
@@ -319,6 +337,11 @@
         <div id="confirm-memories-box" class="glass-card summary-item" hidden>
           <span class="summary-label">Memórias (.md) selecionadas para esta tarefa (clique para ativar/desativar)</span>
           <div id="confirm-memories-list" class="quick-prompts"></div>
+        </div>
+
+        <div id="confirm-context-files-box" class="glass-card summary-item" hidden>
+          <span class="summary-label">Arquivos de base anexados para esta tarefa (clique para ativar/desativar)</span>
+          <div id="confirm-context-files-list" class="quick-prompts"></div>
         </div>
 
         <div id="confirm-steps-box" class="glass-card summary-item">
@@ -605,6 +628,13 @@
             <textarea id="memory-body-input" rows="4" placeholder="- Sempre selecionar a filial Matriz antes de clicar em Exportar CSV; o botão Confirmar fica no rodapé direito."></textarea>
           </div>
           <div class="form-actions">
+            <input
+              type="file"
+              id="memory-import-input"
+              accept=".md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf"
+              hidden
+            >
+            <button type="button" class="btn btn-ghost btn-sm" id="memory-import-btn">Importar .md / .pdf / .txt</button>
             <button type="button" class="btn btn-ghost btn-sm" id="memory-new-btn">Limpar / Nova</button>
             <button type="submit" class="btn btn-primary btn-sm" id="memory-save-btn">Salvar memória .md</button>
           </div>

@@ -11,6 +11,8 @@ const state = {
   harnessChosenManually: false,
   pendingTask: null,
   selectedMemoryIds: new Set(),
+  contextFiles: [],
+  selectedContextFileIds: new Set(),
   memories: [],
   currentRun: null,
   steps: [],
@@ -70,6 +72,11 @@ const els = {
   newTaskForm: document.getElementById('new-task-form'),
   goalInput: document.getElementById('goal-input'),
   goalError: document.getElementById('goal-error'),
+  contextDropzone: document.getElementById('context-dropzone'),
+  contextFileInput: document.getElementById('context-file-input'),
+  contextFilePickBtn: document.getElementById('context-file-pick-btn'),
+  contextFilesStatus: document.getElementById('context-files-status'),
+  contextFilesList: document.getElementById('context-files-list'),
   examples: [...document.querySelectorAll('[data-example]')],
   harnessSelect: document.getElementById('harness-select'),
   profileSelect: document.getElementById('profile-select'),
@@ -89,6 +96,8 @@ const els = {
   confirmPlanSource: document.getElementById('confirm-plan-source'),
   confirmMemoriesBox: document.getElementById('confirm-memories-box'),
   confirmMemoriesList: document.getElementById('confirm-memories-list'),
+  confirmContextFilesBox: document.getElementById('confirm-context-files-box'),
+  confirmContextFilesList: document.getElementById('confirm-context-files-list'),
   adaptedPromptInput: document.getElementById('adapted-prompt-input'),
   repreparePlanBtn: document.getElementById('reprepare-plan-btn'),
   reprepareFeedbackInput: document.getElementById('reprepare-feedback-input'),
@@ -161,6 +170,8 @@ const els = {
   memoryTitleInput: document.getElementById('memory-title-input'),
   memoryTagsInput: document.getElementById('memory-tags-input'),
   memoryBodyInput: document.getElementById('memory-body-input'),
+  memoryImportInput: document.getElementById('memory-import-input'),
+  memoryImportBtn: document.getElementById('memory-import-btn'),
   memoryNewBtn: document.getElementById('memory-new-btn'),
   memorySaveBtn: document.getElementById('memory-save-btn'),
   memoriesList: document.getElementById('memories-list'),
@@ -883,10 +894,281 @@ function renderConfirmMemories(plan) {
   els.confirmMemoriesBox.hidden = false;
 }
 
-async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs = 1800000, virtualMemories = true, currentAdaptedPrompt = '', feedback = '' }) {
+const CONTEXT_DOC_EXT_RE = /\.(?:md|markdown|txt|pdf)$/i;
+const MAX_CONTEXT_DOCS_CLIENT = 6;
+const MAX_CONTEXT_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_MEMORY_IMPORT_BYTES = 30500;
+
+function isSupportedDocFile(file) {
+  return Boolean(file && typeof file.name === 'string' && CONTEXT_DOC_EXT_RE.test(file.name.trim()));
+}
+
+function activeContextFileIds() {
+  return state.contextFiles
+    .map(f => f.id)
+    .filter(id => state.selectedContextFileIds.has(id));
+}
+
+function setContextFilesStatus(text = '', isError = false) {
+  if (!els.contextFilesStatus) return;
+  els.contextFilesStatus.textContent = text;
+  els.contextFilesStatus.hidden = !text;
+  els.contextFilesStatus.style.color = isError ? 'var(--red)' : '';
+}
+
+function trimUtf8ToBytes(text, maxBytes) {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= maxBytes) return { text, trimmed: false };
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (encoder.encode(text.slice(0, mid)).length <= maxBytes) low = mid;
+    else high = mid - 1;
+  }
+  return { text: text.slice(0, low).trimEnd(), trimmed: true };
+}
+
+async function uploadRawContextDocument(file, { parseOnly = false } = {}) {
+  const query = parseOnly
+    ? `/api/context-files?parseOnly=1&filename=${encodeURIComponent(file.name)}`
+    : `/api/context-files?filename=${encodeURIComponent(file.name)}`;
+  const response = await fetch(withToken(query), {
+    method: 'POST',
+    headers: {
+      'X-EchoFlow-Token': APP_TOKEN,
+      'X-EchoFlow-Filename': encodeURIComponent(file.name),
+      'Content-Type': 'application/octet-stream',
+    },
+    body: file,
+  }).catch(() => {
+    throw new Error('O EchoFlow não respondeu. Confira se o terminal do app continua aberto');
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Erro HTTP ${response.status}`);
+  }
+  return data.file;
+}
+
+function renderContextFilesList() {
+  if (!els.contextFilesList) return;
+  els.contextFilesList.textContent = '';
+  els.contextFilesList.hidden = state.contextFiles.length === 0;
+
+  for (const doc of state.contextFiles) {
+    const li = document.createElement('li');
+    li.className = 'context-file-item';
+
+    const row = document.createElement('div');
+    row.className = 'context-file-row';
+
+    const badge = document.createElement('span');
+    badge.className = 'context-file-badge';
+    badge.textContent = String(doc.kind || 'DOC').toUpperCase();
+
+    const name = document.createElement('span');
+    name.className = 'context-file-name';
+    name.textContent = doc.filename;
+
+    const metaBits = [
+      `${Number(doc.extractedChars ?? 0).toLocaleString('pt-BR')} chars`,
+      ...(doc.pageCount ? [`${doc.pageCount} pág.`] : []),
+    ];
+    const meta = document.createElement('span');
+    meta.className = 'context-file-meta';
+    meta.textContent = metaBits.join(' · ');
+
+    row.append(badge, name, meta);
+
+    if (doc.truncated) {
+      const warn = document.createElement('span');
+      warn.className = 'context-file-warn';
+      warn.textContent = 'resumido em 32k';
+      warn.title = `Original com ${Number(doc.originalChars ?? 0).toLocaleString('pt-BR')} caracteres; recorte de 32.000 usado como base.`;
+      row.appendChild(warn);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'context-file-actions';
+
+    const previewEl = document.createElement('pre');
+    previewEl.className = 'context-file-preview';
+    previewEl.hidden = true;
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'btn btn-ghost btn-sm';
+    viewBtn.textContent = 'Ver';
+    viewBtn.addEventListener('click', async () => {
+      if (!previewEl.hidden) {
+        previewEl.hidden = true;
+        viewBtn.textContent = 'Ver';
+        return;
+      }
+      if (typeof doc.text !== 'string') {
+        viewBtn.disabled = true;
+        viewBtn.textContent = 'Carregando…';
+        try {
+          const data = await apiRequest(`/api/context-files/${encodeURIComponent(doc.id)}`);
+          doc.text = data.file?.text ?? doc.preview ?? '';
+        } catch (err) {
+          showToast(err.message, true);
+          viewBtn.disabled = false;
+          viewBtn.textContent = 'Ver';
+          return;
+        } finally {
+          viewBtn.disabled = false;
+        }
+      }
+      previewEl.textContent = doc.text || doc.preview || '';
+      previewEl.hidden = false;
+      viewBtn.textContent = 'Ocultar';
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-ghost btn-sm';
+    delBtn.textContent = '×';
+    delBtn.setAttribute('aria-label', `Remover ${doc.filename}`);
+    delBtn.addEventListener('click', async () => {
+      delBtn.disabled = true;
+      try {
+        await apiRequest(`/api/context-files/${encodeURIComponent(doc.id)}`, { method: 'DELETE' });
+      } catch {
+        // Remove locally even if server session restarted.
+      }
+      state.contextFiles = state.contextFiles.filter(f => f.id !== doc.id);
+      state.selectedContextFileIds.delete(doc.id);
+      renderContextFilesList();
+      if (state.contextFiles.length === 0) setContextFilesStatus('');
+      else setContextFilesStatus(`${state.contextFiles.length} arquivo(s) anexado(s) para esta sessão.`);
+    });
+
+    actions.append(viewBtn, delBtn);
+    row.appendChild(actions);
+    li.append(row, previewEl);
+    els.contextFilesList.appendChild(li);
+  }
+}
+
+async function uploadContextFiles(fileList) {
+  const files = [...(fileList ?? [])];
+  if (files.length === 0) return;
+
+  const valid = [];
+  for (const file of files) {
+    if (!isSupportedDocFile(file)) {
+      showToast(`Formato não suportado (${file.name}). Use apenas .md, .pdf ou .txt.`, true);
+      continue;
+    }
+    if (file.size > MAX_CONTEXT_UPLOAD_BYTES) {
+      showToast(`${file.name} excede o limite de 10 MB.`, true);
+      continue;
+    }
+    if (state.contextFiles.length + valid.length >= MAX_CONTEXT_DOCS_CLIENT) {
+      showToast(`Limite de ${MAX_CONTEXT_DOCS_CLIENT} arquivos de base por tarefa atingido.`, true);
+      break;
+    }
+    valid.push(file);
+  }
+  if (valid.length === 0) return;
+
+  if (els.contextFilePickBtn) els.contextFilePickBtn.disabled = true;
+  setContextFilesStatus(`Lendo ${valid.length} arquivo(s)…`);
+
+  try {
+    for (const file of valid) {
+      const uploaded = await uploadRawContextDocument(file, { parseOnly: false });
+      state.contextFiles.push(uploaded);
+      state.selectedContextFileIds.add(uploaded.id);
+    }
+    renderContextFilesList();
+    setContextFilesStatus(`${state.contextFiles.length} arquivo(s) anexado(s) para servir de base ao agente.`);
+  } catch (error) {
+    setContextFilesStatus(error.message, true);
+    showToast(error.message, true);
+  } finally {
+    if (els.contextFilePickBtn) els.contextFilePickBtn.disabled = false;
+  }
+}
+
+function renderConfirmContextFiles(plan) {
+  if (!els.confirmContextFilesBox || !els.confirmContextFilesList) return;
+  const availableFiles = state.contextFiles.length > 0
+    ? state.contextFiles
+    : (Array.isArray(plan?.referenceFiles) ? plan.referenceFiles : []);
+  els.confirmContextFilesList.textContent = '';
+
+  if (availableFiles.length === 0) {
+    els.confirmContextFilesBox.hidden = true;
+    return;
+  }
+
+  for (const doc of availableFiles) {
+    if (!state.selectedContextFileIds.has(doc.id) && !plan) {
+      state.selectedContextFileIds.add(doc.id);
+    }
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    const active = state.selectedContextFileIds.has(doc.id);
+    chip.className = `chip${active ? ' is-selected' : ''}`;
+    const pagesBit = doc.pageCount ? ` · ${doc.pageCount} pág.` : '';
+    chip.textContent = `${active ? '✓ ' : '+ '}${doc.filename} (${Number(doc.extractedChars ?? 0).toLocaleString('pt-BR')} chars${pagesBit})`;
+    chip.title = doc.preview || doc.filename;
+    chip.addEventListener('click', () => {
+      if (state.selectedContextFileIds.has(doc.id)) state.selectedContextFileIds.delete(doc.id);
+      else state.selectedContextFileIds.add(doc.id);
+      const nowActive = state.selectedContextFileIds.has(doc.id);
+      chip.classList.toggle('is-selected', nowActive);
+      chip.textContent = `${nowActive ? '✓ ' : '+ '}${doc.filename} (${Number(doc.extractedChars ?? 0).toLocaleString('pt-BR')} chars${pagesBit})`;
+      els.criterionConfirmCheckbox.checked = false;
+      updateConfirmButtonState();
+    });
+    els.confirmContextFilesList.appendChild(chip);
+  }
+  els.confirmContextFilesBox.hidden = false;
+}
+
+async function handleImportMemoryFile(file) {
+  if (!file) return;
+  if (!isSupportedDocFile(file)) {
+    showToast(`Formato não suportado (${file.name}). Use apenas .md, .pdf ou .txt.`, true);
+    return;
+  }
+  if (file.size > MAX_CONTEXT_UPLOAD_BYTES) {
+    showToast(`${file.name} excede o limite de 10 MB.`, true);
+    return;
+  }
+  if (els.memoryImportBtn) els.memoryImportBtn.disabled = true;
+  try {
+    const parsed = await uploadRawContextDocument(file, { parseOnly: true });
+    const rawText = parsed.text || parsed.preview || '';
+    const { text: boundedText, trimmed } = trimUtf8ToBytes(rawText, MAX_MEMORY_IMPORT_BYTES);
+    if (els.memoryIdInput) els.memoryIdInput.value = '';
+    if (els.memoryTitleInput && parsed.suggestedTitle) {
+      els.memoryTitleInput.value = parsed.suggestedTitle;
+    }
+    if (els.memoryBodyInput) {
+      els.memoryBodyInput.value = boundedText;
+    }
+    showToast(
+      trimmed
+        ? `Conteúdo de "${parsed.filename}" importado e ajustado para caber no limite de 32 KB das memórias. Revise e clique em Salvar.`
+        : `Conteúdo de "${parsed.filename}" importado. Revise e clique em Salvar memória .md.`,
+    );
+    els.memoryTitleInput?.focus();
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    if (els.memoryImportBtn) els.memoryImportBtn.disabled = false;
+  }
+}
+
+async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs = 1800000, virtualMemories = true, contextFileIds = activeContextFileIds(), currentAdaptedPrompt = '', feedback = '' }) {
   const plan = await apiRequest('/api/plan/prepare', {
     method: 'POST',
-    body: { goal, harness, mode, monitor, profile, currentAdaptedPrompt, feedback },
+    body: { goal, harness, mode, monitor, profile, contextFileIds, currentAdaptedPrompt, feedback },
   });
   const resolvedProfile = plan.resolvedProfile || profile;
   state.pendingTask = {
@@ -897,6 +1179,7 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     profile,
     timeoutMs,
     virtualMemories: Boolean(virtualMemories),
+    contextFileIds: Array.isArray(contextFileIds) ? [...contextFileIds] : [],
     adaptedPrompt: plan.adaptedPrompt || '',
     criterion: plan.criterion || '',
     stepsPlan: Array.isArray(plan.stepsPlan) ? [...plan.stepsPlan] : [],
@@ -916,6 +1199,7 @@ async function prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, 
     els.confirmPlanSource.title = plan.source === 'ai' ? '' : (plan.aiError || '');
   }
   renderConfirmMemories(plan);
+  renderConfirmContextFiles(plan);
   renderEditableConfirmSteps();
   if (els.adaptedPromptInput) {
     els.adaptedPromptInput.value = plan.adaptedPrompt || '';
@@ -1042,7 +1326,16 @@ async function handleNewTaskSubmit(event) {
   els.startTaskBtn.disabled = true;
   els.startTaskBtn.textContent = `Adaptando com ${formatHarness(harness)}…`;
   try {
-    await prepareAndRenderConfirm({ goal, harness, mode, monitor, profile, timeoutMs, virtualMemories });
+    await prepareAndRenderConfirm({
+      goal,
+      harness,
+      mode,
+      monitor,
+      profile,
+      timeoutMs,
+      virtualMemories,
+      contextFileIds: activeContextFileIds(),
+    });
     setScreen('confirm', { focusHeading: true });
   } catch (error) {
     showToast(error.message, true);
@@ -1059,6 +1352,7 @@ async function handleRepreparePlan() {
   try {
     await prepareAndRenderConfirm({
       ...state.pendingTask,
+      contextFileIds: activeContextFileIds(),
       currentAdaptedPrompt: els.adaptedPromptInput?.value || '',
       feedback: userFeedback || 'Refinar o plano mantendo foco em concluir todas as etapas sem parar em telas intermediárias.',
     });
@@ -1094,6 +1388,7 @@ async function handleConfirmAndStart() {
         criterion,
         adaptedPrompt,
         selectedMemoryIds: [...state.selectedMemoryIds],
+        contextFileIds: activeContextFileIds(),
         criterionConfirmed: true,
       },
     });
@@ -1179,7 +1474,9 @@ function renderRunHeader(run) {
   applyStatusPill(els.liveStatusBadge, run.status);
   const monitorPart = run.mode === 'desktop' ? ` · Monitor ${run.monitor}` : '';
   const vmPart = run.virtualMemories ? ' · Memórias virtuais' : '';
-  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}${vmPart}`;
+  const refCount = Array.isArray(run.referenceFiles) ? run.referenceFiles.length : 0;
+  const refPart = refCount > 0 ? ` · ${refCount === 1 ? '1 arquivo de base' : `${refCount} arquivos de base`}` : '';
+  els.liveModeBadge.textContent = `${formatHarness(run.harness)} · ${formatMode(run.mode)}${monitorPart}${run.profile ? ` · ${run.profile}` : ''}${vmPart}${refPart}`;
   els.liveStepsBadge.textContent = String(state.steps.length);
   if (els.liveActorBadge) {
     if (run.activeRole?.label && run.status === 'running') {
@@ -2248,6 +2545,33 @@ function wireEvents() {
     }
   });
 
+  // Prevent dropped files outside dropzone from navigating away from the app.
+  window.addEventListener('dragover', evt => evt.preventDefault());
+  window.addEventListener('drop', evt => evt.preventDefault());
+
+  els.contextFilePickBtn?.addEventListener('click', () => els.contextFileInput?.click());
+  els.contextFileInput?.addEventListener('change', evt => {
+    const files = evt.target.files;
+    void uploadContextFiles(files).finally(() => {
+      evt.target.value = '';
+    });
+  });
+  els.contextDropzone?.addEventListener('dragover', evt => {
+    evt.preventDefault();
+    els.contextDropzone.classList.add('is-dragover');
+  });
+  els.contextDropzone?.addEventListener('dragleave', evt => {
+    if (!els.contextDropzone.contains(evt.relatedTarget)) {
+      els.contextDropzone.classList.remove('is-dragover');
+    }
+  });
+  els.contextDropzone?.addEventListener('drop', evt => {
+    evt.preventDefault();
+    evt.stopPropagation();
+    els.contextDropzone.classList.remove('is-dragover');
+    void uploadContextFiles(evt.dataTransfer?.files);
+  });
+
   // Quick example chips
   els.examples.forEach(example => example.addEventListener('click', () => useExample(example.dataset.example)));
   els.goalInput.addEventListener('input', syncGoalField);
@@ -2342,6 +2666,13 @@ function wireEvents() {
     if (evt.key === 'Enter') handleSaveRun();
   });
   els.refreshMemoriesBtn?.addEventListener('click', () => loadMemories().catch(err => showToast(err.message, true)));
+  els.memoryImportBtn?.addEventListener('click', () => els.memoryImportInput?.click());
+  els.memoryImportInput?.addEventListener('change', evt => {
+    const file = evt.target.files?.[0];
+    void handleImportMemoryFile(file).finally(() => {
+      evt.target.value = '';
+    });
+  });
   els.memoryNewBtn?.addEventListener('click', clearMemoryForm);
   els.memoryEditorForm?.addEventListener('submit', handleSaveMemory);
   els.liveErrorConfigBtn.addEventListener('click', () => {

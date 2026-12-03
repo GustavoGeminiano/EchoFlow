@@ -1660,6 +1660,117 @@ textarea:disabled {
   font-size: 14px;
 }
 
+/* Reference context files (.md, .pdf, .txt) ------------------------------ */
+.context-files-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.context-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.context-dropzone.is-dragover {
+  border-color: var(--blue);
+  background: var(--blue-wash);
+}
+
+.context-dropzone-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.context-files-status {
+  color: var(--blue-ink);
+}
+
+.context-files-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.context-file-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.context-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.context-file-badge {
+  font: 600 11px/1 var(--mono);
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--blue);
+  background: var(--blue-wash);
+  color: var(--blue-ink);
+}
+
+.context-file-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.context-file-meta {
+  font: 400 12px/1.2 var(--mono);
+  color: var(--text-3);
+}
+
+.context-file-warn {
+  font: 500 11px/1.2 var(--font);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--warn);
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+
+.context-file-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.context-file-preview {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-3);
+  color: var(--text-2);
+  font: 400 12px/1.45 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Responsive ----------------------------------------------------------- */
 @media (max-width: 1120px) {
   .composer { grid-template-columns: 1fr; }

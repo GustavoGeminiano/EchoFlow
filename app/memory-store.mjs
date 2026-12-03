@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultDataDir } from './env-setup.mjs';
 
 const DEFAULT_REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
-const MAX_MEMORY_BYTES = 16 * 1024;
+const MAX_MEMORY_BYTES = 32 * 1024;
 const MAX_BULLETS = 40;
 
 const SECRET_SCRUB_PATTERNS = [
